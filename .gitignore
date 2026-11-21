@@ -1,0 +1,38 @@
+# Owner-only deployment notes. They name private infrastructure and link to
+# private sibling repositories. Never commit this folder.
+/private/
+
+# Secrets and local configuration
+.env
+.env.*
+!.env.example
+almagest.yml
+!deploy/almagest.example.yml
+
+# Runtime data
+/data/
+*.db
+*.db-wal
+*.db-shm
+
+# Build output
+/server/bin/
+/server/internal/webdist/
+/web/build/
+/web/.svelte-kit/
+node_modules/
+
+# Books never belong in the repository. The only exceptions are small
+# hand-made or public-domain fixtures under server/testdata.
+*.epub
+*.pdf
+!server/testdata/**/*.epub
+!server/testdata/**/*.pdf
+
+# Editors, OS, and local tool state. Not part of the application.
+.idea/
+.vscode/
+.agents/
+.gemini/
+.DS_Store
+Thumbs.db
