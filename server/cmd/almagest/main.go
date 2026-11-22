@@ -30,6 +30,7 @@ func main() {
 			fmt.Fprintf(os.Stderr, "serve: %v\n", err)
 			os.Exit(1)
 		}
+
 	default:
 		fmt.Fprintf(os.Stderr, "unknown command %q\n", os.Args[1])
 		usage()
@@ -51,6 +52,7 @@ func serve() error {
 	if err != nil {
 		return err
 	}
+
 	defer db.Close()
 
 	// WAL is stored in the database file. Later opens keep it.
@@ -63,6 +65,7 @@ func serve() error {
 	if err != nil {
 		return err
 	}
+
 	logger.Info("database", "path", "almagest.db", "journal", "wal", "applied", applied)
 
 	// Register only. The handlers run later, on a request, not now.
@@ -84,6 +87,7 @@ func serve() error {
 		logger.Info("stopped")
 		return nil
 	}
+
 	return err
 }
 
@@ -96,10 +100,12 @@ func listenAddr() (string, error) {
 		if err != nil {
 			return "", err
 		}
+
 		var cfg fileConfig
 		if err := yaml.Unmarshal(b, &cfg); err != nil {
 			return "", err
 		}
+
 		if cfg.Server.Listen != "" {
 			addr = cfg.Server.Listen
 		}
@@ -108,6 +114,7 @@ func listenAddr() (string, error) {
 	if v := os.Getenv("ALMAGEST_SERVER_LISTEN"); v != "" {
 		addr = v
 	}
+
 	return addr, nil
 }
 
@@ -126,6 +133,7 @@ func healthz(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
+
 	fmt.Fprintln(w, "ok")
 }
 
@@ -153,10 +161,12 @@ func readyz(db *sql.DB) http.HandlerFunc {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
+
 		if err := store.Ready(db); err != nil {
 			http.Error(w, "not ready", http.StatusServiceUnavailable)
 			return
 		}
+
 		fmt.Fprintln(w, "ok")
 	}
 }
