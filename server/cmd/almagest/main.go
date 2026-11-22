@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"time"
 
 	"github.com/7DedSins/Almagest/server/internal/store"
@@ -28,6 +29,12 @@ func main() {
 	case "serve":
 		if err := serve(); err != nil {
 			fmt.Fprintf(os.Stderr, "serve: %v\n", err)
+			os.Exit(1)
+		}
+
+	case "healthcheck":
+		if err := healthcheck(); err != nil {
+			fmt.Fprintf(os.Stderr, "healthcheck: %v\n", err)
 			os.Exit(1)
 		}
 
@@ -157,6 +164,7 @@ func shutdownOnCancel(ctx context.Context, srv *http.Server) {
 
 func usage() {
 	fmt.Fprintf(os.Stderr, "usage: almagest serve\n")
+	fmt.Fprintf(os.Stderr, "usage: almagest healthcheck\n")
 }
 
 // readyz reports whether this process can take traffic.
@@ -176,4 +184,41 @@ func readyz(db *sql.DB) http.HandlerFunc {
 
 		fmt.Fprintln(w, "ok")
 	}
+}
+
+// readyURL is the URL the health-check process dials.
+// Listen address ":8080" has no host, so the result is "http://127.0.0.1:8080/readyz".
+// "127.0.0.1:9090" already names a host, so that host is kept.
+func readyURL(addr string) string {
+	if strings.HasPrefix(addr, ":") {
+		addr = "127.0.0.1" + addr
+	}
+
+	return "http://" + addr + "/readyz"
+}
+
+// healthcheck is a second process. It does not open the database and it does not stop serve.
+// A 200 from /readyz returns nil, so main exits 0 and prints nothing. Any other result exits 1.
+func healthcheck() error {
+	addr, err := listenAddr()
+
+	if err != nil {
+		return err
+	}
+
+	// Two seconds. Past that, Get returns an error instead of waiting.
+	client := &http.Client{Timeout: 2 * time.Second}
+	resp, err := client.Get(readyURL(addr))
+
+	if err != nil {
+		return err
+	}
+
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("readyz returned %s", resp.Status)
+	}
+
+	return nil
 }
