@@ -57,6 +57,7 @@ func serve() error {
 	if _, err := db.Exec("PRAGMA journal_mode=WAL"); err != nil {
 		return err
 	}
+
 	// applied is nil when every version was already recorded. slog prints that as null.
 	applied, err := store.Migrate(db, "almagest.db")
 	if err != nil {
@@ -118,6 +119,7 @@ type fileConfig struct {
 	} `yaml:"server"`
 }
 
+// healthz reports that the process is running. It does not touch the database.
 func healthz(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		w.Header().Set("Allow", "GET")

@@ -9,7 +9,8 @@ import (
 	"strings"
 )
 
-// Packed into the binary at compile time. The directive must stay on the next line.
+// Packed into the binary at compile time.
+// The //go:embed line stays in the comment group directly above the variable.
 //
 //go:embed migrations/*.sql
 var files embed.FS
@@ -17,6 +18,7 @@ var files embed.FS
 func Migrate(db *sql.DB, path string) ([]string, error) {
 	// VACUUM INTO refuses to run while a second connection holds the database.
 	db.SetMaxOpenConns(1)
+
 	// The runner's own memory of which filenames have been applied. Not a book table.
 	if _, err := db.Exec("CREATE TABLE IF NOT EXISTS schema_migrations (version TEXT PRIMARY KEY, applied_at TEXT NOT NULL)"); err != nil {
 		return nil, err
@@ -58,6 +60,7 @@ func Migrate(db *sql.DB, path string) ([]string, error) {
 		if err != nil {
 			return nil, err
 		}
+
 		// 0000_empty.sql trims to nothing, so only the version row is written.
 		text := strings.TrimSpace(string(body))
 		if text != "" {
@@ -76,7 +79,6 @@ func Migrate(db *sql.DB, path string) ([]string, error) {
 		applied = append(applied, version)
 	}
 	return applied, nil
-
 }
 
 // Ready checks the recorded migrations. It does not apply any.
