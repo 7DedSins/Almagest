@@ -25,11 +25,13 @@ func Migrate(db *sql.DB, path string) ([]string, error) {
 	}
 
 	entries, err := files.ReadDir("migrations")
+
 	if err != nil {
 		return nil, err
 	}
 
 	names := make([]string, 0, len(entries))
+
 	for _, entry := range entries {
 		if !entry.IsDir() && strings.HasSuffix(entry.Name(), ".sql") {
 			names = append(names, entry.Name())
@@ -41,6 +43,7 @@ func Migrate(db *sql.DB, path string) ([]string, error) {
 	for _, name := range names {
 		version := strings.TrimSuffix(name, ".sql")
 		var n int
+
 		if err := db.QueryRow("SELECT COUNT(*) FROM schema_migrations WHERE version = ?", version).Scan(&n); err != nil {
 			return nil, err
 		}
@@ -52,22 +55,26 @@ func Migrate(db *sql.DB, path string) ([]string, error) {
 		// Consistent copy beside the database, before this version changes anything.
 		snap := path + "." + version + ".snap"
 		quoted := strings.ReplaceAll(filepath.ToSlash(snap), "'", "''")
+
 		if _, err := db.Exec("VACUUM INTO '" + quoted + "'"); err != nil {
 			return nil, err
 		}
 
 		body, err := files.ReadFile("migrations/" + name)
+
 		if err != nil {
 			return nil, err
 		}
 
 		tx, err := db.Begin()
+
 		if err != nil {
 			return nil, err
 		}
 
 		// 0000_empty.sql trims to nothing, so only the version row is written.
 		text := strings.TrimSpace(string(body))
+
 		if text != "" {
 			if _, err := tx.Exec(text); err != nil {
 				tx.Rollback()
@@ -92,6 +99,7 @@ func Migrate(db *sql.DB, path string) ([]string, error) {
 // Ready checks the recorded migrations. It does not apply any.
 func Ready(db *sql.DB) error {
 	entries, err := files.ReadDir("migrations")
+
 	if err != nil {
 		return err
 	}

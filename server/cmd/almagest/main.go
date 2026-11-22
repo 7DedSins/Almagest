@@ -40,6 +40,7 @@ func main() {
 
 func serve() error {
 	addr, err := listenAddr()
+
 	if err != nil {
 		return err
 	}
@@ -49,6 +50,7 @@ func serve() error {
 
 	// Open does not create the file. The name is a pool handle until the first SQL call.
 	db, err := sql.Open("sqlite", "almagest.db")
+
 	if err != nil {
 		return err
 	}
@@ -62,6 +64,7 @@ func serve() error {
 
 	// applied is nil when every version was already recorded. slog prints that as null.
 	applied, err := store.Migrate(db, "almagest.db")
+
 	if err != nil {
 		return err
 	}
@@ -82,6 +85,7 @@ func serve() error {
 	// Written now, before ListenAndServe blocks. "addr" is its own JSON field.
 	logger.Info("serving", "addr", addr)
 	err = srv.ListenAndServe()
+
 	if errors.Is(err, http.ErrServerClosed) {
 		// Shutdown finished. A log record, not a plain "stopped" line.
 		logger.Info("stopped")
@@ -95,13 +99,16 @@ func listenAddr() (string, error) {
 	addr := ":8080"
 
 	path := os.Getenv("ALMAGEST_CONFIG")
+
 	if path != "" {
 		b, err := os.ReadFile(path)
+
 		if err != nil {
 			return "", err
 		}
 
 		var cfg fileConfig
+
 		if err := yaml.Unmarshal(b, &cfg); err != nil {
 			return "", err
 		}
