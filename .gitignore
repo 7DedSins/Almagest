@@ -7,13 +7,24 @@
 .env.*
 !.env.example
 almagest.yml
-!deploy/almagest.example.yml
+
+# Root notes and design docs stay untracked until added on purpose.
+# The tracked tree is this file and server/.
+/AGENTS.md
+/CONTRIBUTING.md
+/DECISIONS.md
+/README.md
+/SECURITY.md
+/contracts/
+/deploy/
+/docs/
 
 # Runtime data
 /data/
 *.db
 *.db-wal
 *.db-shm
+*.snap
 
 # Build output
 /server/bin/

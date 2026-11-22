@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -10,7 +11,11 @@ import (
 	"os/signal"
 	"time"
 
+	"github.com/7DedSins/Almagest/server/internal/store"
 	"gopkg.in/yaml.v3"
+
+	// Blank import: the driver's init registers the name "sqlite".
+	_ "modernc.org/sqlite"
 )
 
 func main() {
@@ -38,7 +43,26 @@ func serve() error {
 		return err
 	}
 
+	// JSON, one object per line, on stderr. nil keeps level Info, so Debug is dropped.
 	logger := slog.New(slog.NewJSONHandler(os.Stderr, nil))
+
+	// Open does not create the file. The name is a pool handle until the first SQL call.
+	db, err := sql.Open("sqlite", "almagest.db")
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+
+	// WAL is stored in the database file. Later opens keep it.
+	if _, err := db.Exec("PRAGMA journal_mode=WAL"); err != nil {
+		return err
+	}
+	// applied is nil when every version was already recorded. slog prints that as null.
+	applied, err := store.Migrate(db, "almagest.db")
+	if err != nil {
+		return err
+	}
+	logger.Info("database", "path", "almagest.db", "journal", "wal", "applied", applied)
 
 	// Register only. healthz runs later, on a request, not now.
 	http.HandleFunc("/healthz", healthz)
@@ -49,10 +73,12 @@ func serve() error {
 	defer stop()
 	go shutdownOnCancel(ctx, srv)
 
+	// Written now, before ListenAndServe blocks. "addr" is its own JSON field.
 	logger.Info("serving", "addr", addr)
 	err = srv.ListenAndServe()
 	if errors.Is(err, http.ErrServerClosed) {
-		fmt.Println("stopped")
+		// Shutdown finished. A log record, not a plain "stopped" line.
+		logger.Info("stopped")
 		return nil
 	}
 	return err
