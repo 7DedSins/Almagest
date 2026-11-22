@@ -3,12 +3,14 @@ package store
 import (
 	"database/sql"
 	"embed"
+	"fmt"
 	"path/filepath"
 	"sort"
 	"strings"
 )
 
 // Packed into the binary at compile time. The directive must stay on the next line.
+//
 //go:embed migrations/*.sql
 var files embed.FS
 
@@ -75,4 +77,27 @@ func Migrate(db *sql.DB, path string) ([]string, error) {
 	}
 	return applied, nil
 
+}
+
+// Ready checks the recorded migrations. It does not apply any.
+func Ready(db *sql.DB) error {
+	entries, err := files.ReadDir("migrations")
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".sql") {
+			continue
+		}
+		version := strings.TrimSuffix(entry.Name(), ".sql")
+		var n int
+		// Scan writes the COUNT into n. The & is n's address; Scan() with no arguments fails.
+		if err := db.QueryRow("SELECT COUNT(*) FROM schema_migrations WHERE version = ?", version).Scan(&n); err != nil {
+			return err
+		}
+		if n != 1 {
+			return fmt.Errorf("migration %s is not applied", version)
+		}
+	}
+	return nil
 }

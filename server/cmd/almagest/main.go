@@ -64,8 +64,10 @@ func serve() error {
 	}
 	logger.Info("database", "path", "almagest.db", "journal", "wal", "applied", applied)
 
-	// Register only. healthz runs later, on a request, not now.
+	// Register only. The handlers run later, on a request, not now.
+	// readyz(db) runs now and returns the function that will see this database.
 	http.HandleFunc("/healthz", healthz)
+	http.HandleFunc("/readyz", readyz(db))
 	srv := &http.Server{Addr: addr}
 
 	// Cancelling ctx is the Ctrl+C signal. stop unsubscribes when serve returns.
@@ -138,4 +140,21 @@ func shutdownOnCancel(ctx context.Context, srv *http.Server) {
 
 func usage() {
 	fmt.Fprintf(os.Stderr, "usage: almagest serve\n")
+}
+
+// readyz reports whether this process can take traffic.
+// The returned function closes over db. The body stays "ok" or "not ready"; the error text does not.
+func readyz(db *sql.DB) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			w.Header().Set("Allow", "GET")
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		if err := store.Ready(db); err != nil {
+			http.Error(w, "not ready", http.StatusServiceUnavailable)
+			return
+		}
+		fmt.Fprintln(w, "ok")
+	}
 }
