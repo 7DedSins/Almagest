@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/7DedSins/Almagest/server/internal/store"
+	"github.com/7DedSins/Almagest/server/internal/webdist"
 	"gopkg.in/yaml.v3"
 
 	// Blank import: the driver's init registers the name "sqlite".
@@ -82,6 +83,16 @@ func serve() error {
 	// readyz(db) runs now and returns the function that will see this database.
 	http.HandleFunc("/healthz", healthz)
 	http.HandleFunc("/readyz", readyz(db))
+
+	// pages serves the embedded site. "/" matches only paths without their own registration.
+	pages, err := webdist.Handler()
+
+	if err != nil {
+		return err
+	}
+
+	http.Handle("/", pages)
+
 	srv := &http.Server{Addr: addr}
 
 	// Cancelling ctx is the Ctrl+C signal. stop unsubscribes when serve returns.

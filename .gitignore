@@ -28,7 +28,8 @@ almagest.yml
 
 # Build output
 /server/bin/
-/server/internal/webdist/
+# Copied web build. static.go beside dist is source and stays tracked.
+/server/internal/webdist/dist/
 /web/build/
 /web/.svelte-kit/
 node_modules/
