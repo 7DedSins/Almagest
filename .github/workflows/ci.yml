@@ -2,7 +2,7 @@ name: ci
 
 on:
     pull_request:
-        types: [opened]
+        types: [opened, synchronize]
 
 jobs:
     go:
@@ -18,6 +18,12 @@ jobs:
                 cache-dependency-path: server/go.sum
             - name: gofmt
               run: test -z "$(gofmt -l .)"
+            - name: page for embed
+              run: |
+                mkdir -p internal/webdist/dist
+                if [ ! -e internal/webdist/dist/index.html ]; then
+                  printf '%s\n' '<!doctype html><title>Almagest</title>' > internal/webdist/dist/index.html
+                fi
             - name: vet
               run: go vet ./...
             - name: test
