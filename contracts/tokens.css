@@ -1,0 +1,231 @@
+/*
+ * Almagest — draft celestial design tokens (design draft, 2026-11-16).
+ * Becomes web/src/lib/design/tokens.css in M3.
+ *
+ * Values are taken from Aethoria's mockups and design notes. Reconcile with
+ * Aethoria's current theme source before M3 ships; where they differ,
+ * Aethoria's shipped values win.
+ *
+ * Rules
+ *   - Components use the semantic roles (--surface, --accent, ...), never the
+ *     raw palette (--sky-900, --gold-500, ...).
+ *   - App appearance (this file) and reading appearance (--page-*, set by the
+ *     reader on its own element) are independent. Neither reads the other.
+ *   - Contrast: body text on its surface is at least 4.5:1 in every theme.
+ */
+
+:root {
+  /* ── raw palette ─────────────────────────────────────────────── */
+  --sky-950: #05090f;
+  --sky-900: #0a0f1a;
+  --sky-850: #101d30;
+  --sky-800: #142337;
+  --sky-700: #1c2c44;
+  --sky-600: #27405e;
+  --sky-500: #3e536e;
+
+  --dusk-900: #0a0712;
+  --dusk-800: #15102a;
+  --dusk-700: #1a1430;
+
+  --mist-500: #5e708a;
+  --mist-400: #7e90a8;
+  --mist-300: #9fb2c9;
+  --mist-200: #b8c8da;
+  --mist-100: #cfe6f5;
+  --mist-050: #e7f0fa;
+  --mist-000: #f2f7ff;
+
+  --gold-600: #c79a00;
+  --gold-500: #d4a847;
+  --gold-300: #ffe066;
+  --cream-100: #f4ecd8;
+
+  --aqua-400: #8fe7ff;
+  --aqua-600: #66a3d4;
+  --violet-500: #8a6df0;
+  --violet-300: #c0a8ff;
+  --rose-400: #e08a96;
+  --leaf-400: #7ec8a0;
+
+  /* ── type ────────────────────────────────────────────────────── */
+  --font-display: 'Fraunces', Georgia, 'Times New Roman', serif;
+  --font-ui: 'DM Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-mono: 'Roboto Mono', ui-monospace, 'SF Mono', monospace;
+
+  /* A real scale. No ad-hoc sizes in components. rem so browser font size is respected. */
+  --text-overline: 0.6875rem;   /* 11px, uppercase, tracked */
+  --text-caption: 0.75rem;
+  --text-label: 0.8125rem;
+  --text-body: 0.9375rem;
+  --text-body-lg: 1.0625rem;
+  --text-heading: 1.25rem;
+  --text-title: 1.625rem;
+  --text-display: 2.25rem;
+  --text-hero: clamp(2.25rem, 5vw, 3.5rem);
+
+  --leading-tight: 1.15;
+  --leading-normal: 1.45;
+  --tracking-overline: 0.12em;
+
+  /* ── space, radius, elevation ────────────────────────────────── */
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.5rem;
+  --space-6: 2rem;
+  --space-7: 3rem;
+  --space-8: 4.5rem;
+
+  --radius-sm: 6px;
+  --radius-md: 12px;
+  --radius-lg: 20px;
+  --radius-pill: 999px;
+
+  /* Book covers keep a small radius so they read as objects, not cards. */
+  --radius-cover: 3px;
+  --cover-ratio: 2 / 3;
+
+  /* ── motion ──────────────────────────────────────────────────── */
+  --dur-fast: 120ms;
+  --dur-base: 220ms;
+  --dur-slow: 420ms;
+  --dur-hero: 900ms;
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --ease-exit: cubic-bezier(0.4, 0, 1, 1);
+  /* Ambient motion (stars, glow) runs from one shared clock; this scales it. 0 = still. */
+  --ambient-rate: 1;
+
+  /* ── layout ──────────────────────────────────────────────────── */
+  --content-max: 1280px;
+  --gutter: clamp(1rem, 4vw, 2.5rem);
+  --tap-min: 44px;
+}
+
+/* ── theme: Celestial Dark (default) ───────────────────────────── */
+:root,
+[data-theme='celestial'] {
+  color-scheme: dark;
+
+  --bg: var(--sky-950);
+  --bg-gradient: radial-gradient(120% 80% at 50% 0%, var(--sky-800) 0%, var(--sky-900) 45%, var(--sky-950) 100%);
+  --surface: var(--sky-850);
+  --surface-raised: var(--sky-800);
+  --surface-glass: rgb(20 35 55 / 0.72);
+  --scrim: rgb(5 9 15 / 0.6);
+
+  --text: var(--mist-050);
+  --text-muted: var(--mist-300);
+  --text-faint: var(--mist-500);
+
+  --border: var(--sky-600);
+  --border-subtle: var(--sky-700);
+  --border-accent: rgb(212 168 71 / 0.45);
+
+  --accent: var(--gold-500);          /* primary actions, selection, progress */
+  --accent-strong: var(--gold-300);
+  --on-accent: var(--sky-950);
+  --accent-soft: var(--cream-100);    /* headings and highlights on dark */
+
+  --link: var(--aqua-400);            /* links, focus, informational */
+  --focus-ring: var(--aqua-400);
+  --secondary: var(--violet-300);
+
+  --star: var(--mist-000);
+  --glow: rgb(143 231 255 / 0.18);
+  --glow-warm: rgb(212 168 71 / 0.22);
+
+  --success: var(--leaf-400);
+  --warning: var(--gold-300);
+  --danger: var(--rose-400);
+
+  --shadow-raised: 0 8px 28px rgb(0 0 0 / 0.45);
+  --shadow-cover: 0 6px 18px rgb(0 0 0 / 0.55), 0 0 0 1px rgb(255 255 255 / 0.04);
+}
+
+/* ── theme: AMOLED ─────────────────────────────────────────────── */
+[data-theme='amoled'] {
+  color-scheme: dark;
+  --bg: #000000;
+  --bg-gradient: none;
+  --surface: #06090e;
+  --surface-raised: #0b111a;
+  --surface-glass: rgb(6 9 14 / 0.85);
+  --border: #1a2636;
+  --border-subtle: #111a26;
+  --glow: rgb(143 231 255 / 0.1);
+  --glow-warm: rgb(212 168 71 / 0.12);
+  --ambient-rate: 0.5;
+}
+
+/* ── theme: Parchment (light) ──────────────────────────────────── */
+[data-theme='parchment'] {
+  color-scheme: light;
+  --bg: #f6f0e1;
+  --bg-gradient: linear-gradient(180deg, #faf5e8 0%, #f1e9d6 100%);
+  --surface: #fbf7ec;
+  --surface-raised: #ffffff;
+  --surface-glass: rgb(251 247 236 / 0.8);
+  --scrim: rgb(40 30 10 / 0.35);
+
+  --text: #231d12;
+  --text-muted: #5b5140;
+  --text-faint: #8a7f6b;
+
+  --border: #d9cdb2;
+  --border-subtle: #e7dec9;
+  --border-accent: rgb(150 110 20 / 0.5);
+
+  --accent: #8a6410;
+  --accent-strong: #6e4f0a;
+  --on-accent: #fffaf0;
+  --accent-soft: #3a2f1a;
+
+  --link: #1f5f86;
+  --focus-ring: #1f5f86;
+  --secondary: #5b46b0;
+
+  --star: transparent;                 /* no starfield on paper */
+  --glow: transparent;
+  --glow-warm: rgb(138 100 16 / 0.12);
+  --ambient-rate: 0;
+
+  --success: #2f7d57;
+  --warning: #8a6410;
+  --danger: #a8404d;
+
+  --shadow-raised: 0 6px 20px rgb(60 45 15 / 0.14);
+  --shadow-cover: 0 4px 14px rgb(60 45 15 / 0.28);
+}
+
+/* "Follow system" sets data-theme from prefers-color-scheme in script. */
+
+/* ── reduced motion and data saving ────────────────────────────── */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --dur-fast: 0ms;
+    --dur-base: 0ms;
+    --dur-slow: 0ms;
+    --dur-hero: 0ms;
+    --ambient-rate: 0;
+  }
+}
+
+/* ── reading appearance: set on the reader root only ───────────── */
+/* Defaults for the built-in page themes. The reader writes these on its own
+   element; nothing outside the reader reads them. */
+[data-page-theme='paper'] { --page-bg: #ffffff; --page-text: #1b1b1b; --page-link: #1f5f86; --page-select: rgb(31 95 134 / 0.25); }
+[data-page-theme='sepia'] { --page-bg: #f4ecd8; --page-text: #3a2f1a; --page-link: #7a4a12; --page-select: rgb(122 74 18 / 0.25); }
+[data-page-theme='dusk']  { --page-bg: #142337; --page-text: #d7e2f0; --page-link: #8fe7ff; --page-select: rgb(143 231 255 / 0.25); }
+[data-page-theme='night'] { --page-bg: #0a0f1a; --page-text: #b8c8da; --page-link: #8fb0cf; --page-select: rgb(143 176 207 / 0.3); }
+[data-page-theme='black'] { --page-bg: #000000; --page-text: #9fb2c9; --page-link: #7fa0be; --page-select: rgb(127 160 190 / 0.3); }
+
+/* Highlight colours, tuned to stay legible on every page theme. */
+:root {
+  --hl-gold: rgb(255 215 0 / 0.38);
+  --hl-aqua: rgb(111 200 232 / 0.38);
+  --hl-violet: rgb(168 146 245 / 0.38);
+  --hl-rose: rgb(224 138 150 / 0.4);
+  --hl-leaf: rgb(126 200 160 / 0.4);
+}
