@@ -1,0 +1,10 @@
+web/node_modules
+web/build
+web/.svelte-kit
+server/internal/webdist/dist
+.git
+**/*.db
+**/*.db-wal
+**/*.db-shm
+**/*.snap
+**/almagest.yml

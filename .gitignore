@@ -9,13 +9,11 @@
 almagest.yml
 
 # Root notes and design docs stay untracked until added on purpose.
-# The tracked tree is this file and server/.
 /AGENTS.md
 /CONTRIBUTING.md
 /DECISIONS.md
 /README.md
 /SECURITY.md
-/contracts/
 /deploy/
 /docs/
 

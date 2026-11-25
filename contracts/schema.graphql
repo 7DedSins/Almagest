@@ -1,0 +1,445 @@
+# Almagest — draft GraphQL schema (design draft, 2026-11-16).
+# Becomes server/internal/graph/schema.graphql in M1; after that the file in
+# server/ is the truth and this copy is regenerated from it.
+#
+# Conventions
+#   * Lists are connections with opaque cursors. `first` is capped at 100.
+#   * A connection that depends on a source carries `sourceState`, so a client
+#     can never mistake an outage for an empty list (decision A9).
+#   * Mutations that can lose a race take `baseVersion` and return a union
+#     with a typed conflict (decision A12).
+#   * Bytes are not here. URLs returned by this API point at REST endpoints
+#     and never contain credentials.
+
+scalar DateTime      # RFC 3339, UTC
+scalar Locator       # Readium Locator, as a JSON object
+scalar JSON
+
+# ───────────────────────── enums ─────────────────────────
+
+enum SourceState { OK DEGRADED UNREACHABLE STALE NEVER_SCANNED }
+enum FileFormat { EPUB PDF }
+enum FilePresence { PRESENT ABSENT_ONCE MISSING }
+enum HydrationState { REMOTE COPYING READY FAILED }
+enum ReadingForm { ORIGINAL REFLOW }
+enum ReadingStatus { UNREAD READING FINISHED SET_ASIDE }
+enum AnnotationKind { HIGHLIGHT NOTE BOOKMARK }
+enum JobKind { SCAN HYDRATE REFLOW INDEX_TEXT COVER }
+enum JobState { QUEUED RUNNING DONE FAILED CANCELLED }
+enum ReflowState { NONE QUEUED RUNNING READY FAILED UNSUITABLE }
+enum Role { OWNER READER }
+enum BookSort { TITLE AUTHOR ADDED LAST_READ PROGRESS SERIES }
+enum SortDirection { ASC DESC }
+
+# ───────────────────────── common ─────────────────────────
+
+interface Node { id: ID! }
+
+type PageInfo {
+  endCursor: String
+  hasNextPage: Boolean!
+}
+
+type UserError {
+  code: String!          # stable, machine-readable: NOT_FOUND, SOURCE_UNAVAILABLE, DISK_LOW, ...
+  message: String!       # plain language, safe to show
+}
+
+# ───────────────────────── server and sources ─────────────────────────
+
+type Server {
+  version: String!
+  setupRequired: Boolean!
+  sources: [Source!]!
+  cache: CacheStatus!
+  lastBackupAt: DateTime
+}
+
+type Source implements Node {
+  id: ID!
+  displayName: String!
+  state: SourceState!
+  stateDetail: String
+  lastGoodScanAt: DateTime
+  fileCount: Int
+  lastScan: ScanRun
+}
+
+type ScanRun implements Node {
+  id: ID!
+  scopePath: String!
+  startedAt: DateTime!
+  finishedAt: DateTime
+  outcome: String          # OK, PARTIAL, REJECTED_SHRINK, REJECTED_EMPTY, FAILED
+  filesSeen: Int
+  filesNew: Int
+  filesChanged: Int
+  detail: String
+}
+
+type CacheStatus {
+  blobBytes: Float!
+  blobLimitBytes: Float!
+  derivedBytes: Float!
+  derivedLimitBytes: Float!
+  freeBytes: Float!
+  belowFloor: Boolean!
+}
+
+# ───────────────────────── catalog ─────────────────────────
+
+type Book implements Node {
+  id: ID!
+  title: String!
+  subtitle: String
+  description: String
+  language: String
+  publisher: String
+  published: String
+  pageCount: Int
+  authors: [Person!]!
+  series: [SeriesEntry!]!
+  subjects: [String!]!
+  cover: Cover
+  files: [BookFile!]!
+  shelves: [Shelf!]!
+  addedAt: DateTime!
+  hidden: Boolean!
+
+  # True when at least one file is PRESENT or already cached.
+  openable: Boolean!
+
+  # The signed-in reader's own state.
+  state: BookState!
+  progress(form: ReadingForm): Progress
+  annotations(first: Int = 50, after: String, kind: AnnotationKind): AnnotationConnection!
+  collections: [Collection!]!
+}
+
+type Cover {
+  # Templated REST URL: replace {w} with one of `widths`.
+  urlTemplate: String!
+  widths: [Int!]!
+  aspectRatio: Float!
+  thumbhash: String        # tiny placeholder, base64
+  palette: CoverPalette
+}
+
+type CoverPalette {
+  dominant: String!        # #rrggbb
+  muted: String!
+  onDominant: String!      # readable text colour over `dominant`
+}
+
+type BookFile implements Node {
+  id: ID!
+  format: FileFormat!
+  sizeBytes: Float!
+  presence: FilePresence!
+  hydration: HydrationState!
+  sha256: String           # null until first copied
+  # PDFs only.
+  reflow: ReflowInfo
+  # REST endpoints for this file. Null until hydration is READY.
+  manifestUrl: String      # Readium Web Publication manifest (EPUB, or a PDF's reflow)
+  fileUrl: String          # raw bytes with Range support
+}
+
+type ReflowInfo {
+  state: ReflowState!
+  pipeline: String
+  manifestUrl: String
+  report: ReflowReport
+}
+
+type ReflowReport {
+  pagesTotal: Int!
+  pagesReflowed: Int!
+  pagesKeptAsImages: Int!
+  confidence: Float!       # 0..1
+  warnings: [String!]!
+}
+
+type Person implements Node {
+  id: ID!
+  name: String!
+  sortName: String!
+  books(first: Int = 50, after: String): BookConnection!
+}
+
+type Series implements Node {
+  id: ID!
+  name: String!
+  books(first: Int = 50, after: String): BookConnection!
+}
+
+type SeriesEntry {
+  series: Series!
+  position: Float
+}
+
+"A folder in a source. Structure comes from the library, not from the reader."
+type Shelf implements Node {
+  id: ID!
+  name: String!
+  path: String!
+  parent: Shelf
+  children: [Shelf!]!
+  bookCount: Int!
+  source: Source!
+  books(first: Int = 50, after: String, sort: BookSort = TITLE, direction: SortDirection = ASC): BookConnection!
+}
+
+"The reader's own grouping. Never touched by a scan."
+type Collection implements Node {
+  id: ID!
+  name: String!
+  bookCount: Int!
+  books(first: Int = 50, after: String): BookConnection!
+}
+
+type BookConnection {
+  nodes: [Book!]!
+  totalCount: Int!
+  pageInfo: PageInfo!
+  "Worst state among the sources these books come from. Render errors, not emptiness, unless OK."
+  sourceState: SourceState!
+}
+
+input BookFilter {
+  query: String            # full-text over title, people, series, subjects, description
+  status: ReadingStatus
+  format: FileFormat
+  shelfId: ID
+  collectionId: ID
+  personId: ID
+  seriesId: ID
+  includeHidden: Boolean = false
+  includeMissing: Boolean = true
+}
+
+# ───────────────────────── reading state ─────────────────────────
+
+type BookState {
+  status: ReadingStatus!
+  rating: Int              # 1..10
+  review: String
+  startedAt: DateTime
+  finishedAt: DateTime
+}
+
+type Progress {
+  form: ReadingForm!
+  locator: Locator!
+  totalProgression: Float!
+  version: Int!
+  deviceLabel: String
+  updatedAt: DateTime!
+}
+
+type Annotation implements Node {
+  id: ID!                  # client-generated UUID
+  book: Book!
+  form: ReadingForm!
+  kind: AnnotationKind!
+  locator: Locator!
+  color: String
+  note: String
+  resolved: Boolean!       # false when the anchor could not be re-found after a content change
+  createdAt: DateTime!
+  updatedAt: DateTime!
+}
+
+type AnnotationConnection {
+  nodes: [Annotation!]!
+  totalCount: Int!
+  pageInfo: PageInfo!
+}
+
+type ReadingInsights {
+  secondsRead: Int!
+  daysRead: Int!
+  currentStreakDays: Int!
+  booksFinished: Int!
+  byDay: [DayReading!]!
+}
+
+type DayReading { date: String! seconds: Int! }
+
+# ───────────────────────── home ─────────────────────────
+
+type Home {
+  continueReading: [Book!]!
+  recentlyAdded: [Book!]!
+  shelves: [Shelf!]!
+  collections: [Collection!]!
+  sourceState: SourceState!
+}
+
+# ───────────────────────── accounts ─────────────────────────
+
+type User implements Node {
+  id: ID!
+  username: String!
+  role: Role!
+  createdAt: DateTime!
+}
+
+type Credential implements Node {
+  id: ID!
+  kind: String!            # session, app_token, app_password, scan_token
+  label: String!
+  createdAt: DateTime!
+  lastUsedAt: DateTime
+  expiresAt: DateTime
+}
+
+"Returned once, at creation. The secret is never readable again."
+type NewCredential {
+  credential: Credential!
+  secret: String!
+}
+
+type ReaderTicket {
+  "Single use, short-lived. Passed to the embedded reader in the URL fragment, never the query."
+  ticket: String!
+  readerUrl: String!
+  expiresAt: DateTime!
+}
+
+# ───────────────────────── jobs ─────────────────────────
+
+type Job implements Node {
+  id: ID!
+  kind: JobKind!
+  subjectId: ID!
+  state: JobState!
+  progress: Float
+  detail: String
+  createdAt: DateTime!
+  finishedAt: DateTime
+}
+
+# ───────────────────────── queries ─────────────────────────
+
+type Query {
+  server: Server!
+  me: User
+
+  home: Home!
+  book(id: ID!): Book
+  books(filter: BookFilter, first: Int = 50, after: String, sort: BookSort = TITLE, direction: SortDirection = ASC): BookConnection!
+  shelf(id: ID!): Shelf
+  shelves(parentId: ID): [Shelf!]!
+  collection(id: ID!): Collection
+  collections: [Collection!]!
+  person(id: ID!): Person
+  series(id: ID!): Series
+
+  annotations(first: Int = 50, after: String, kind: AnnotationKind, query: String): AnnotationConnection!
+  insights(from: String, to: String): ReadingInsights!
+
+  readerPreferences(bookId: ID): JSON!
+  appPreferences: JSON!
+
+  jobs(active: Boolean = true): [Job!]!
+
+  # Owner only.
+  users: [User!]!
+  credentials: [Credential!]!
+  scanRuns(sourceId: ID!, first: Int = 20): [ScanRun!]!
+}
+
+# ───────────────────────── mutations ─────────────────────────
+
+type ProgressConflict {
+  "The position stored on the server, newer than the one the client based its write on."
+  current: Progress!
+}
+
+union SaveProgressResult = Progress | ProgressConflict
+
+type OpenBookPayload {
+  file: BookFile
+  job: Job                 # set while the copy is running
+  error: UserError         # e.g. SOURCE_UNAVAILABLE, DISK_LOW, FILE_MISSING
+}
+
+type JobPayload { job: Job error: UserError }
+type BookPayload { book: Book error: UserError }
+type AnnotationPayload { annotation: Annotation error: UserError }
+type CollectionPayload { collection: Collection error: UserError }
+
+input AnnotationInput {
+  id: ID!                  # client-generated UUID
+  bookId: ID!
+  form: ReadingForm!
+  kind: AnnotationKind!
+  locator: Locator!
+  color: String
+  note: String
+}
+
+input BookEdit {
+  title: String
+  subtitle: String
+  description: String
+  authors: [String!]
+  series: String
+  seriesPosition: Float
+  subjects: [String!]
+}
+
+type Mutation {
+  # Reading
+  openBook(bookId: ID!, fileId: ID): OpenBookPayload!
+  saveProgress(bookId: ID!, form: ReadingForm!, locator: Locator!, baseVersion: Int): SaveProgressResult!
+  resolveProgress(bookId: ID!, form: ReadingForm!, locator: Locator!): Progress!
+  recordSession(bookId: ID!, startedAt: DateTime!, endedAt: DateTime!, activeSeconds: Int!, fromProgression: Float, toProgression: Float): Boolean!
+  setBookState(bookId: ID!, status: ReadingStatus, rating: Int, review: String): BookPayload!
+
+  # Annotations
+  upsertAnnotation(input: AnnotationInput!): AnnotationPayload!
+  deleteAnnotation(id: ID!): Boolean!
+
+  # Collections
+  createCollection(name: String!): CollectionPayload!
+  renameCollection(id: ID!, name: String!): CollectionPayload!
+  deleteCollection(id: ID!): Boolean!                       # books are untouched
+  addToCollection(id: ID!, bookIds: [ID!]!): CollectionPayload!
+  removeFromCollection(id: ID!, bookIds: [ID!]!): CollectionPayload!
+
+  # PDF
+  requestReflow(fileId: ID!): JobPayload!
+  cancelJob(id: ID!): JobPayload!
+
+  # Preferences
+  setReaderPreferences(bookId: ID, prefs: JSON!): JSON!
+  setAppPreferences(prefs: JSON!): JSON!
+
+  # Credentials (own)
+  createAppToken(label: String!): NewCredential!
+  createAppPassword(label: String!): NewCredential!
+  revokeCredential(id: ID!): Boolean!
+  createReaderTicket(bookId: ID!): ReaderTicket!
+  changePassword(current: String!, new: String!): Boolean!
+
+  # Owner only
+  editBook(bookId: ID!, edit: BookEdit!): BookPayload!       # edited fields become locked against scans
+  unlockBookFields(bookId: ID!, fields: [String!]!): BookPayload!
+  hideBook(bookId: ID!, hidden: Boolean!): BookPayload!      # hides; never deletes a file
+  pinBook(bookId: ID!, pinned: Boolean!): BookPayload!       # keep the local copy
+  startScan(sourceId: ID!, path: String): JobPayload!
+  acceptRejectedScan(scanRunId: ID!): JobPayload!            # explicit override of the shrink guard; audited
+  createScanToken(label: String!): NewCredential!
+  createUser(username: String!, role: Role!): NewCredential! # secret is a one-time password
+  disableUser(id: ID!): Boolean!
+  clearDerivedCache(kind: String): Boolean!
+}
+
+# Subscriptions are served over server-sent events (graphql-sse protocol).
+type Subscription {
+  jobUpdated(bookId: ID): Job!
+  libraryChanged: Home!
+  sourceStateChanged: Source!
+}
