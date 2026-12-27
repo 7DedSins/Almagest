@@ -14,9 +14,15 @@ RUN go mod download
 COPY server/ ./
 COPY --from=web /src/web/build/ ./internal/webdist/dist/
 RUN go build -trimpath -o /out/almagest ./cmd/almagest
+# The last stage has no shell, so the empty data folder is made here.
+RUN mkdir /out/data
 
 FROM gcr.io/distroless/static-debian12:nonroot
 COPY --from=server /out/almagest /almagest
+# An empty volume mounted at /data takes the owner and mode of this folder. 65532
+# is the "nonroot" user of this base image. Mode 1777 lets any other --user start
+# too. The program then creates /data/db for its own user only.
+COPY --from=server --chown=65532:65532 --chmod=1777 /out/data /data
 WORKDIR /tmp 
 EXPOSE 8080
 USER nonroot

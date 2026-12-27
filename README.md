@@ -71,11 +71,37 @@ You need Docker.
 
 ```sh
 docker build -t almagest .
-docker run --rm -p 5200:8080 almagest
+docker run --rm -p 5200:8080 -v almagest-data:/data almagest
 ```
 
-Then open <http://localhost:5200>. You will see the placeholder page. Data is not
-kept between runs yet.
+Then open <http://localhost:5200>. You will see the placeholder page.
+
+Everything Almagest saves is in `/data`. The `-v almagest-data:/data` part keeps
+that folder in a Docker volume, so it survives when the container is replaced.
+Without it, the data goes away with the container.
+
+To use a folder of your own, create it first and run Almagest as its owner. On
+Linux:
+
+```sh
+mkdir data
+docker run --rm -p 5200:8080 --user "$(id -u):$(id -g)" -v "$PWD/data:/data" almagest
+```
+
+If Almagest cannot use the folder, it stops and says how to fix it.
+
+### Settings
+
+None are required. A setting can come from an environment variable, or from a
+YAML file named by `ALMAGEST_CONFIG`. The variable wins over the file.
+
+| Variable | In the file | Default | Meaning |
+|---|---|---|---|
+| `ALMAGEST_SERVER_LISTEN` | `server.listen` | `:8080` | Address and port to listen on |
+| `ALMAGEST_DATA_DIR` | `data.dir` | `/data` | Folder for everything Almagest saves. A full path to a folder that exists |
+
+Almagest does not start with a setting it does not know, so a typing mistake is
+not missed.
 
 ## Contributing and security
 
