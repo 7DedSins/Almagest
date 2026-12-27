@@ -90,6 +90,32 @@ docker run --rm -p 5200:8080 --user "$(id -u):$(id -g)" -v "$PWD/data:/data" alm
 
 If Almagest cannot use the folder, it stops and says how to fix it.
 
+### Go back after an upgrade
+
+Before an upgrade changes the database, Almagest saves a copy beside it, for
+example `almagest.db.20261227T101530.123Z.before-0001_init.snap`. The time is in
+UTC. The newest three copies are kept. A failed upgrade changes nothing, so you
+can fix the cause and start again.
+
+To go back, stop Almagest and find the copy you want:
+
+```sh
+docker run --rm -v almagest-data:/data alpine ls -l /data/db
+```
+
+Then move the current database aside and put the copy in its place. Use the name
+you found, and the same user Almagest runs as (65532 unless you chose another):
+
+```sh
+docker run --rm --user 65532:65532 -v almagest-data:/data -w /data/db alpine sh -c '
+  mkdir replaced && mv almagest.db* replaced/ &&
+  cp replaced/almagest.db.20261227T101530.123Z.before-0001_init.snap almagest.db'
+```
+
+Start the Almagest version you used before the upgrade. A newer one would upgrade
+the database again. Everything saved after the copy was made is only in
+`replaced`. Delete that folder when you no longer need it.
+
 ### Settings
 
 None are required. A setting can come from an environment variable, or from a
