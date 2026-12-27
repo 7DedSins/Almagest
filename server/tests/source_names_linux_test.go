@@ -121,4 +121,24 @@ func TestSourceLinuxPipeOpenReturns(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("List on a pipe hung for more than two seconds")
 	}
+
+	if err := os.Symlink("waiting.pipe", filepath.Join(root, "pipe-link")); err != nil {
+		t.Fatal(err)
+	}
+
+	linkDone := make(chan error, 1)
+
+	go func() {
+		_, err := lib.Open(context.Background(), "pipe-link")
+		linkDone <- err
+	}()
+
+	select {
+	case err := <-linkDone:
+		if err == nil {
+			t.Fatal("Open on a link to a pipe succeeded")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("Open on a link to a pipe hung for more than two seconds")
+	}
 }

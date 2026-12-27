@@ -115,7 +115,14 @@ func (f *FS) List(ctx context.Context, dir string) ([]Entry, error) {
 
 	defer root.Close()
 
-	info, err := root.Stat(filepath.FromSlash(name))
+	// When "fav" is a link to "shelf", name "fav" gives resolved "shelf". Without links both are equal.
+	resolved, err := f.resolve(root, name)
+
+	if err != nil {
+		return nil, err
+	}
+
+	info, err := root.Stat(filepath.FromSlash(resolved))
 
 	if err != nil {
 		return nil, err
@@ -126,7 +133,7 @@ func (f *FS) List(ctx context.Context, dir string) ([]Entry, error) {
 	}
 
 	// FromSlash turns "shelf/a.epub" into `shelf\a.epub` on Windows. On Linux it changes nothing.
-	folder, err := root.Open(filepath.FromSlash(name))
+	folder, err := root.Open(filepath.FromSlash(resolved))
 
 	if err != nil {
 		return nil, err
@@ -144,10 +151,20 @@ func (f *FS) List(ctx context.Context, dir string) ([]Entry, error) {
 		return nil, closeErr
 	}
 
+	// parents is nil until the first linked folder needs it. linkEntry then fills it once,
+	// through the pointer &parents, and the next links in this folder use the same list.
+	var parents []string
+
 	// entries starts empty. Children "b.txt" and "a.epub" are appended, then sorted below.
 	entries := make([]Entry, 0, len(listed))
 
 	for _, item := range listed {
+		if item.Type()&linkModes != 0 {
+			// A link shows the size, date and kind of its target. A bad link gets Err and stays in the list.
+			entries = append(entries, f.linkEntry(root, name, resolved, item.Name(), &parents))
+			continue
+		}
+
 		info, err := item.Info()
 
 		if err != nil {
@@ -196,7 +213,14 @@ func (f *FS) Open(ctx context.Context, name string) (ReadAtCloser, error) {
 
 	defer root.Close()
 
-	info, err := root.Stat(filepath.FromSlash(rel))
+	// When "fav" is a link to "shelf", rel "fav/a.epub" gives resolved "shelf/a.epub".
+	resolved, err := f.resolve(root, rel)
+
+	if err != nil {
+		return nil, err
+	}
+
+	info, err := root.Stat(filepath.FromSlash(resolved))
 
 	if err != nil {
 		return nil, err
@@ -213,7 +237,7 @@ func (f *FS) Open(ctx context.Context, name string) (ReadAtCloser, error) {
 	}
 
 	// FromSlash turns "shelf/a.epub" into `shelf\a.epub` on Windows. On Linux it changes nothing.
-	file, err := root.Open(filepath.FromSlash(rel))
+	file, err := root.Open(filepath.FromSlash(resolved))
 
 	if err != nil {
 		return nil, err
