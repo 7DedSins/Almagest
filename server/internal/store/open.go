@@ -105,6 +105,17 @@ func Open(dataDir string) (*sql.DB, string, error) {
 	// In file:///data%3F/db/almagest.db, %3F is part of the folder name.
 	// The driver cuts a plain filename at the first question mark.
 	address := url.URL{Scheme: "file", Path: urlPath}
+	query := url.Values{}
+	// 5000 is milliseconds, so a second writer waits up to 5 seconds instead of failing at once.
+	query.Add("_pragma", "busy_timeout(5000)")
+	// foreign_keys(1) makes SQLite refuse a row that points to a missing row. This check is off by default.
+	query.Add("_pragma", "foreign_keys(1)")
+	// "immediate" takes a transaction's turn at the start, so a transaction that reads and then writes can wait here.
+	// Otherwise it could fail while changing its old read into a write, before the 5 seconds can help.
+	query.Set("_txlock", "immediate")
+	// The driver applies these settings to every connection it opens, not only the first.
+	// The encoded address for D:\data\db\almagest.db is file:///D:/data/db/almagest.db?_pragma=busy_timeout%285000%29&_pragma=foreign_keys%281%29&_txlock=immediate.
+	address.RawQuery = query.Encode()
 
 	// sql.Open does not create the file. db is a pool handle until the first SQL call, the PRAGMA below.
 	db, err := sql.Open("sqlite", address.String())

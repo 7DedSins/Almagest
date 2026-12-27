@@ -90,7 +90,7 @@ func serve() (err error) {
 	}()
 
 	// applied is nil when every version was already recorded. slog prints that as null.
-	applied, err := store.Migrate(db, path)
+	applied, err := store.Migrate(db, path, logger)
 
 	if err != nil {
 		return err
