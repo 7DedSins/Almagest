@@ -1,10 +1,14 @@
 package store
 
 import (
+	"context"
 	"database/sql"
+	"database/sql/driver"
 	"embed"
+	"errors"
 	"fmt"
-	"path/filepath"
+	"io/fs"
+	"log/slog"
 	"sort"
 	"strings"
 )
@@ -15,71 +19,221 @@ import (
 //go:embed migrations/*.sql
 var files embed.FS
 
-func Migrate(db *sql.DB, path string) ([]string, error) {
-	// VACUUM INTO refuses to run while a second connection holds the database.
-	db.SetMaxOpenConns(1)
+const selectMigration = "SELECT COUNT(*) FROM schema_migrations WHERE version = ?"
 
-	// The runner's own memory of which filenames have been applied. Not a book table.
-	if _, err := db.Exec("CREATE TABLE IF NOT EXISTS schema_migrations (version TEXT PRIMARY KEY, applied_at TEXT NOT NULL)"); err != nil {
-		return nil, err
-	}
-
-	// entries is the packed directory listing. Today it holds 0000_empty.sql and 0001_init.sql.
-	entries, err := files.ReadDir("migrations")
+// Migrate runs the migration files packed into the program.
+func Migrate(db *sql.DB, path string, logger *slog.Logger) ([]string, error) {
+	migrations, err := fs.Sub(files, "migrations")
 
 	if err != nil {
 		return nil, err
 	}
 
-	// names starts empty. The loop appends both filenames. Order here is directory order, not sorted yet.
+	return MigrateFrom(db, path, migrations, logger)
+}
+
+// MigrateFrom applies all pending files in one transaction or applies none.
+// It takes one snapshot first unless the database is new. Tests pass their own small files.
+// It returns the versions applied in order, such as []string{"0000_empty", "0001_init"}.
+// It returns nil when no files run.
+func MigrateFrom(db *sql.DB, path string, migrations fs.FS, logger *slog.Logger) ([]string, error) {
+	// entries is the root directory listing. The embedded files include 0000_empty.sql and 0001_init.sql.
+	entries, err := fs.ReadDir(migrations, ".")
+
+	if err != nil {
+		return nil, err
+	}
+
+	// names starts empty. The loop appends the SQL filenames in directory listing order.
 	names := make([]string, 0, len(entries))
 
 	for _, entry := range entries {
-
 		if !entry.IsDir() && strings.HasSuffix(entry.Name(), ".sql") {
 			names = append(names, entry.Name())
 		}
 	}
+
 	// Lexical order, so "0000_empty.sql" stays ahead of a later "0001_init.sql".
 	sort.Strings(names)
+	ctx := context.Background()
+	conn, err := db.Conn(ctx)
 
-	// applied stays nil when nothing new runs. A nil slice is what slog prints as null.
-	var applied []string
+	if err != nil {
+		return nil, err
+	}
+
+	discard := false
+	defer func() {
+		// ErrBadConn closes the connection with foreign_keys=0. Close then returns ErrConnDone.
+		if discard {
+			conn.Raw(func(any) error { return driver.ErrBadConn })
+		}
+
+		conn.Close()
+	}()
+
+	// A new database gives false for both values. The first check counts any schema object.
+	var hasSchema, hasHistory bool
+
+	if err := conn.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM sqlite_master),
+		EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'schema_migrations')`).
+		Scan(&hasSchema, &hasHistory); err != nil {
+		return nil, err
+	}
+
+	var pending []string
 
 	for _, name := range names {
-		// First name is "0000_empty.sql". The next pass uses "0001_init.sql".
-		// TrimSuffix removes ".sql" from the end only, so version is "0000_empty", then "0001_init".
+		// "0000_empty.sql" becomes "0000_empty". TrimSuffix removes ".sql" from the end only.
 		version := strings.TrimSuffix(name, ".sql")
-		// n is 0 until Scan. It becomes the COUNT: 1 if this version row already exists.
-		var n int
 
-		if err := db.QueryRow("SELECT COUNT(*) FROM schema_migrations WHERE version = ?", version).Scan(&n); err != nil {
-			return nil, err
+		if hasHistory {
+			recorded, err := migrationRecorded(conn.QueryRowContext(ctx, selectMigration, version))
+
+			if err != nil {
+				return nil, fmt.Errorf("migration %s: %w", version, err)
+			}
+
+			if recorded {
+				continue
+			}
 		}
 
-		if n == 1 {
-			continue
+		pending = append(pending, name)
+	}
+
+	if len(pending) == 0 {
+		return nil, nil
+	}
+
+	first := strings.TrimSuffix(pending[0], ".sql")
+	var snap string
+
+	if hasSchema {
+		tidySnapshots(path, "", logger)
+		snap, err = makeSnapshot(ctx, conn, path, first)
+
+		if err != nil {
+			return nil, fmt.Errorf("migration %s: upgrade was not started: %w", first, err)
+		}
+	}
+
+	keepSnap := false
+	// After a confirmed rollback the snapshot matches the unchanged database.
+	// A container that restarts in a loop could fill the disk with these copies.
+	// Keep the copy after a successful upgrade or if rollback or commit fails.
+	defer func() {
+		if snap != "" && !keepSnap {
+			removeSnapshot(snap, logger)
+		}
+	}()
+
+	// With checks on, dropping a parent table can delete all its child rows.
+	// Set foreign_keys to 0 before BeginTx because SQLite ignores this change inside a transaction.
+	discard = true
+	err = disableForeignKeys(ctx, conn)
+
+	if err != nil {
+		return nil, fmt.Errorf("migration %s: upgrade was not started: %w", first, err)
+	}
+
+	tx, err := conn.BeginTx(ctx, nil)
+
+	if err != nil {
+		return nil, fmt.Errorf("migration %s: upgrade was not started: %w", first, err)
+	}
+
+	applied, err := applyMigrations(ctx, tx, migrations, pending)
+
+	if err != nil {
+		if rollbackErr := tx.Rollback(); rollbackErr != nil {
+			keepSnap = true
+			return nil, addSnapshotPath(fmt.Errorf("%w; rollback failed: %w", err, rollbackErr), snap)
 		}
 
-		// path "almagest.db" plus version "0000_empty" is "almagest.db.0000_empty.snap".
-		// The next new version, "0001_init", writes "almagest.db.0001_init.snap".
-		snap := path + "." + version + ".snap"
-		// quoted is that same path, with quotes doubled so it can sit inside SQL quotes.
-		quoted := strings.ReplaceAll(filepath.ToSlash(snap), "'", "''")
+		return nil, fmt.Errorf("%w; database was not changed", err)
+	}
 
-		if _, err := db.Exec("VACUUM INTO '" + quoted + "'"); err != nil {
-			return nil, err
+	if err := tx.Commit(); err != nil {
+		keepSnap = true
+		return nil, addSnapshotPath(fmt.Errorf("migration %s: commit: %w", first, err), snap)
+	}
+
+	if snap != "" && len(applied) != 0 {
+		keepSnap = true
+		tidySnapshots(path, snap, logger)
+		logger.Info("snapshot", "path", snap)
+	}
+
+	return applied, nil
+}
+
+// disableForeignKeys sets foreign_keys to 0 on this connection and checks the result.
+func disableForeignKeys(ctx context.Context, conn *sql.Conn) error {
+	if _, err := conn.ExecContext(ctx, "PRAGMA foreign_keys=OFF"); err != nil {
+		return err
+	}
+
+	var enabled int
+
+	if err := conn.QueryRowContext(ctx, "PRAGMA foreign_keys").Scan(&enabled); err != nil {
+		return err
+	}
+
+	if enabled != 0 {
+		return fmt.Errorf("foreign_keys is %d, want 0", enabled)
+	}
+
+	return nil
+}
+
+// addSnapshotPath includes the saved snapshot's path in the error when there is a snapshot.
+func addSnapshotPath(err error, snap string) error {
+	if snap == "" {
+		return err
+	}
+
+	return fmt.Errorf("%w; snapshot kept at %s", err, snap)
+}
+
+func migrationRecorded(row *sql.Row) (bool, error) {
+	// n is 0 until Scan. It becomes 1 if this version row already exists.
+	var n int
+	err := row.Scan(&n)
+	return n == 1, err
+}
+
+// applyMigrations runs and records pending files in the transaction, then checks foreign keys.
+// The deferred function adds the name of the current migration to any error.
+func applyMigrations(ctx context.Context, tx *sql.Tx, migrations fs.FS, names []string) (applied []string, err error) {
+	version := strings.TrimSuffix(names[0], ".sql")
+	defer func() {
+		if err != nil {
+			err = fmt.Errorf("migration %s: %w", version, err)
 		}
+	}()
 
-		// body is the packed file contents. 0000_empty.sql is empty. 0001_init.sql holds the catalog tables.
-		body, err := files.ReadFile("migrations/" + name)
+	// schema_migrations records versions such as "0000_empty". It is the runner's record of applied files.
+	if _, err := tx.ExecContext(ctx, "CREATE TABLE IF NOT EXISTS schema_migrations (version TEXT PRIMARY KEY, applied_at TEXT NOT NULL)"); err != nil {
+		return nil, err
+	}
+
+	// applied stays nil when nothing new runs. A nil slice is what slog prints as null.
+	for _, name := range names {
+		version = strings.TrimSuffix(name, ".sql")
+		// Another process can record "0001_init" while this transaction waits to begin.
+		recorded, err := migrationRecorded(tx.QueryRowContext(ctx, selectMigration, version))
 
 		if err != nil {
 			return nil, err
 		}
 
-		// tx is one transaction. The insert is visible only after Commit.
-		tx, err := db.Begin()
+		if recorded {
+			continue
+		}
+
+		// body holds the file contents. 0000_empty.sql is empty. 0001_init.sql holds the catalog tables.
+		body, err := fs.ReadFile(migrations, name)
 
 		if err != nil {
 			return nil, err
@@ -89,25 +243,37 @@ func Migrate(db *sql.DB, path string) ([]string, error) {
 		text := strings.TrimSpace(string(body))
 
 		if text != "" {
-			if _, err := tx.Exec(text); err != nil {
-				tx.Rollback()
+			if _, err := tx.ExecContext(ctx, text); err != nil {
 				return nil, err
 			}
 		}
 
-		if _, err := tx.Exec("INSERT INTO schema_migrations (version, applied_at) VALUES (?, datetime('now'))", version); err != nil {
-			tx.Rollback()
-			return nil, err
-		}
-
-		if err := tx.Commit(); err != nil {
+		// The version row and its schema changes become visible together at Commit.
+		if _, err := tx.ExecContext(ctx, "INSERT INTO schema_migrations (version, applied_at) VALUES (?, datetime('now'))", version); err != nil {
 			return nil, err
 		}
 
 		// The first success makes applied []string{"0000_empty"}. The next pass appends "0001_init".
 		applied = append(applied, version)
 	}
-	return applied, nil
+
+	if len(applied) == 0 {
+		return nil, nil
+	}
+
+	version = applied[len(applied)-1]
+	// A child row that points to a missing parent gives one row here. No rows means the links are valid.
+	var child, parent string
+	err = tx.QueryRowContext(ctx, `SELECT "table", parent FROM pragma_foreign_key_check LIMIT 1`).Scan(&child, &parent)
+
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return applied, nil
+	case err != nil:
+		return nil, err
+	default:
+		return nil, fmt.Errorf("foreign key check: child table %q refers to missing data in parent table %q", child, parent)
+	}
 }
 
 // Ready checks the recorded migrations. It does not apply any.

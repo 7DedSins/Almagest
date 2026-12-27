@@ -117,7 +117,8 @@ func TestDataDirMigrateAndReopen(t *testing.T) {
 	}
 
 	t.Cleanup(func() { db.Close() })
-	applied, err := store.Migrate(db, path)
+	logger, _ := snapshotLogger()
+	applied, err := store.Migrate(db, path, logger)
 
 	if err != nil || !slices.Equal(applied, []string{"0000_empty", "0001_init"}) {
 		t.Fatalf("first migration = %v, error = %v", applied, err)
@@ -143,7 +144,7 @@ func TestDataDirMigrateAndReopen(t *testing.T) {
 		t.Fatalf("reopened path = %q, want %q", reopenedPath, path)
 	}
 
-	applied, err = store.Migrate(reopened, reopenedPath)
+	applied, err = store.Migrate(reopened, reopenedPath, logger)
 
 	if err != nil || len(applied) != 0 {
 		t.Fatalf("second migration = %v, error = %v", applied, err)

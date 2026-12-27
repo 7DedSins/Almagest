@@ -2,7 +2,6 @@ package tests
 
 import (
 	"database/sql"
-	"os"
 	"path/filepath"
 	"testing"
 
@@ -34,7 +33,8 @@ func TestMigrate0001Keeps0000(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	applied, err := store.Migrate(db, path)
+	logger, _ := snapshotLogger()
+	applied, err := store.Migrate(db, path, logger)
 
 	if err != nil {
 		t.Fatal(err)
@@ -90,8 +90,5 @@ func TestMigrate0001Keeps0000(t *testing.T) {
 		t.Fatalf("book_subjects.book_id count = %d", n)
 	}
 
-	// The snapshot taken before 0001 is "<temp>/almagest.db.0001_init.snap".
-	if _, err := os.Stat(path + ".0001_init.snap"); err != nil {
-		t.Fatal(err)
-	}
+	expectSnapshot(t, path, "0001_init")
 }
