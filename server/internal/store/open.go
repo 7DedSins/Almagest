@@ -105,12 +105,15 @@ func Open(dataDir string) (*sql.DB, string, error) {
 	// In file:///data%3F/db/almagest.db, %3F is part of the folder name.
 	// The driver cuts a plain filename at the first question mark.
 	address := url.URL{Scheme: "file", Path: urlPath}
+
+	// sql.Open does not create the file. db is a pool handle until the first SQL call, the PRAGMA below.
 	db, err := sql.Open("sqlite", address.String())
 
 	if err != nil {
 		return nil, "", fmt.Errorf("cannot open database %s: %w", path, err)
 	}
 
+	// WAL is stored in the database file. Later opens keep it.
 	// Scan gets "wal" when SQLite switches modes or the database already uses WAL.
 	var mode string
 
