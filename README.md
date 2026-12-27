@@ -1,0 +1,86 @@
+# Almagest
+
+> Ptolemy's *Almagest* was a book that catalogued the sky.
+> This one is a sky that catalogues your books.
+
+Almagest is a free, self-hosted server for ebooks and audiobooks. You run one
+container, point it at the books you already have, and read, listen to or
+download them from any device.
+
+It is built to be safe with slow or unreliable storage, such as a NAS share or
+a cloud drive. A storage outage never looks like an empty library, and never
+costs you your place in a book.
+
+> **Status: early development. There is nothing to install yet.**
+> The server starts and shows a placeholder page. It cannot list or open books.
+
+---
+
+## What is planned
+
+| Release | What you can do with it |
+|---|---|
+| **0.1** preview | Install it with one command, list your library, search, download, and connect e-reader apps through OPDS |
+| **0.2** | Read EPUB books in the browser, with your place saved |
+| **0.3** | Read PDF files in the browser |
+| **0.4** | Listen to audiobooks (M4B, M4A, MP3) in the browser, with your place saved |
+| **0.5** | Use WebDAV, S3, SFTP and cloud drives without mounting them first |
+| **0.6** | Read MOBI, AZW3, FB2, TXT, HTML, Markdown, DOCX, ODT and RTF, by converting them to EPUB |
+| **0.7** | KOReader sync, highlights and notes, search inside books |
+| **1.0** | Hardened, documented, with a tested upgrade path |
+
+Nothing in this table works yet. A source or format is listed as supported only
+once a test proves it.
+
+## Why another book server
+
+Most book servers assume the library is a fast local folder. On a cloud drive
+or a sleepy NAS, three things can go wrong:
+
+| Problem | What Almagest is designed to do |
+|---|---|
+| Scans read too much over a slow link | Scans use folder listings and a few small reads per file |
+| Reading waits on the network for every page | A book is copied to a capped local cache once, when first opened, and read from there |
+| A dropped mount looks like deleted books | **Failed is not empty. Missing is not deleted.** A failed or sharply smaller listing changes nothing, and your progress and notes survive a file's absence |
+| Fear of losing the originals | The library is mounted read-only, and there is no code that writes to it |
+
+## What it will not do
+
+Comics and video are out of scope. Almagest will also not remove DRM, find or
+download books for you, or send anything about you to
+anyone. It serves files you already have.
+
+## How it fits together
+
+```
+your books, read-only                      local disk, NAS, or cloud mount
+        │
+        ▼
+   almagest ──── one container, one SQLite database in /data
+        │
+        ├── web app             browse, search, read, listen
+        ├── OPDS                KOReader and other e-reader apps
+        └── REST API            anyone's app
+
+   Everything is in one image. Nothing else to install.
+```
+
+## Build it yourself
+
+You need Docker.
+
+```sh
+docker build -t almagest .
+docker run --rm -p 5200:8080 almagest
+```
+
+Then open <http://localhost:5200>. You will see the placeholder page. Data is not
+kept between runs yet.
+
+## Contributing and security
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md).
+
+## Licence
+
+[MIT](LICENSE).

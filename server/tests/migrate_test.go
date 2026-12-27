@@ -29,7 +29,7 @@ func TestMigrate0001Keeps0000(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// This row is the M0 database. applied_at is the text "2026-11-16T00:00:00Z".
+	// This row is a database from before migration 0001. applied_at is the text "2026-11-16T00:00:00Z".
 	if _, err := db.Exec("INSERT INTO schema_migrations (version, applied_at) VALUES ('0000_empty', '2026-11-16T00:00:00Z')"); err != nil {
 		t.Fatal(err)
 	}

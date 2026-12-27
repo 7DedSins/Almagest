@@ -1,21 +1,17 @@
-# Owner-only deployment notes. They name private infrastructure and link to
-# private sibling repositories. Never commit this folder.
+# Local working notes. Not part of the project.
 /private/
+/AGENTS.md
+/DECISIONS.md
+/docs/
+/deploy/
+/contracts/schema.graphql
+/contracts/schema.sql
 
 # Secrets and local configuration
 .env
 .env.*
 !.env.example
 almagest.yml
-
-# Root notes and design docs stay untracked until added on purpose.
-/AGENTS.md
-/CONTRIBUTING.md
-/DECISIONS.md
-/README.md
-/SECURITY.md
-/deploy/
-/docs/
 
 # Runtime data
 /data/

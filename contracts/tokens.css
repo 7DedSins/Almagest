@@ -1,10 +1,5 @@
 /*
- * Almagest — draft celestial design tokens (design draft, 2026-11-16).
- * Becomes web/src/lib/design/tokens.css in M3.
- *
- * Values are taken from Aethoria's mockups and design notes. Reconcile with
- * Aethoria's current theme source before M3 ships; where they differ,
- * Aethoria's shipped values win.
+ * Almagest design tokens: colours, type, spacing and motion.
  *
  * Rules
  *   - Components use the semantic roles (--surface, --accent, ...), never the
