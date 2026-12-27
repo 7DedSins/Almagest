@@ -6,15 +6,18 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
 	"strings"
+	"syscall"
 	"time"
 
+	"github.com/7DedSins/Almagest/server/internal/config"
+	"github.com/7DedSins/Almagest/server/internal/httpx"
 	"github.com/7DedSins/Almagest/server/internal/store"
 	"github.com/7DedSins/Almagest/server/internal/webdist"
-	"gopkg.in/yaml.v3"
 
 	// Blank import: the driver's init registers the name "sqlite".
 	_ "modernc.org/sqlite"
@@ -46,38 +49,59 @@ func main() {
 	}
 }
 
-func serve() error {
-	addr, err := listenAddr()
+func serve() (err error) {
+	cfg, err := config.Load()
 
 	if err != nil {
 		return err
 	}
+
+	// Ctrl+C or Docker's SIGTERM cancels ctx, even while the database is being upgraded.
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	// After the first signal, stop restores the default action so a second Ctrl+C exits immediately.
+	stopAfterSignal := context.AfterFunc(ctx, stop)
+	defer stopAfterSignal()
 
 	// JSON, one object per line, on stderr. nil keeps level Info, so Debug is dropped.
 	logger := slog.New(slog.NewJSONHandler(os.Stderr, nil))
 
-	// Open does not create the file. The name is a pool handle until the first SQL call.
-	db, err := sql.Open("sqlite", "almagest.db")
+	// The default Linux data folder gives path "/data/db/almagest.db". Open also enables WAL.
+	db, path, err := store.Open(cfg.DataDir)
 
 	if err != nil {
 		return err
 	}
 
-	defer db.Close()
+	// This runs last, whichever return below is taken. "return err" first stores its value in the
+	// named result err, so this function can still read it and change it.
+	// "stopped" is therefore written only when nothing failed and the database is closed.
+	defer func() {
+		closeErr := db.Close()
 
-	// WAL is stored in the database file. Later opens keep it.
-	if _, err := db.Exec("PRAGMA journal_mode=WAL"); err != nil {
-		return err
-	}
+		if err == nil {
+			err = closeErr
+		}
+
+		if err == nil {
+			logger.Info("stopped")
+		}
+	}()
 
 	// applied is nil when every version was already recorded. slog prints that as null.
-	applied, err := store.Migrate(db, "almagest.db")
+	applied, err := store.Migrate(db, path)
 
 	if err != nil {
 		return err
 	}
 
-	logger.Info("database", "path", "almagest.db", "journal", "wal", "applied", applied)
+	logger.Info("database", "path", path, "journal", "wal", "applied", applied)
+
+	// Err is nil until a signal arrives. One that came during the upgrade ends the program here.
+	if ctx.Err() != nil {
+		return nil
+	}
 
 	// Register only. The handlers run later, on a request, not now.
 	// readyz(db) runs now and returns the function that will see this database.
@@ -93,62 +117,24 @@ func serve() error {
 
 	http.Handle("/", pages)
 
-	srv := &http.Server{Addr: addr}
+	ln, err := net.Listen("tcp", cfg.Listen)
 
-	// Cancelling ctx is the Ctrl+C signal. stop unsubscribes when serve returns.
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
-	defer stop()
-	go shutdownOnCancel(ctx, srv)
+	if err != nil {
+		return err
+	}
 
-	// Written now, before ListenAndServe blocks. "addr" is its own JSON field.
-	logger.Info("serving", "addr", addr)
-	err = srv.ListenAndServe()
+	// The listener is open. "addr" is its own JSON field.
+	logger.Info("serving", "addr", cfg.Listen)
 
-	if errors.Is(err, http.ErrServerClosed) {
-		// Shutdown finished. A log record, not a plain "stopped" line.
-		logger.Info("stopped")
+	// Give requests 5 seconds to finish. Docker waits 10 seconds before it kills the process.
+	err = httpx.Run(ctx, ln, http.DefaultServeMux, 5*time.Second)
+
+	if errors.Is(err, httpx.ErrCutOff) {
+		logger.Warn("some requests were cut off")
 		return nil
 	}
 
 	return err
-}
-
-func listenAddr() (string, error) {
-	addr := ":8080"
-
-	path := os.Getenv("ALMAGEST_CONFIG")
-
-	if path != "" {
-		b, err := os.ReadFile(path)
-
-		if err != nil {
-			return "", err
-		}
-
-		var cfg fileConfig
-
-		if err := yaml.Unmarshal(b, &cfg); err != nil {
-			return "", err
-		}
-
-		if cfg.Server.Listen != "" {
-			addr = cfg.Server.Listen
-		}
-	}
-
-	if v := os.Getenv("ALMAGEST_SERVER_LISTEN"); v != "" {
-		addr = v
-	}
-
-	return addr, nil
-}
-
-// fileConfig is the part of the YAML file this program reads.
-// Keys with no field here are ignored.
-type fileConfig struct {
-	Server struct {
-		Listen string `yaml:"listen"`
-	} `yaml:"server"`
 }
 
 // healthz reports that the process is running. It does not touch the database.
@@ -160,17 +146,6 @@ func healthz(w http.ResponseWriter, r *http.Request) {
 	}
 
 	fmt.Fprintln(w, "ok")
-}
-
-// shutdownOnCancel waits until ctx is cancelled, then stops srv.
-// It does not handle HTTP. ListenAndServe calls healthz on another goroutine.
-func shutdownOnCancel(ctx context.Context, srv *http.Server) {
-	<-ctx.Done()
-
-	// WithTimeout returns immediately. The deadline cancels shut five seconds later.
-	shut, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	srv.Shutdown(shut)
 }
 
 func usage() {
@@ -211,7 +186,7 @@ func readyURL(addr string) string {
 // healthcheck is a second process. It does not open the database and it does not stop serve.
 // A 200 from /readyz returns nil, so main exits 0 and prints nothing. Any other result exits 1.
 func healthcheck() error {
-	addr, err := listenAddr()
+	cfg, err := config.Load()
 
 	if err != nil {
 		return err
@@ -219,7 +194,7 @@ func healthcheck() error {
 
 	// Two seconds. Past that, Get returns an error instead of waiting.
 	client := &http.Client{Timeout: 2 * time.Second}
-	resp, err := client.Get(readyURL(addr))
+	resp, err := client.Get(readyURL(cfg.Listen))
 
 	if err != nil {
 		return err
