@@ -3,6 +3,10 @@
 	const title: string = 'Almagest';
 </script>
 
+<svelte:head>
+	<title>{title}</title>
+</svelte:head>
+
 <main>
 	<p class="overline">{title}</p>
 	<h1>The library is not on this page yet.</h1>
@@ -10,13 +14,6 @@
 </main>
 
 <style>
-	:global(body) {
-		margin: 0;
-		background: var(--bg);
-		color: var(--text);
-		font-family: var(--font-ui);
-	}
-
 	main {
 		min-height: 100vh;
 		padding: var(--gutter);

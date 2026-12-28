@@ -2,8 +2,10 @@ package webdist
 
 import (
 	"embed"
+	"fmt"
 	"io/fs"
 	"net/http"
+	"path"
 	"strings"
 )
 
@@ -21,30 +23,88 @@ func Handler() (http.Handler, error) {
 		return nil, err
 	}
 
-	pages := http.FileServer(http.FS(sub))
+	return New(sub)
+}
+
+// New takes the web build and returns a handler for its pages and files.
+// "/" needs index.html and "/library/1" needs 200.html, so both must exist before it starts.
+func New(files fs.FS) (http.Handler, error) {
+	for _, name := range []string{"index.html", "200.html"} {
+		if err := statFile(files, name); err != nil {
+			return nil, fmt.Errorf("web build has no %s: run \"npm run build\" in web/ and copy web/build to dist: %w", name, err)
+		}
+	}
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// "no-cache" makes the browser ask again each time, so a new build is seen at once.
+		w.Header().Set("Cache-Control", "no-cache")
+
+		// POST to "/" gets 405 because pages and files only answer GET and HEAD.
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
 			w.Header().Set("Allow", "GET, HEAD")
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
 
-		// "/" is the page. curl showed that file as index.html, 4220 bytes, Cache-Control no-cache.
-		name := r.URL.Path
-
-		if name == "/" {
-			name = "/index.html"
+		// "/" sends index.html with no-cache, so the next build can replace the page.
+		if r.URL.Path == "/" {
+			http.ServeFileFS(w, r, files, "index.html")
+			return
 		}
 
-		// /_app/immutable/assets/0.BP4NVcOE.css can be cached for a year.
-		// /index.html must not be, so the next build can replace the page.
-		if strings.HasPrefix(name, "/_app/immutable/") {
-			w.Header().Set("Cache-Control", "private, max-age=31536000, immutable")
-		} else if strings.HasSuffix(name, ".html") {
-			w.Header().Set("Cache-Control", "no-cache")
+		name := strings.TrimPrefix(r.URL.Path, "/")
+		route := strings.TrimSuffix(name, "/")
+
+		// "/../outside.txt" gets 404 because a build path cannot contain ".." as a part.
+		if !fs.ValidPath(route) || route == "." {
+			http.NotFound(w, r)
+			return
 		}
 
-		pages.ServeHTTP(w, r)
+		// "/robots.txt" sends the file because it exists in the build.
+		if name == route && statFile(files, name) == nil {
+			// "/_app/immutable/" files can be cached for a year. Each name has a fingerprint
+			// of the file's content, so a new build gives changed files new names.
+			if strings.HasPrefix(name, "_app/immutable/") {
+				w.Header().Set("Cache-Control", "private, max-age=31536000, immutable")
+			}
+
+			// "/index.html" keeps Go's redirect with no-cache so a new build can replace it.
+			http.ServeFileFS(w, r, files, name)
+			return
+		}
+
+		first, _, _ := strings.Cut(route, "/")
+
+		// "/api/v1/x" gets 404. Missing files under these names never get the app page.
+		switch first {
+		case "_app", "api", "opds", "dav":
+			http.NotFound(w, r)
+			return
+		}
+
+		// "/favicon.ico" gets 404. A dot in the last part marks a request for a file.
+		if strings.Contains(path.Base(route), ".") {
+			http.NotFound(w, r)
+			return
+		}
+
+		// "/library/1" has no file, so the app page 200.html is sent and the app decides.
+		http.ServeFileFS(w, r, files, "200.html")
 	}), nil
+}
+
+// "_app" is a folder, so statFile returns an error and no list is shown.
+func statFile(files fs.FS, name string) error {
+	info, err := fs.Stat(files, name)
+
+	if err != nil {
+		return err
+	}
+
+	if !info.Mode().IsRegular() {
+		return &fs.PathError{Op: "stat regular file", Path: name, Err: fs.ErrInvalid}
+	}
+
+	return nil
 }
