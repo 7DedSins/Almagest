@@ -33,9 +33,10 @@ jobs:
             # The page is not built here. This empty file lets the package that holds it compile.
             - name: stand-in for the page
               run: mkdir -p internal/webdist/dist && touch internal/webdist/dist/index.html
-            # Red only when our own code can reach the hole, not for every package in the list.
+            # Red when a package that we use has a known hole. Without "-scan package" it is red only when we
+            # call a function that the public list names, and that list can be incomplete.
             - name: known holes in Go and its packages
-              run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+              run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 -scan package ./...
 
     web-packages:
         runs-on: ubuntu-latest
