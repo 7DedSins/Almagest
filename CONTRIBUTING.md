@@ -9,7 +9,8 @@ welcome: which storage, how it is mounted, and what went wrong.
 ## Pull requests
 
 - One change per pull request, with the smallest test that proves it.
-- Go code is formatted with `gofmt`. Tests live in `server/tests/`.
+- Go code is formatted with `gofmt`. Go tests live in `server/tests/`, web tests in
+  `web/tests/`.
 - New dependencies must have a permissive licence (MIT, BSD, Apache-2.0 or
   similar). Name the licence in the description.
 - Database changes are new migrations, with a test from the previous version.
