@@ -2,6 +2,8 @@ package tests
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"syscall"
@@ -39,7 +41,7 @@ func TestSourceLinuxLegalNames(t *testing.T) {
 	}
 
 	for _, dir := range []string{".", "a:b"} {
-		entries, err := lib.List(context.Background(), dir)
+		entries, err := source.ListAll(context.Background(), lib, dir)
 
 		if err != nil {
 			t.Fatalf("List(%q): %v", dir, err)
@@ -112,7 +114,7 @@ func TestSourceLinuxPipeOpenReturns(t *testing.T) {
 	}
 
 	done = make(chan error, 1)
-	go func() { _, err := lib.List(context.Background(), "waiting.pipe"); done <- err }()
+	go func() { _, err := source.ListAll(context.Background(), lib, "waiting.pipe"); done <- err }()
 
 	select {
 	case err := <-done:
@@ -161,7 +163,7 @@ func TestSourceLinuxInvalidUTF8CatalogPath(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	entries, err := lib.List(t.Context(), ".")
+	entries, err := source.ListAll(t.Context(), lib, ".")
 
 	if err != nil || len(entries) != 1 || entries[0].Name != name {
 		t.Fatalf("List = %+v, error = %v, want one file named %q", entries, err, name)
@@ -192,5 +194,33 @@ func TestSourceLinuxInvalidUTF8CatalogPath(t *testing.T) {
 
 	if n, err := file.ReadAt(buf, 0); err != nil || n != len(content) || string(buf) != content {
 		t.Fatalf("ReadAt = %q (%d bytes), error = %v, want %q", buf, n, err, content)
+	}
+}
+
+// TestSourceLinuxFolderDisappearsWhileListing deletes a folder while its first page is handed over, as when a disk is
+// unplugged. List must give an error. Without one, the books that were not listed yet would look deleted.
+func TestSourceLinuxFolderDisappearsWhileListing(t *testing.T) {
+	root := t.TempDir()
+
+	for i := range 1000 {
+		if err := os.WriteFile(filepath.Join(root, fmt.Sprintf("book-%04d", i)), nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	lib, err := source.NewFS("books", root, source.ProfileLocal)
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	pages := 0
+	err = lib.List(t.Context(), ".", func([]source.Entry) error {
+		pages++
+		return os.RemoveAll(root)
+	})
+
+	if !errors.Is(err, os.ErrNotExist) || pages != 1 {
+		t.Errorf("List gave %d pages and error %v, want one page and os.ErrNotExist", pages, err)
 	}
 }

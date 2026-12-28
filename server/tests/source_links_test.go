@@ -76,7 +76,7 @@ func linkLibrary(t *testing.T, root string) *source.FS {
 
 func linkEntries(t *testing.T, lib *source.FS, dir string) []source.Entry {
 	t.Helper()
-	entries, err := lib.List(t.Context(), dir)
+	entries, err := source.ListAll(t.Context(), lib, dir)
 
 	if err != nil {
 		t.Fatalf("List(%q): %v", dir, err)
@@ -211,7 +211,7 @@ func TestSourceAbsoluteFolderLinks(t *testing.T) {
 	}
 
 	for _, name := range []string{"out", "out/deep", "prefix"} {
-		_, err := lib.List(t.Context(), name)
+		_, err := source.ListAll(t.Context(), lib, name)
 
 		if !errors.Is(err, source.ErrLinkOutside) {
 			t.Errorf("List(%q) = %v, want ErrLinkOutside", name, err)
@@ -233,6 +233,11 @@ func TestSourceAbsoluteFolderLinks(t *testing.T) {
 	checkLinkOpenError(t, lib, "two/book.epub", source.ErrLinkLoop)
 	checkLinkBook(t, lib, linkEntry(t, entries, "book.epub"), "book.epub", "plain book", book)
 	checkLinkFolder(t, linkEntry(t, entries, "inside"), shelf)
+
+	if tag := linkEntry(t, entries, "inside").Tag; tag != "" {
+		t.Errorf("folder link tag = %q, want an empty tag", tag)
+	}
+
 	inside := linkEntries(t, lib, "inside")
 	checkLinkBook(t, lib, linkEntry(t, inside, "inside.epub"), "inside/inside.epub", "shelf book", shelfBook)
 }
@@ -328,6 +333,10 @@ func TestSourceSymbolicFileLinks(t *testing.T) {
 	symbolicLink(t, filepath.Join(root, "two"), "one")
 	lib := linkLibrary(t, root)
 	entries := linkEntries(t, lib, ".")
+
+	if tag := linkEntry(t, entries, "relative").Tag; tag == "" {
+		t.Error("file link has an empty tag")
+	}
 
 	for _, name := range []string{"book.epub", "relative", "absolute"} {
 		checkLinkBook(t, lib, linkEntry(t, entries, name), name, "target book", book)
