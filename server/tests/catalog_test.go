@@ -10,6 +10,7 @@ import (
 	"testing"
 	"testing/fstest"
 
+	"github.com/7DedSins/Almagest/server/internal/format"
 	"github.com/7DedSins/Almagest/server/internal/store"
 )
 
@@ -265,20 +266,18 @@ func TestCatalogEveryFormat(t *testing.T) {
 	db := catalogDB(t)
 	catalogBook(t, db, "b")
 
-	// These 26 formats are listed here. The Go format list comes in the next step and replaces this one.
-	formats := strings.Fields("EPUB KEPUB PDF FB2 FB2_ZIP TXT MARKDOWN HTML MOBI AZW3 AZW DOCX ODT RTF LIT PDB DJVU KFX M4B M4A MP3 FLAC OGG OPUS WMA AAX")
-
-	for _, format := range formats {
-		catalogEdition(t, db, format, "b", format)
-		catalogExec(t, db, catalogInsertFile, format, "s", format, format, nil, nil)
-		catalogExec(t, db, catalogInsertPart, format, format, 1)
+	// Each name from the Go format list must be accepted in both tables.
+	for _, f := range format.All() {
+		catalogEdition(t, db, f.Name, "b", f.Name)
+		catalogExec(t, db, catalogInsertFile, f.Name, "s", f.Name, f.Name, nil, nil)
+		catalogExec(t, db, catalogInsertPart, f.Name, f.Name, 1)
 		snapshotValue(t, db.QueryRow(`SELECT e.format || '/' || f.format FROM editions e
-			JOIN edition_files ef ON ef.edition_id = e.id JOIN files f ON f.id = ef.file_id WHERE e.id = ?`, format),
-			format+"/"+format)
+			JOIN edition_files ef ON ef.edition_id = e.id JOIN files f ON f.id = ef.file_id WHERE e.id = ?`, f.Name),
+			f.Name+"/"+f.Name)
 	}
 
-	snapshotValue(t, db.QueryRow("SELECT COUNT(*) FROM files"), 26)
-	snapshotValue(t, db.QueryRow("SELECT COUNT(*) FROM editions"), 26)
+	snapshotValue(t, db.QueryRow("SELECT COUNT(*) FROM files"), len(format.All()))
+	snapshotValue(t, db.QueryRow("SELECT COUNT(*) FROM editions"), len(format.All()))
 }
 
 const catalogInsertUser = "INSERT INTO users (id, username, password_hash, role, created_at, disabled_at) VALUES (?, ?, ?, ?, ?, ?)"
