@@ -15,7 +15,7 @@ DROP TABLE sources;
 
 -- Where the books are.
 
--- libraries is what a reader sees as one collection, for example "Novels". kind is "EBOOKS" or "AUDIOBOOKS".
+-- libraries is what a reader sees as one collection, for example "Novels". kind is "EBOOK" or "AUDIOBOOK".
 -- Lists that can grow, such as kind, driver and format, are checked in Go and have no CHECK here,
 -- because a CHECK can only be changed by making the table again.
 CREATE TABLE libraries (
@@ -78,6 +78,7 @@ CREATE TABLE files (
 
 -- books is one title, for example "Dune". cover_key, cover_palette, and cover_thumbhash are filled when a cover is read.
 -- locked_fields and hidden_at belong to the owner, and a scan does not overwrite them.
+-- locked_fields holds column names with a space between them: "title publisher" after the owner edited those two.
 -- hidden_at hides the book and does not delete the row.
 CREATE TABLE books (
     id TEXT PRIMARY KEY,

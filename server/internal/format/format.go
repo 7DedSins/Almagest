@@ -103,6 +103,17 @@ func All() []Format {
 	return list
 }
 
+// Get finds a format by its own name, for example "EPUB" from the format column of the database.
+func Get(name string) (Format, bool) {
+	for _, f := range formats {
+		if f.Name == name {
+			return f, true
+		}
+	}
+
+	return Format{}, false
+}
+
 // ByName finds the format of a file by its ending. "Herbert/Dune.EPUB" gives EPUB, and "cover.jpg" gives false.
 // It reads no file, so a scan of slow storage needs only the names.
 func ByName(name string) (Format, bool) {

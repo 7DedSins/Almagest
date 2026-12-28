@@ -45,6 +45,7 @@ func TestFormatList(t *testing.T) {
 		{"WMA", "AUDIOBOOK", []string{".wma"}, "audio/x-ms-wma", "DOWNLOAD_ONLY"},
 		{"AAX", "AUDIOBOOK", []string{".aax"}, "audio/vnd.audible.aax", "DOWNLOAD_ONLY"},
 	}
+
 	check := func(got []format.Format) {
 		t.Helper()
 
@@ -60,6 +61,7 @@ func TestFormatList(t *testing.T) {
 			}
 		}
 	}
+
 	got := format.All()
 	check(got)
 
@@ -85,6 +87,10 @@ func TestFormatNamesAndEndingsOnce(t *testing.T) {
 
 		names[f.Name] = true
 
+		if got, ok := format.Get(f.Name); !ok || got.Name != f.Name || got.MediaType != f.MediaType {
+			t.Errorf("Get(%q) = %q, %v, want the same format", f.Name, got.Name, ok)
+		}
+
 		for _, ending := range f.Endings {
 			if other, ok := endings[ending]; ok {
 				t.Errorf("ending %q occurs for both %q and %q", ending, other, f.Name)
@@ -105,6 +111,13 @@ func TestFormatNamesAndEndingsOnce(t *testing.T) {
 
 // TestFormatByName checks difficult names, and that comics, videos and pictures are not books.
 func TestFormatByName(t *testing.T) {
+	// Get wants the exact name from the database, not a file ending.
+	for _, name := range []string{"", "epub", ".epub", "CBZ"} {
+		if got, ok := format.Get(name); ok {
+			t.Errorf("Get(%q) = %q, true, want false", name, got.Name)
+		}
+	}
+
 	for _, tc := range []struct {
 		name string
 		want string

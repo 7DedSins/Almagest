@@ -33,7 +33,7 @@ func catalogDB(t *testing.T) *sql.DB {
 		t.Fatalf("applied = %v, error = %v", applied, err)
 	}
 
-	snapshotExec(t, db, `INSERT INTO libraries (id, name, kind, created_at) VALUES ('l', 'Library', 'EBOOKS', '`+catalogTime+`');
+	snapshotExec(t, db, `INSERT INTO libraries (id, name, kind, created_at) VALUES ('l', 'Library', 'EBOOK', '`+catalogTime+`');
 		INSERT INTO sources (id, library_id, driver, display_name, state) VALUES ('s', 'l', 'fs', 'Main', 'OK');
 		INSERT INTO users (id, username, password_hash, role, created_at) VALUES ('ann', 'ann', 'hash-ann', 'owner', '`+catalogTime+`')`)
 	return db
@@ -455,7 +455,7 @@ func TestCatalogRefusesBadValues(t *testing.T) {
 		// STRICT refuses these. An ordinary SQLite table accepts all three.
 		{"text as number", "UPDATE progress SET version = 'abc'", "cannot store TEXT value in INTEGER column"},
 		{"bytes as path", "UPDATE files SET path = x'616263'", "cannot store BLOB value in TEXT column"},
-		{"empty id", "INSERT INTO libraries (name, kind, created_at) VALUES ('No id', 'EBOOKS', '')", "NOT NULL constraint failed"},
+		{"empty id", "INSERT INTO libraries (name, kind, created_at) VALUES ('No id', 'EBOOK', '')", "NOT NULL constraint failed"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			catalogRefuse(t, db, tc.want, tc.query)
