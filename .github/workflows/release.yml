@@ -1,0 +1,95 @@
+name: release rehearsal
+
+# Everything a release does, except publishing. Start it by hand: Actions, "release rehearsal", Run workflow.
+on:
+    workflow_dispatch:
+        inputs:
+            version:
+                description: "Version to rehearse, for example 0.1.0"
+                type: string
+                required: true
+
+# It cannot publish. The token can only read, and no step signs in to a registry.
+permissions:
+    contents: read
+
+env:
+    VERSION: ${{ inputs.version }}
+
+jobs:
+    plan:
+        runs-on: ubuntu-latest
+        timeout-minutes: 5
+        outputs:
+            tags: ${{ steps.plan.outputs.tags }}
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                persist-credentials: false
+            - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+              with:
+                go-version-file: server/go.mod
+                cache: false
+            # Stops here when the version is not complete or has no release notes.
+            - name: image tags and release notes
+              id: plan
+              working-directory: server
+              run: |
+                tags=$(go run ./cmd/release -version "$VERSION" -changelog ../CHANGELOG.md -notes /tmp/notes.md)
+                echo "tags=$(tr '\n' ' ' <<< "$tags")" >> "$GITHUB_OUTPUT"
+                {
+                    echo "# Rehearsal of $VERSION"
+                    echo "Nothing was published."
+                    echo "## Image tags"
+                    sed 's/^/- /' <<< "$tags"
+                    echo "## Release notes"
+                    cat /tmp/notes.md
+                } >> "$GITHUB_STEP_SUMMARY"
+
+    # The same checks as for every change. The programs must say this version.
+    checks:
+        needs: plan
+        uses: ./.github/workflows/ci.yml
+        with:
+            version: ${{ inputs.version }}
+
+    package:
+        needs: [plan, checks]
+        runs-on: ubuntu-latest
+        timeout-minutes: 15
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                persist-credentials: false
+            - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+            # One package holds the images for both systems, as a registry would get it. It stays in a file here.
+            # The file is not offered as a download, because anyone with a GitHub account could fetch it.
+            - name: build the package
+              env:
+                TAGS: ${{ needs.plan.outputs.tags }}
+              run: |
+                args=()
+                for tag in $TAGS; do
+                    args+=(--tag "ghcr.io/7dedsins/almagest:$tag")
+                done
+                docker buildx build --platform linux/amd64,linux/arm64 "${args[@]}" \
+                    --build-arg "VERSION=$VERSION" --build-arg "COMMIT=$GITHUB_SHA" \
+                    --output type=oci,dest=/tmp/almagest.tar .
+            # index.json lists the tags. It points to a second list, with one image for each system.
+            - name: every tag has both systems
+              env:
+                TAGS: ${{ needs.plan.outputs.tags }}
+              run: |
+                mkdir /tmp/package && tar -xf /tmp/almagest.tar -C /tmp/package && cd /tmp/package
+                blob() { cat "blobs/${1/://}"; }
+                echo "## Package" >> "$GITHUB_STEP_SUMMARY"
+                for tag in $TAGS; do
+                    list=$(jq -er --arg name "ghcr.io/7dedsins/almagest:$tag" \
+                        '.manifests[] | select(.annotations["io.containerd.image.name"] == $name) | .digest' index.json)
+                    for arch in amd64 arm64; do
+                        image=$(blob "$list" | jq -er --arg arch "$arch" \
+                            '.manifests[] | select(.platform.os == "linux" and .platform.architecture == $arch) | .digest')
+                        size=$(blob "$image" | jq '[.layers[].size] | add / 1e6 | floor')
+                        echo "- $tag, $arch: $size MB" | tee -a "$GITHUB_STEP_SUMMARY"
+                    done
+                done

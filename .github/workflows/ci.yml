@@ -5,6 +5,12 @@ on:
         types: [opened, synchronize, reopened]
     push:
         branches: [main]
+    # The release rehearsal runs all of this too, with the version it is given.
+    workflow_call:
+        inputs:
+            version:
+                type: string
+                default: dev
 
 # The token GitHub gives each job can only read the code.
 permissions:
@@ -109,6 +115,9 @@ jobs:
     image:
         runs-on: ubuntu-latest
         timeout-minutes: 30
+        env:
+            # "dev" for a pull request and for main, because only a release passes a version.
+            VERSION: ${{ inputs.version || 'dev' }}
         steps:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
@@ -123,7 +132,7 @@ jobs:
                 push: false
                 tags: almagest:m0
                 build-args: |
-                    VERSION=dev
+                    VERSION=${{ env.VERSION }}
                     COMMIT=${{ github.sha }}
                 # The files of each image go to /tmp/image/linux_amd64 and /tmp/image/linux_arm64.
                 outputs: type=local,dest=/tmp/image
@@ -133,12 +142,13 @@ jobs:
                 for arch in amd64 arm64; do
                     text=$("/tmp/image/linux_$arch/almagest" version)
                     echo "$text"
+                    grep -qxF "almagest $VERSION" <<< "$text"
                     grep -qx "commit $GITHUB_SHA" <<< "$text"
                     grep -q " linux/$arch\$" <<< "$text"
                 done
             # Every layer was just built, so this only copies the amd64 image into Docker.
             - name: load the amd64 image
-              run: docker buildx build --load --tag almagest:test --build-arg VERSION=dev --build-arg "COMMIT=$GITHUB_SHA" .
+              run: docker buildx build --load --tag almagest:test --build-arg "VERSION=$VERSION" --build-arg "COMMIT=$GITHUB_SHA" .
             - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
               with:
                 go-version-file: server/go.mod
