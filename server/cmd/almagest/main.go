@@ -17,6 +17,7 @@ import (
 	"github.com/7DedSins/Almagest/server/internal/config"
 	"github.com/7DedSins/Almagest/server/internal/httpx"
 	"github.com/7DedSins/Almagest/server/internal/store"
+	"github.com/7DedSins/Almagest/server/internal/version"
 	"github.com/7DedSins/Almagest/server/internal/webdist"
 
 	// Blank import: the driver's init registers the name "sqlite".
@@ -41,6 +42,10 @@ func main() {
 			fmt.Fprintf(os.Stderr, "healthcheck: %v\n", err)
 			os.Exit(1)
 		}
+
+	case "version":
+		// Prints "almagest dev" and two more lines. It reads no settings, so it also works when they are wrong.
+		fmt.Print(version.Text())
 
 	default:
 		fmt.Fprintf(os.Stderr, "unknown command %q\n", os.Args[1])
@@ -155,6 +160,7 @@ func healthz(w http.ResponseWriter, r *http.Request) {
 func usage() {
 	fmt.Fprintf(os.Stderr, "usage: almagest serve\n")
 	fmt.Fprintf(os.Stderr, "usage: almagest healthcheck\n")
+	fmt.Fprintf(os.Stderr, "usage: almagest version\n")
 }
 
 // readyz reports whether this process can take traffic.
