@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/7DedSins/Almagest/server/internal/source"
+	"github.com/7DedSins/Almagest/server/internal/store"
 )
 
 func TestSourceLinuxLegalNames(t *testing.T) {
@@ -140,5 +141,56 @@ func TestSourceLinuxPipeOpenReturns(t *testing.T) {
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("Open on a link to a pipe hung for more than two seconds")
+	}
+}
+
+// TestSourceLinuxInvalidUTF8CatalogPath follows a real file with a name that is not valid UTF-8:
+// listed, saved in the database, read back and opened.
+func TestSourceLinuxInvalidUTF8CatalogPath(t *testing.T) {
+	root := t.TempDir()
+	const name = "caf\xe9.epub"
+	const content = "ebook bytes"
+
+	if err := os.WriteFile(filepath.Join(root, name), []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	lib, err := source.NewFS("s", root, source.ProfileLocal)
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	entries, err := lib.List(t.Context(), ".")
+
+	if err != nil || len(entries) != 1 || entries[0].Name != name {
+		t.Fatalf("List = %+v, error = %v, want one file named %q", entries, err, name)
+	}
+
+	db := catalogDB(t)
+	catalogExec(t, db, catalogInsertFile, "f", "s", store.EncodePath(entries[0].Name), "EPUB", nil, nil)
+	var saved string
+
+	if err := db.QueryRow("SELECT path FROM files WHERE id = 'f'").Scan(&saved); err != nil || saved != `caf\xE9.epub` {
+		t.Fatalf("saved path = %q, error = %v", saved, err)
+	}
+
+	decoded, err := store.DecodePath(saved)
+
+	if err != nil || decoded != name {
+		t.Fatalf("DecodePath(%q) = %q, error = %v, want %q", saved, decoded, err, name)
+	}
+
+	file, err := lib.Open(t.Context(), decoded)
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	defer file.Close()
+	buf := make([]byte, len(content))
+
+	if n, err := file.ReadAt(buf, 0); err != nil || n != len(content) || string(buf) != content {
+		t.Fatalf("ReadAt = %q (%d bytes), error = %v, want %q", buf, n, err, content)
 	}
 }
