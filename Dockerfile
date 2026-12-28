@@ -1,4 +1,6 @@
-FROM node:22-bookworm AS web
+# BUILDPLATFORM is the computer that builds, for example linux/amd64. TARGETARCH is what the
+# image is for, for example arm64. Both stages run on the building computer, without emulation.
+FROM --platform=$BUILDPLATFORM node:22-bookworm AS web
 WORKDIR /src/web
 COPY web/package.json web/package-lock.json ./
 RUN npm ci
@@ -6,18 +8,35 @@ COPY web/ ./
 COPY contracts/ /src/contracts/
 RUN npm run build
 
-FROM golang:1.27-bookworm AS server
+FROM --platform=$BUILDPLATFORM golang:1.27-bookworm AS server
 WORKDIR /src/server/
 ENV CGO_ENABLED=0
 COPY server/go.mod server/go.sum ./
 RUN go mod download
 COPY server/ ./
 COPY --from=web /src/web/build/ ./internal/webdist/dist/
-RUN go build -trimpath -o /out/almagest ./cmd/almagest
+# These lines come after the downloads, so amd64 and arm64 share everything above.
+ARG TARGETOS TARGETARCH
+ARG VERSION=dev
+ARG COMMIT=unknown
+# Go compiles for another system by itself. -X puts the details that "almagest version" prints in the program.
+RUN GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath \
+    -ldflags "-X github.com/7DedSins/Almagest/server/internal/version.Version=$VERSION -X github.com/7DedSins/Almagest/server/internal/version.Commit=$COMMIT" \
+    -o /out/almagest ./cmd/almagest
 # The last stage has no shell, so the empty data folder is made here.
 RUN mkdir /out/data
 
 FROM gcr.io/distroless/static-debian12:nonroot
+# An ARG ends with its stage, so the last stage names them again.
+ARG VERSION=dev
+ARG COMMIT=unknown
+# Docker tools and GitHub read these standard names.
+LABEL org.opencontainers.image.title="Almagest" \
+      org.opencontainers.image.description="A self-hosted server for ebooks and audiobooks" \
+      org.opencontainers.image.source="https://github.com/7DedSins/Almagest" \
+      org.opencontainers.image.licenses="MIT" \
+      org.opencontainers.image.version="$VERSION" \
+      org.opencontainers.image.revision="$COMMIT"
 COPY --from=server /out/almagest /almagest
 # An empty volume mounted at /data takes the owner and mode of this folder. 65532
 # is the "nonroot" user of this base image. Mode 1777 lets any other --user start

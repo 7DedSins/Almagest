@@ -76,6 +76,9 @@ docker run --rm -p 5200:8080 -v almagest-data:/data almagest
 
 Then open <http://localhost:5200>. You will see the placeholder page.
 
+`docker run --rm almagest version` says which Almagest you have. Add it when you
+report a problem.
+
 Everything Almagest saves is in `/data`. The `-v almagest-data:/data` part keeps
 that folder in a Docker volume, so it survives when the container is replaced.
 Without it, the data goes away with the container.
