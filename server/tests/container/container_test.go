@@ -178,7 +178,8 @@ func healthyURL(t *testing.T, name string) string {
 
 	for {
 		// A container without a check has no Health object. JSON leaves Health nil.
-		output := docker(t, ctx, "inspect", "--format", "{{json .State}}", name)
+		// ctx is not used here. It would end this command after 40 seconds and hide the reason printed below.
+		output := docker(t, t.Context(), "inspect", "--format", "{{json .State}}", name)
 		var state struct {
 			Running bool
 			Health  *struct{ Status string }
