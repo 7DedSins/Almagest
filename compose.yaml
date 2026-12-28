@@ -1,0 +1,21 @@
+# The quick way to try Almagest: docker compose up -d
+# For a server that runs all day, see compose.hardened.yaml. Both use the same data.
+name: almagest
+
+services:
+  almagest:
+    build: .
+    image: almagest
+    ports:
+      # Every device in your network can open http://<this computer>:5200
+      - "5200:8080"
+    volumes:
+      - almagest-data:/data
+      # Your books, always read-only. Almagest cannot list them yet.
+      # - /path/to/your/books:/library:ro
+    restart: unless-stopped
+
+volumes:
+  almagest-data:
+    # Without this line the name would be almagest_almagest-data.
+    name: almagest-data
