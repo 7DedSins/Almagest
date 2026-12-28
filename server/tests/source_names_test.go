@@ -45,12 +45,12 @@ func TestSourceNamesAndEscapes(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := lib.List(context.Background(), "The Left Hand.epub"); err == nil {
+	if _, err := source.ListAll(context.Background(), lib, "The Left Hand.epub"); err == nil {
 		t.Fatal("List of an ordinary file succeeded")
 	}
 
 	for _, dir := range []string{".", "folder with space"} {
-		entries, err := lib.List(context.Background(), dir)
+		entries, err := source.ListAll(context.Background(), lib, dir)
 
 		if err != nil {
 			t.Fatalf("List(%q): %v", dir, err)
@@ -94,7 +94,7 @@ func TestSourceNamesAndEscapes(t *testing.T) {
 	}
 
 	for _, name := range []string{"../secret.txt", "sub/../../secret.txt", "..", filepath.ToSlash(outside), "/etc/passwd"} {
-		if _, err := lib.List(context.Background(), name); err == nil {
+		if _, err := source.ListAll(context.Background(), lib, name); err == nil {
 			t.Errorf("List(%q) unexpectedly succeeded", name)
 		}
 
@@ -134,7 +134,7 @@ func TestSourceWindowsNamesRefused(t *testing.T) {
 			t.Errorf("Open(%q) unexpectedly succeeded", name)
 		}
 
-		if _, err := lib.List(context.Background(), name); err == nil {
+		if _, err := source.ListAll(context.Background(), lib, name); err == nil {
 			t.Errorf("List(%q) unexpectedly succeeded", name)
 		}
 	}
@@ -157,7 +157,7 @@ func TestSourceDriveRootAndClose(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	entries, err := lib.List(context.Background(), ".")
+	entries, err := source.ListAll(context.Background(), lib, ".")
 
 	if err != nil {
 		t.Fatal(err)
@@ -179,7 +179,7 @@ func TestSourceDriveRootAndClose(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	child, err := lib.List(context.Background(), filepath.ToSlash(rel))
+	child, err := source.ListAll(context.Background(), lib, filepath.ToSlash(rel))
 
 	if err != nil {
 		t.Fatal(err)
@@ -236,11 +236,11 @@ func TestSourceRootHandleClosed(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := lib.List(context.Background(), ""); err != nil {
+	if _, err := source.ListAll(context.Background(), lib, ""); err != nil {
 		t.Fatal(err)
 	}
 
-	if _, err := lib.List(context.Background(), "shelf"); err != nil {
+	if _, err := source.ListAll(context.Background(), lib, "shelf"); err != nil {
 		t.Fatal(err)
 	}
 

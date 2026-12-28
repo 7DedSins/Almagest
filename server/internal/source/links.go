@@ -197,5 +197,6 @@ func (f *FS) linkEntry(root *os.Root, dir, resolved, name string, parents *[]str
 		Size:    info.Size(),
 		ModTime: info.ModTime().UTC(),
 		Dir:     info.IsDir(),
+		Tag:     fileTag(info),
 	}
 }

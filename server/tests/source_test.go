@@ -71,7 +71,7 @@ func TestFSProbeListAndOpen(t *testing.T) {
 				t.Fatalf("probe = %+v", probed)
 			}
 
-			listed, err := fs.List(context.Background(), "")
+			listed, err := source.ListAll(context.Background(), fs, "")
 
 			if err != nil {
 				t.Fatal(err)
@@ -90,7 +90,7 @@ func TestFSProbeListAndOpen(t *testing.T) {
 				t.Fatalf("sub.Dir = %v", listed[2].Dir)
 			}
 
-			child, err := fs.List(context.Background(), "sub")
+			child, err := source.ListAll(context.Background(), fs, "sub")
 
 			if err != nil {
 				t.Fatal(err)
@@ -120,7 +120,7 @@ func TestFSProbeListAndOpen(t *testing.T) {
 				t.Fatal("opened a directory")
 			}
 
-			if _, err := fs.List(context.Background(), "../secret"); err == nil {
+			if _, err := source.ListAll(context.Background(), fs, "../secret"); err == nil {
 				t.Fatal("list escaped")
 			}
 
@@ -204,7 +204,7 @@ func TestFSCancelledContext(t *testing.T) {
 		t.Fatalf("probe err = %v", err)
 	}
 
-	if _, err := fs.List(ctx, ""); !errors.Is(err, context.Canceled) {
+	if _, err := source.ListAll(ctx, fs, ""); !errors.Is(err, context.Canceled) {
 		t.Fatalf("list err = %v", err)
 	}
 

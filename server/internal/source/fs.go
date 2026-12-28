@@ -3,12 +3,12 @@ package source
 import (
 	"context"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
 	"runtime"
-	"sort"
 	"strings"
 )
 
@@ -91,17 +91,23 @@ func (f *FS) Probe(ctx context.Context) (ProbeResult, error) {
 	return ProbeResult{Reachable: true, Empty: len(listed) == 0}, nil
 }
 
-func (f *FS) List(ctx context.Context, dir string) ([]Entry, error) {
+// listPage is the most entries in one page. A folder with 250 books gives pages of 100, 100 and 50.
+// On Linux, ReadDir also reads the size of every file in the page, and a cancel must wait for that.
+// On a slow mount, 1,000 at a time would be a long wait.
+const listPage = 100
+
+// List has a named result, err, so that the deferred function below can still change it.
+func (f *FS) List(ctx context.Context, dir string, page func([]Entry) error) (err error) {
 	// A cancelled context stops here. os.OpenRoot is not called.
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return err
 	}
 
 	// dir "" is the library folder. cleanName rejects name "../secret" before disk access.
 	name, err := cleanName(dir)
 
 	if err != nil {
-		return nil, err
+		return err
 	}
 
 	// An os.Root is a folder that no path or link opened through it can leave.
@@ -110,7 +116,7 @@ func (f *FS) List(ctx context.Context, dir string) ([]Entry, error) {
 	root, err := os.OpenRoot(f.root)
 
 	if err != nil {
-		return nil, err
+		return err
 	}
 
 	defer root.Close()
@@ -119,77 +125,102 @@ func (f *FS) List(ctx context.Context, dir string) ([]Entry, error) {
 	resolved, err := f.resolve(root, name)
 
 	if err != nil {
-		return nil, err
+		return err
 	}
 
 	info, err := root.Stat(filepath.FromSlash(resolved))
 
 	if err != nil {
-		return nil, err
+		return err
 	}
 
 	if !info.IsDir() {
-		return nil, fmt.Errorf("path %q is not a directory", dir)
+		return fmt.Errorf("path %q is not a directory", dir)
 	}
 
 	// FromSlash turns "shelf/a.epub" into `shelf\a.epub` on Windows. On Linux it changes nothing.
 	folder, err := root.Open(filepath.FromSlash(resolved))
 
 	if err != nil {
-		return nil, err
+		return err
 	}
 
-	// -1 reads everything. An error halfway must not look like a short folder.
-	listed, err := folder.ReadDir(-1)
-	closeErr := folder.Close()
+	// This runs at every return below. An error from Close counts only when nothing failed before.
+	defer func() {
+		closeErr := folder.Close()
 
-	if err != nil {
-		return nil, err
-	}
-
-	if closeErr != nil {
-		return nil, closeErr
-	}
+		if err == nil {
+			err = closeErr
+		}
+	}()
 
 	// parents is nil until the first linked folder needs it. linkEntry then fills it once,
 	// through the pointer &parents, and the next links in this folder use the same list.
 	var parents []string
 
-	// entries starts empty. Children "b.txt" and "a.epub" are appended, then sorted below.
-	entries := make([]Entry, 0, len(listed))
+	for {
+		// This also catches a cancel during the last page, because the loop always comes back here once more.
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 
-	for _, item := range listed {
-		if item.Type()&linkModes != 0 {
-			// A link shows the size, date and kind of its target. A bad link gets Err and stays in the list.
-			entries = append(entries, f.linkEntry(root, name, resolved, item.Name(), &parents))
+		// ReadDir(100) gives at most 100 names, and io.EOF when none are left. A single file that is deleted
+		// at this moment is left out. A folder that is deleted gives an error.
+		listed, err := folder.ReadDir(listPage)
+
+		if err == io.EOF {
+			return nil
+		}
+
+		// An error can come with some names. They are not handed over: a broken list must not look like a short folder.
+		if err != nil {
+			return err
+		}
+
+		// All 100 files were deleted at this moment, so none is left to hand over. There may be more after them.
+		if len(listed) == 0 {
 			continue
 		}
 
-		info, err := item.Info()
+		// entries starts empty with room for this page. It is a new slice each time, because the receiver may keep it.
+		entries := make([]Entry, 0, len(listed))
 
-		if err != nil {
-			return nil, err
+		for _, item := range listed {
+			// Following a link needs more requests to a slow mount. Check before that work.
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+
+			if item.Type()&linkModes != 0 {
+				// A link shows the size, date and kind of its target. A bad link gets Err and stays in the list.
+				entries = append(entries, f.linkEntry(root, name, resolved, item.Name(), &parents))
+				continue
+			}
+
+			// ReadDir already read the size and the date. Info only hands them over.
+			info, err := item.Info()
+
+			if err != nil {
+				return err
+			}
+
+			// Name is the base name "a.epub". ModTime is UTC. Dir is false for that file.
+			entries = append(entries, Entry{
+				Name:    item.Name(),
+				Size:    info.Size(),
+				ModTime: info.ModTime().UTC(),
+				Dir:     item.IsDir(),
+				Tag:     fileTag(info),
+			})
 		}
 
-		// Name is the base name "a.epub". ModTime is UTC. Dir is false for that file.
-		entries = append(entries, Entry{
-			Name:    item.Name(),
-			Size:    info.Size(),
-			ModTime: info.ModTime().UTC(),
-			Dir:     item.IsDir(),
-		})
+		if err := page(entries); err != nil {
+			return err
+		}
 	}
-
-	// After this sort, "a.epub" comes before "b.txt". A child folder "sub" is one entry.
-	// "sub/c.txt" is not in this slice. List does not open the child.
-	sort.Slice(entries, func(i, j int) bool {
-		return entries[i].Name < entries[j].Name
-	})
-
-	return entries, nil
 }
 
-func (f *FS) Open(ctx context.Context, name string) (ReadAtCloser, error) {
+func (f *FS) Open(ctx context.Context, name string) (File, error) {
 	// A cancelled context stops here. os.OpenRoot is not called.
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -243,8 +274,76 @@ func (f *FS) Open(ctx context.Context, name string) (ReadAtCloser, error) {
 		return nil, err
 	}
 
-	// file is the *os.File for that path. It is a ReadAtCloser. The caller closes it.
-	return file, nil
+	// Stat on the open file, not on its path. The path can already belong to a newer file.
+	info, err = file.Stat()
+
+	if err != nil {
+		file.Close()
+		return nil, err
+	}
+
+	if info.IsDir() {
+		file.Close()
+		return nil, fmt.Errorf("path %q is a directory", name)
+	}
+
+	// The caller closes the file. The same ctx applies to every read.
+	return &fsFile{ctx: ctx, file: file, size: info.Size(), tag: fileTag(info)}, nil
+}
+
+// fsFile is an open file together with the ctx that can end its reading.
+type fsFile struct {
+	ctx  context.Context
+	file *os.File
+	size int64
+	tag  string
+}
+
+func (f *fsFile) Close() error {
+	return f.file.Close()
+}
+
+func (f *fsFile) Size() int64 {
+	return f.size
+}
+
+func (f *fsFile) Tag() string {
+	return f.tag
+}
+
+// readPiece is 1 MiB: 1 << 20 is 1,048,576 bytes. A read of 3 MiB is made in three pieces.
+const readPiece = 1 << 20
+
+// ReadAt checks ctx before each piece, so a long read ends soon after ctx is cancelled.
+// One piece that hangs inside a dead mount cannot be stopped from here. A later step guards against that.
+func (f *fsFile) ReadAt(p []byte, off int64) (int, error) {
+	// total is the number of bytes read across all pieces, starting at zero.
+	total := 0
+
+	for {
+		if err := f.ctx.Err(); err != nil {
+			return total, err
+		}
+
+		// The next piece is at most 1 MiB. For an empty buffer it has length zero.
+		end := total + min(readPiece, len(p)-total)
+		n, err := f.file.ReadAt(p[total:end], off+int64(total))
+		total += n
+
+		if err != nil || total == len(p) {
+			return total, err
+		}
+	}
+}
+
+// fileTag gives a folder "" and a file a tag like "5-1798479915000000000".
+func fileTag(info fs.FileInfo) string {
+	if info.IsDir() {
+		return ""
+	}
+
+	// 5 is the byte count, and 1798479915000000000 is the modification time in Unix nanoseconds.
+	return fmt.Sprintf("%d-%d", info.Size(), info.ModTime().UnixNano())
 }
 
 // "shelf/../a.epub" becomes "a.epub". cleanName only looks at the text; os.Root checks links on disk.
