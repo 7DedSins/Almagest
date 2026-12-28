@@ -3,9 +3,11 @@ package source
 import (
 	"context"
 	"fmt"
+	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 )
@@ -90,28 +92,79 @@ func (f *FS) Probe(ctx context.Context) (ProbeResult, error) {
 }
 
 func (f *FS) List(ctx context.Context, dir string) ([]Entry, error) {
-	// A cancelled context stops here. os.ReadDir is not called.
+	// A cancelled context stops here. os.OpenRoot is not called.
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 
-	// dir "" resolves to the root, for example "D:\library". dir "sub" resolves under that root.
-	full, err := f.full(dir)
+	// dir "" is the library folder. cleanName rejects name "../secret" before disk access.
+	name, err := cleanName(dir)
 
 	if err != nil {
 		return nil, err
 	}
 
-	listed, err := os.ReadDir(full)
+	// An os.Root is a folder that no path or link opened through it can leave.
+	// It is opened again for each call. A cloud mount that restarts becomes a new folder,
+	// and an os.Root kept from before would still point at the old, dead one.
+	root, err := os.OpenRoot(f.root)
 
 	if err != nil {
 		return nil, err
 	}
+
+	defer root.Close()
+
+	// When "fav" is a link to "shelf", name "fav" gives resolved "shelf". Without links both are equal.
+	resolved, err := f.resolve(root, name)
+
+	if err != nil {
+		return nil, err
+	}
+
+	info, err := root.Stat(filepath.FromSlash(resolved))
+
+	if err != nil {
+		return nil, err
+	}
+
+	if !info.IsDir() {
+		return nil, fmt.Errorf("path %q is not a directory", dir)
+	}
+
+	// FromSlash turns "shelf/a.epub" into `shelf\a.epub` on Windows. On Linux it changes nothing.
+	folder, err := root.Open(filepath.FromSlash(resolved))
+
+	if err != nil {
+		return nil, err
+	}
+
+	// -1 reads everything. An error halfway must not look like a short folder.
+	listed, err := folder.ReadDir(-1)
+	closeErr := folder.Close()
+
+	if err != nil {
+		return nil, err
+	}
+
+	if closeErr != nil {
+		return nil, closeErr
+	}
+
+	// parents is nil until the first linked folder needs it. linkEntry then fills it once,
+	// through the pointer &parents, and the next links in this folder use the same list.
+	var parents []string
 
 	// entries starts empty. Children "b.txt" and "a.epub" are appended, then sorted below.
 	entries := make([]Entry, 0, len(listed))
 
 	for _, item := range listed {
+		if item.Type()&linkModes != 0 {
+			// A link shows the size, date and kind of its target. A bad link gets Err and stays in the list.
+			entries = append(entries, f.linkEntry(root, name, resolved, item.Name(), &parents))
+			continue
+		}
+
 		info, err := item.Info()
 
 		if err != nil {
@@ -137,19 +190,37 @@ func (f *FS) List(ctx context.Context, dir string) ([]Entry, error) {
 }
 
 func (f *FS) Open(ctx context.Context, name string) (ReadAtCloser, error) {
-	// A cancelled context stops here. os.Open is not called.
+	// A cancelled context stops here. os.OpenRoot is not called.
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 
-	// name "a.epub" becomes "D:\library\a.epub". name "../secret" fails in full.
-	full, err := f.full(name)
+	// name "../secret" fails here before disk access.
+	rel, err := cleanName(name)
 
 	if err != nil {
 		return nil, err
 	}
 
-	info, err := os.Stat(full)
+	// An os.Root is a folder that no path or link opened through it can leave.
+	// It is opened again for each call. A cloud mount that restarts becomes a new folder,
+	// and an os.Root kept from before would still point at the old, dead one.
+	root, err := os.OpenRoot(f.root)
+
+	if err != nil {
+		return nil, err
+	}
+
+	defer root.Close()
+
+	// When "fav" is a link to "shelf", rel "fav/a.epub" gives resolved "shelf/a.epub".
+	resolved, err := f.resolve(root, rel)
+
+	if err != nil {
+		return nil, err
+	}
+
+	info, err := root.Stat(filepath.FromSlash(resolved))
 
 	if err != nil {
 		return nil, err
@@ -160,7 +231,13 @@ func (f *FS) Open(ctx context.Context, name string) (ReadAtCloser, error) {
 		return nil, fmt.Errorf("path %q is a directory", name)
 	}
 
-	file, err := os.Open(full)
+	if info.Mode()&(fs.ModeNamedPipe|fs.ModeSocket|fs.ModeDevice|fs.ModeCharDevice) != 0 {
+		// Opening a pipe waits for another program to write to it, maybe forever.
+		return nil, fmt.Errorf("path %q is not a regular file", name)
+	}
+
+	// FromSlash turns "shelf/a.epub" into `shelf\a.epub` on Windows. On Linux it changes nothing.
+	file, err := root.Open(filepath.FromSlash(resolved))
 
 	if err != nil {
 		return nil, err
@@ -170,14 +247,16 @@ func (f *FS) Open(ctx context.Context, name string) (ReadAtCloser, error) {
 	return file, nil
 }
 
-func (f *FS) full(rel string) (string, error) {
+// "shelf/../a.epub" becomes "a.epub". cleanName only looks at the text; os.Root checks links on disk.
+func cleanName(rel string) (string, error) {
 	if rel == "" || rel == "." {
-		// rel "" and rel "." are the root itself. The result is f.root, for example "D:\library".
-		return f.root, nil
+		// "" and "." both become ".", the library folder itself.
+		return ".", nil
 	}
 
-	if strings.Contains(rel, `\`) || strings.Contains(rel, ":") {
-		// rel `..\secret` or rel "C:secret" is rejected. A source path uses forward slashes.
+	if runtime.GOOS == "windows" && (strings.Contains(rel, `\`) || strings.Contains(rel, ":")) {
+		// "C:secret" can name another drive. "a.epub:x" can name a hidden stream.
+		// "sub\a.epub" uses a Windows folder separator. On Linux, "Dune: Part One.epub" and "a\b.epub" are ordinary names.
 		return "", fmt.Errorf("path %q is not a source-relative path", rel)
 	}
 
@@ -189,15 +268,8 @@ func (f *FS) full(rel string) (string, error) {
 		return "", fmt.Errorf("path %q escapes the source", rel)
 	}
 
-	// "shelf/book.epub" under root "D:\library" becomes "D:\library\shelf\book.epub".
-	full := filepath.Join(f.root, filepath.FromSlash(cleaned))
-
-	if full != f.root && !strings.HasPrefix(full, f.root+string(os.PathSeparator)) {
-		// A result such as "D:\secret" does not have the prefix "D:\library\".
-		return "", fmt.Errorf("path %q escapes the source", rel)
-	}
-
-	return full, nil
+	// "shelf/book.epub" stays that; it is still a slash path.
+	return cleaned, nil
 }
 
 // (*FS)(nil) is not called. The build fails here if *FS is missing a Source method.
