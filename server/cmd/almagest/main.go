@@ -103,10 +103,14 @@ func serve() (err error) {
 		return nil
 	}
 
+	// /healthz goes on our own mux so it serves only our routes.
+	// Importing net/http/pprof adds /debug/pprof/ to the shared mux.
+	mux := http.NewServeMux()
+
 	// Register only. The handlers run later, on a request, not now.
 	// readyz(db) runs now and returns the function that will see this database.
-	http.HandleFunc("/healthz", healthz)
-	http.HandleFunc("/readyz", readyz(db))
+	mux.HandleFunc("/healthz", healthz)
+	mux.HandleFunc("/readyz", readyz(db))
 
 	// pages serves the embedded site. "/" matches only paths without their own registration.
 	pages, err := webdist.Handler()
@@ -115,7 +119,7 @@ func serve() (err error) {
 		return err
 	}
 
-	http.Handle("/", pages)
+	mux.Handle("/", pages)
 
 	ln, err := net.Listen("tcp", cfg.Listen)
 
@@ -127,7 +131,7 @@ func serve() (err error) {
 	logger.Info("serving", "addr", cfg.Listen)
 
 	// Give requests 5 seconds to finish. Docker waits 10 seconds before it kills the process.
-	err = httpx.Run(ctx, ln, http.DefaultServeMux, 5*time.Second)
+	err = httpx.Run(ctx, ln, httpx.SecureHeaders(mux), 5*time.Second)
 
 	if errors.Is(err, httpx.ErrCutOff) {
 		logger.Warn("some requests were cut off")

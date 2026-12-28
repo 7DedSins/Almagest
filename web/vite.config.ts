@@ -12,7 +12,8 @@ export default defineConfig({
 			},
 
 			// adapter-static writes the finished site to web/build.
-			adapter: adapter()
+			// 200.html uses root-relative asset paths so direct visits to nested routes can load the app.
+			adapter: adapter({ fallback: '200.html' })
 		})
 	],
 	server: {

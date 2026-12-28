@@ -13,3 +13,12 @@
 </svelte:head>
 
 {@render children()}
+
+<style>
+	:global(body) {
+		margin: 0;
+		background: var(--bg);
+		color: var(--text);
+		font-family: var(--font-ui);
+	}
+</style>

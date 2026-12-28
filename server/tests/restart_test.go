@@ -85,6 +85,57 @@ func TestRestart(t *testing.T) {
 			t.Fatalf("readyz = %s, want 200", resp.Status)
 		}
 
+		if got := resp.Header.Get("X-Content-Type-Options"); got != "nosniff" {
+			t.Fatalf("readyz X-Content-Type-Options = %q, want nosniff", got)
+		}
+
+		page, err := client.Get("http://" + addr + "/library/1")
+
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		pageBody, err := io.ReadAll(page.Body)
+		page.Body.Close()
+
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if media, csp := page.Header.Get("Content-Type"), page.Header.Get(cspHeader); page.StatusCode != http.StatusOK ||
+			media != htmlType || !strings.Contains(csp, "'sha256-") {
+			t.Fatalf("library page = %s, Content-Type = %q, CSP = %q, want 200 HTML with a script hash", page.Status, media, csp)
+		}
+
+		assetDir, err := client.Get("http://" + addr + "/_app/immutable/")
+
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		assetDir.Body.Close()
+
+		if csp := assetDir.Header.Get(cspHeader); assetDir.StatusCode != http.StatusNotFound || csp != strictCSP {
+			t.Fatalf("immutable directory = %s, CSP = %q, want 404 and %q", assetDir.Status, csp, strictCSP)
+		}
+
+		debug, err := client.Get("http://" + addr + "/debug/pprof/")
+
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		debugBody, err := io.ReadAll(debug.Body)
+		debug.Body.Close()
+
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if debug.StatusCode != http.StatusOK || !bytes.Equal(debugBody, pageBody) {
+			t.Fatalf("debug path = %s, want the same app fallback as /library/1", debug.Status)
+		}
+
 		if output, err := runAlmagest(t, exe, workDir, env, "healthcheck"); err != nil {
 			t.Fatalf("healthcheck: %v\n%s", err, output)
 		}
