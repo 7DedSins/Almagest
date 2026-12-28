@@ -29,10 +29,31 @@ func Handler() (http.Handler, error) {
 // New takes the web build and returns a handler for its pages and files.
 // "/" needs index.html and "/library/1" needs 200.html, so both must exist before it starts.
 func New(files fs.FS) (http.Handler, error) {
-	for _, name := range []string{"index.html", "200.html"} {
+	names := []string{"index.html", "200.html"}
+	pages := make([][]byte, 0, len(names))
+
+	for _, name := range names {
 		if err := statFile(files, name); err != nil {
 			return nil, fmt.Errorf("web build has no %s: run \"npm run build\" in web/ and copy web/build to dist: %w", name, err)
 		}
+
+		page, err := fs.ReadFile(files, name)
+
+		if err != nil {
+			return nil, fmt.Errorf("read web build page %s: %w", name, err)
+		}
+
+		pages = append(pages, page)
+	}
+
+	policy := pagePolicy(pages...)
+	serveFile := func(w http.ResponseWriter, r *http.Request, name string) {
+		// index.html and other .html files get the page policy. Other files keep the strict policy.
+		if strings.HasSuffix(name, ".html") {
+			w.Header().Set("Content-Security-Policy", policy)
+		}
+
+		http.ServeFileFS(w, r, files, name)
 	}
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -48,7 +69,7 @@ func New(files fs.FS) (http.Handler, error) {
 
 		// "/" sends index.html with no-cache, so the next build can replace the page.
 		if r.URL.Path == "/" {
-			http.ServeFileFS(w, r, files, "index.html")
+			serveFile(w, r, "index.html")
 			return
 		}
 
@@ -70,7 +91,7 @@ func New(files fs.FS) (http.Handler, error) {
 			}
 
 			// "/index.html" keeps Go's redirect with no-cache so a new build can replace it.
-			http.ServeFileFS(w, r, files, name)
+			serveFile(w, r, name)
 			return
 		}
 
@@ -90,7 +111,7 @@ func New(files fs.FS) (http.Handler, error) {
 		}
 
 		// "/library/1" has no file, so the app page 200.html is sent and the app decides.
-		http.ServeFileFS(w, r, files, "200.html")
+		serveFile(w, r, "200.html")
 	}), nil
 }
 
