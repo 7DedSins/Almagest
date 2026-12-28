@@ -67,14 +67,45 @@ your books, read-only                      local disk, NAS, or cloud mount
 
 ## Build it yourself
 
-You need Docker.
+You need Docker with Compose. No image is published yet, so the first start builds one.
+That takes a few minutes.
+
+```sh
+git clone https://github.com/7DedSins/Almagest.git
+cd Almagest
+docker compose up -d
+```
+
+Then open <http://localhost:5200>. You will see the placeholder page.
+
+| To | Run |
+|---|---|
+| Stop it and keep the data | `docker compose down` |
+| Update it | `git pull`, then `docker compose up -d --build` |
+| Read its log | `docker compose logs` |
+
+**`docker compose down -v` deletes everything Almagest saved.** Leave out the `-v`.
+
+For a server that runs all day, use the strict file. It has limits on memory and
+processors, and only the computer itself can open the page, so put a reverse proxy with
+HTTPS or a VPN in front. It takes over the data of the quick start:
+
+```sh
+docker compose -f compose.hardened.yaml up -d
+```
+
+Keep `-f compose.hardened.yaml` in every later command. A plain `docker compose up`
+goes back to the quick start, which every device in your network can open.
+
+### Without Compose
 
 ```sh
 docker build -t almagest .
 docker run --rm -p 5200:8080 -v almagest-data:/data almagest
 ```
 
-Then open <http://localhost:5200>. You will see the placeholder page.
+`docker run --rm almagest version` says which Almagest you have. Add it when you
+report a problem.
 
 Everything Almagest saves is in `/data`. The `-v almagest-data:/data` part keeps
 that folder in a Docker volume, so it survives when the container is replaced.
@@ -87,6 +118,9 @@ Linux:
 mkdir data
 docker run --rm -p 5200:8080 --user "$(id -u):$(id -g)" -v "$PWD/data:/data" almagest
 ```
+
+With Compose, create the folder too. Then replace `almagest-data:/data` with `./data:/data`
+and set `user:` to your own numbers, for example `"1000:1000"`.
 
 If Almagest cannot use the folder, it stops and says how to fix it.
 

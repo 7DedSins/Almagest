@@ -1,0 +1,38 @@
+# The strict way to run Almagest: docker compose -f compose.hardened.yaml up -d
+# It takes over the data and the place of compose.yaml.
+name: almagest
+
+services:
+  almagest:
+    build: .
+    image: almagest
+    # The image's own user. The database belongs to it, so another number cannot open existing data.
+    user: "65532:65532"
+    ports:
+      # Only this computer can open it. Put a reverse proxy with HTTPS or a VPN in front.
+      - "127.0.0.1:5200:8080"
+    volumes:
+      - almagest-data:/data
+      # Your books, always read-only. Almagest cannot list them yet.
+      # - /path/to/your/books:/library:ro
+    # Almagest can write to /data and /tmp only. /tmp is in memory and empty after a restart.
+    read_only: true
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,size=64m,mode=1777
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 512m
+    cpus: 1.5
+    pids_limit: 128
+    logging:
+      driver: json-file
+      # At most 30 MB of logs.
+      options:
+        max-size: 10m
+        max-file: "3"
+    restart: unless-stopped
+
+volumes:
+  almagest-data:
+    # Without this line the name would be almagest_almagest-data.
+    name: almagest-data

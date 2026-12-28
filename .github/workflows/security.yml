@@ -1,0 +1,98 @@
+name: security
+
+on:
+    pull_request:
+        types: [opened, synchronize, reopened]
+    push:
+        branches: [main]
+    # A new hole can be published on any day, also when nobody changes the code.
+    # Mondays at 05:17 UTC. GitHub stops this after 60 days without activity in the repository.
+    schedule:
+        - cron: "17 5 * * 1"
+
+permissions:
+    contents: read
+
+# None of these checks is required on main, so a hole published today does not stop a repair.
+# No job here may be called web, go or image. Those names belong to the required checks in ci.yml.
+jobs:
+    go-packages:
+        runs-on: ubuntu-latest
+        timeout-minutes: 10
+        defaults:
+            run:
+                working-directory: server
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                persist-credentials: false
+            - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+              with:
+                go-version-file: server/go.mod
+                cache-dependency-path: server/go.sum
+            # The page is not built here. This empty file lets the package that holds it compile.
+            - name: stand-in for the page
+              run: mkdir -p internal/webdist/dist && touch internal/webdist/dist/index.html
+            # Red when a package that we use has a known hole. Without "-scan package" it is red only when we
+            # call a function that the public list names, and that list can be incomplete.
+            - name: known holes in Go and its packages
+              run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 -scan package ./...
+
+    web-packages:
+        runs-on: ubuntu-latest
+        timeout-minutes: 5
+        defaults:
+            run:
+                working-directory: web
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                persist-credentials: false
+            - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+              with:
+                node-version: 22
+            # Reads package-lock.json. Nothing is installed.
+            - name: known holes in web packages
+              run: npm audit --audit-level=high
+
+    secrets:
+        runs-on: ubuntu-latest
+        timeout-minutes: 5
+        env:
+            GITLEAKS_VERSION: 8.30.1
+            GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+        steps:
+            # 0 means the whole history. A key that was deleted later is still in it.
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                fetch-depth: 0
+                persist-credentials: false
+            - name: get the secret scanner
+              run: |
+                curl -sSfL --retry 3 -o /tmp/gitleaks.tar.gz "https://github.com/gitleaks/gitleaks/releases/download/v$GITLEAKS_VERSION/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+                echo "$GITLEAKS_SHA256  /tmp/gitleaks.tar.gz" | sha256sum --check
+                tar -xzf /tmp/gitleaks.tar.gz -C /tmp gitleaks
+            # This log is public. --redact shows where a secret is, never the secret itself.
+            - name: passwords and keys in the git history
+              run: /tmp/gitleaks git --redact --verbose --no-banner .
+
+    image-scan:
+        runs-on: ubuntu-latest
+        timeout-minutes: 15
+        env:
+            GRYPE_VERSION: 0.124.0
+            GRYPE_SHA256: eac3d7bfde660dcf286c32da3e470e1dd957fe5fe31bf4b32967587b35fb28fe
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                persist-credentials: false
+            - name: build the image
+              run: docker build --tag almagest:scan .
+            - name: get the image scanner
+              run: |
+                curl -sSfL --retry 3 -o /tmp/grype.tar.gz "https://github.com/anchore/grype/releases/download/v$GRYPE_VERSION/grype_${GRYPE_VERSION}_linux_amd64.tar.gz"
+                echo "$GRYPE_SHA256  /tmp/grype.tar.gz" | sha256sum --check
+                tar -xzf /tmp/grype.tar.gz -C /tmp grype
+            # Red only for a high or critical hole that has a fix, because then there is something to do.
+            - name: known holes in the image
+              run: /tmp/grype docker:almagest:scan --only-fixed --fail-on high

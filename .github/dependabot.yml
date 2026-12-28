@@ -1,0 +1,43 @@
+# Once a week GitHub suggests newer versions as pull requests. Nothing is merged by itself.
+# Small updates come together. A new main version, such as 2.0, comes alone, because it can break things.
+# cooldown: a version waits 7 days first. Most hijacked packages are found within days.
+version: 2
+updates:
+    - package-ecosystem: gomod
+      directory: /server
+      schedule:
+          interval: weekly
+      cooldown:
+          default-days: 7
+      groups:
+          go-small:
+              update-types: [minor, patch]
+
+    - package-ecosystem: npm
+      directory: /web
+      schedule:
+          interval: weekly
+      cooldown:
+          default-days: 7
+      groups:
+          web-small:
+              update-types: [minor, patch]
+
+    # Also updates the commit after the @ and the version in the comment.
+    - package-ecosystem: github-actions
+      directory: /
+      schedule:
+          interval: weekly
+      cooldown:
+          default-days: 7
+      groups:
+          actions-small:
+              update-types: [minor, patch]
+
+    # The FROM lines in the Dockerfile.
+    - package-ecosystem: docker
+      directory: /
+      schedule:
+          interval: weekly
+      cooldown:
+          default-days: 7
