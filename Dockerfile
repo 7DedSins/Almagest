@@ -1,6 +1,6 @@
 # BUILDPLATFORM is the computer that builds, for example linux/amd64. TARGETARCH is what the
 # image is for, for example arm64. Both stages run on the building computer, without emulation.
-FROM --platform=$BUILDPLATFORM node:22-bookworm AS web
+FROM --platform=$BUILDPLATFORM node:26-bookworm AS web
 WORKDIR /src/web
 COPY web/package.json web/package-lock.json ./
 RUN npm ci
