@@ -136,3 +136,13 @@ jobs:
                     grep -qx "commit $GITHUB_SHA" <<< "$text"
                     grep -q " linux/$arch\$" <<< "$text"
                 done
+            # Every layer was just built, so this only copies the amd64 image into Docker.
+            - name: load the amd64 image
+              run: docker buildx build --load --tag almagest:test --build-arg VERSION=dev --build-arg "COMMIT=$GITHUB_SHA" .
+            - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+              with:
+                go-version-file: server/go.mod
+                cache: false
+            - name: container test
+              working-directory: server
+              run: go test -tags container ./tests/container -count=1 -v -image almagest:test
