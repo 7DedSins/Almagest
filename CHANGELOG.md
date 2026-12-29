@@ -5,8 +5,8 @@ as `## 0.1.0 - 2027-01-31`.
 
 ## Unreleased
 
-Almagest is in early development. It starts and shows a placeholder page. It cannot list
-or open books yet.
+Almagest is in early development. A command lists the book files in your folders. The web
+page is a placeholder, and books cannot be opened yet.
 
 ### Added
 
@@ -18,3 +18,9 @@ or open books yet.
 - A wrong setting, or a data folder it cannot use, stops the start with a message that says
   how to fix it.
 - `almagest version` says which build you run.
+- `almagest scan` lists the ebooks and audiobooks in your folders. The settings file says which
+  folders belong to which library.
+- Almagest can scan by itself, every few hours or once a day. Without a time in the settings, it
+  does not.
+- A disk or cloud drive that is off never empties your library. A file is missing only after
+  two scans, and when many are gone at once, you are asked first.
