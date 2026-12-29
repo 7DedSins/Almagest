@@ -57,7 +57,7 @@ func (c *commandTest) book(t *testing.T, name string) string {
 	t.Helper()
 	file := filepath.Join(c.root, filepath.FromSlash(name))
 	storeOK(t, os.MkdirAll(filepath.Dir(file), 0o755))
-	storeOK(t, os.WriteFile(file, []byte("made up"), 0o644))
+	storeOK(t, os.WriteFile(file, []byte(goodBook), 0o644))
 	return file
 }
 
@@ -111,7 +111,7 @@ func TestScanCommand(t *testing.T) {
 
 	c.migrate(t)
 	out, errOut := c.run(t, 0, "scan")
-	storeWant(t, out, "Novels\n  folder ROOT\n  10 files: 10 new, 0 changed, 0 the same\n  left out: 1 text files\n")
+	storeWant(t, out, "Novels\n  folder ROOT\n  10 files: 10 new, 0 changed, 0 the same\n  left out: 1 text files\n  opening 10 new or changed books in ROOT\n  10 books opened\n")
 	storeWant(t, errOut, "")
 	out, _ = c.run(t, 0, "scan", "--files", "novels")
 	want := "Novels\n  folder ROOT\n  10 files: 0 new, 0 changed, 10 the same\n  left out: 1 text files\n"
@@ -122,16 +122,27 @@ func TestScanCommand(t *testing.T) {
 
 	storeWant(t, out, want)
 
+	// A bad book is no failure of the scan. It is named once, and then left alone.
+	bad := c.book(t, "Author/Bad.epub")
+	storeOK(t, os.WriteFile(bad, []byte("<html>not found</html>"), 0o644))
+	out, _ = c.run(t, 0, "scan")
+	storeWant(t, out, "Novels\n  folder ROOT\n  11 files: 1 new, 0 changed, 10 the same\n  left out: 1 text files\n"+
+		"  opening 1 new or changed books in ROOT\n  1 books opened, 1 with a problem\n    Author/Bad.epub: the content is not EPUB\n")
+	storeOK(t, os.Remove(bad))
+	out, _ = c.run(t, 0, "scan")
+	storeWant(t, out, "Novels\n  folder ROOT\n  10 files: 0 new, 0 changed, 10 the same\n  left out: 1 text files\n"+
+		"  1 files were not found. If the next scan does not find them either, they are missing\n")
+
 	for _, file := range files[:6] {
 		storeOK(t, os.Remove(file))
 	}
 
 	out, _ = c.run(t, 3, "scan")
-	storeWant(t, out, "Novels\n  folder ROOT\n  4 files: 0 new, 0 changed, 4 the same\n  left out: 1 text files\n  SUSPECT: 6 known files were not found. Nothing was marked. Check the folder first\n"+
-		"  If they are really gone: almagest scan novels --accept 6\n")
-	out, _ = c.run(t, 0, "scan", "novels", "--accept", "6")
+	storeWant(t, out, "Novels\n  folder ROOT\n  4 files: 0 new, 0 changed, 4 the same\n  left out: 1 text files\n  SUSPECT: 7 known files were not found. Nothing was marked. Check the folder first\n"+
+		"  If they are really gone: almagest scan novels --accept 7\n")
+	out, _ = c.run(t, 0, "scan", "novels", "--accept", "7")
 
-	if !strings.Contains(out, "  6 files are missing now. Their books and reading places stay\n") {
+	if !strings.Contains(out, "  7 files are missing now. Their books and reading places stay\n") {
 		t.Errorf("after the yes: %s", out)
 	}
 
@@ -233,9 +244,29 @@ func TestServeScansByTimetable(t *testing.T) {
 		time.Sleep(20 * time.Millisecond)
 	}
 
+	// The names are saved, but the server still opens the books. While it does, no other scan can start.
+	for {
+		unlock, err := store.LockScans(t.Context(), c.dataDir)
+
+		if err == nil {
+			storeOK(t, unlock())
+			break
+		}
+
+		if time.Now().After(deadline) {
+			t.Fatalf("the server is still opening books: %v", err)
+		}
+
+		time.Sleep(20 * time.Millisecond)
+	}
+
 	// The command works while the server uses the same database.
 	out, _ := c.run(t, 0, "scan")
 	log := stopAlmagest(t, cmd, done)
+
+	if !bytes.Contains(log, []byte(`"msg":"books opened","folder":"novels","opened":1,"bad":0,"later":0`)) {
+		t.Errorf("log of the server: %s\nwant a line about the opened book", log)
+	}
 
 	if !strings.Contains(out, "1 files: 0 new, 0 changed, 1 the same") || !bytes.Contains(log, []byte(`"msg":"scan finished","folder":"novels","new":1`)) {
 		t.Errorf("command said %s\nlog of the server: %s", out, log)

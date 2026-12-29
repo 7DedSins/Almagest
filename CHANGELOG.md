@@ -22,5 +22,7 @@ page is a placeholder, and books cannot be opened yet.
   folders belong to which library.
 - Almagest can scan by itself, every few hours or once a day. Without a time in the settings, it
   does not.
+- A scan opens each new ebook once and names the ones that are damaged. When you stop it, the next
+  scan goes on from there.
 - A disk or cloud drive that is off never empties your library. A file is missing only after
   two scans, and when many are gone at once, you are asked first.

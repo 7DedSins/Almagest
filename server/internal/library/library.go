@@ -155,9 +155,32 @@ type Result struct {
 	Err     error // Why this folder could not be scanned. The other folders go on.
 }
 
-// Scan scans one folder after the other and calls done after each. A folder that fails does not stop the others.
+// Watch is told what happens during a scan. Every function may be nil.
+type Watch struct {
+	Scanned func(Result)       // After the list of a folder was saved.
+	Opening func(OpenProgress) // Before the first book of a folder (Done is 0) and after each one.
+	Opened  func(OpenResult)   // After the books of a folder, also when it ended early.
+}
+
+// OpenProgress says how far the opening of one folder is: 120 of 512.
+type OpenProgress struct {
+	Library     config.Library
+	Folder      config.Folder
+	Done, Total int
+}
+
+// OpenResult is what the opening of one folder gave.
+type OpenResult struct {
+	Library config.Library
+	Folder  config.Folder
+	Report  scan.ReadReport
+	Err     error // Why it ended early. The next scan goes on from there.
+}
+
+// Scan first saves the file names of all folders, one folder after the other. Then it opens their new and changed books. A folder that fails does not
+// stop the others.
 // It returns store.ErrScanRunning when another scan is running, also one in another program.
-func (s *Service) Scan(ctx context.Context, request Request, done func(Result)) error {
+func (s *Service) Scan(ctx context.Context, request Request, watch Watch) error {
 	if request.Accept < 0 {
 		return errors.New("a scan cannot accept a negative number of lost files")
 	}
@@ -179,7 +202,7 @@ func (s *Service) Scan(ctx context.Context, request Request, done func(Result)) 
 		return fmt.Errorf("--accept needs exactly one folder: %s", strings.Join(ids, ", "))
 	}
 
-	return s.scanFolders(ctx, folders, request.Accept, done)
+	return s.scanFolders(ctx, folders, request.Accept, watch)
 }
 
 // matchFolders gives the folders that the request means.
@@ -205,7 +228,7 @@ func (s *Service) matchFolders(request Request) []scanFolder {
 }
 
 // scanFolders holds the lock and scans. The timetable calls it directly, because it always means one folder and never a library.
-func (s *Service) scanFolders(ctx context.Context, folders []scanFolder, accept int, done func(Result)) (err error) {
+func (s *Service) scanFolders(ctx context.Context, folders []scanFolder, accept int, watch Watch) (err error) {
 	unlock, err := store.LockScans(ctx, s.dataDir)
 
 	if err != nil {
@@ -220,6 +243,9 @@ func (s *Service) scanFolders(ctx context.Context, folders []scanFolder, accept 
 		}
 	}()
 
+	// ready has the folders whose books may be opened.
+	var ready []scanFolder
+
 	for _, folder := range folders {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -229,8 +255,33 @@ func (s *Service) scanFolders(ctx context.Context, folders []scanFolder, accept 
 			Kind: folder.library.Kind, TextFiles: folder.library.TextFiles, Accept: accept,
 		})
 
-		if done != nil {
-			done(Result{Library: folder.library, Folder: folder.folder, Report: report, Err: err})
+		if watch.Scanned != nil {
+			watch.Scanned(Result{Library: folder.library, Folder: folder.folder, Report: report, Err: err})
+		}
+
+		// When very much is gone at once, another disk may be in this place. Its files must not become books.
+		if err == nil && !report.Suspect {
+			ready = append(ready, folder)
+		}
+	}
+
+	for _, folder := range ready {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+
+		var progress func(done, total int)
+
+		if watch.Opening != nil {
+			progress = func(done, total int) {
+				watch.Opening(OpenProgress{Library: folder.library, Folder: folder.folder, Done: done, Total: total})
+			}
+		}
+
+		report, err := scan.Read(ctx, s.catalog, folder.source, progress)
+
+		if watch.Opened != nil {
+			watch.Opened(OpenResult{Library: folder.library, Folder: folder.folder, Report: report, Err: err})
 		}
 	}
 

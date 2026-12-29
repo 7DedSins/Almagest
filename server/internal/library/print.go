@@ -1,11 +1,13 @@
 package library
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/7DedSins/Almagest/server/internal/mountio"
@@ -97,7 +99,10 @@ func writeProblems(w io.Writer, problems []scan.Problem) {
 	}
 
 	fmt.Fprintf(w, "  places that could not be seen: %d\n", len(problems))
+	writeProblemList(w, problems)
+}
 
+func writeProblemList(w io.Writer, problems []scan.Problem) {
 	// With 12 problems, show the first 10 and count the other 2 below.
 	for _, problem := range problems[:min(len(problems), 10)] {
 		fmt.Fprintf(w, "    %s: %s\n", TerminalText(problem.Path), TerminalText(fmt.Sprint(problem.Err)))
@@ -105,6 +110,63 @@ func writeProblems(w io.Writer, problems []scan.Problem) {
 
 	if len(problems) > 10 {
 		fmt.Fprintf(w, "    and %d more\n", len(problems)-10)
+	}
+}
+
+// ProgressWriter gives a function for Watch.Opening. It writes a line at the start of a folder, and then "120 of 512" at most every 10 seconds.
+func ProgressWriter(w io.Writer) func(OpenProgress) {
+	// The function below keeps using this variable, so it remembers from call to call when it wrote the last line.
+	var last time.Time
+
+	return func(p OpenProgress) {
+		now := time.Now()
+
+		switch {
+		case p.Done == 0:
+			fmt.Fprintf(w, "  opening %d new or changed books in %s\n", p.Total, TerminalText(p.Folder.Path))
+		case p.Done == p.Total || now.Sub(last) < 10*time.Second:
+			return
+		default:
+			fmt.Fprintf(w, "  %d of %d\n", p.Done, p.Total)
+		}
+
+		last = now
+	}
+}
+
+// WriteOpened writes for people how the opening of one folder ended. When there was nothing to open, it writes nothing.
+func WriteOpened(w io.Writer, r OpenResult) {
+	report := r.Report
+
+	if report.Total != 0 {
+		fmt.Fprintf(w, "  %d", report.Opened)
+
+		// 120 opened and 3 for later are fewer than 512, so the others were not even tried.
+		if report.Opened+len(report.Later) < report.Total {
+			fmt.Fprintf(w, " of %d", report.Total)
+		}
+
+		fmt.Fprint(w, " books opened")
+
+		if len(report.Bad) != 0 {
+			fmt.Fprintf(w, ", %d with a problem", len(report.Bad))
+		}
+
+		fmt.Fprintln(w)
+		writeProblemList(w, report.Bad)
+
+		if len(report.Later) != 0 {
+			fmt.Fprintf(w, "  %d books could not be opened now. The next scan tries again\n", len(report.Later))
+			writeProblemList(w, report.Later)
+		}
+	}
+
+	switch {
+	case errors.Is(r.Err, context.Canceled):
+		// Somebody pressed Ctrl+C and knows the reason.
+		fmt.Fprintln(w, "  STOPPED. The next scan goes on from here")
+	case r.Err != nil:
+		fmt.Fprintf(w, "  STOPPED: %s. The next scan goes on from here\n", TerminalText(r.Err.Error()))
 	}
 }
 

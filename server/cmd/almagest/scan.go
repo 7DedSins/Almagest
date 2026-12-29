@@ -137,30 +137,40 @@ func scanArguments(args []string) (library.Request, bool, error) {
 func printScan(ctx context.Context, service *library.Service, catalog *store.Catalog, request library.Request, showFiles bool, out, errOut io.Writer) int {
 	var lastLibrary string
 	var failed, suspect bool
-	err := service.Scan(ctx, request, func(result library.Result) {
-		library.WriteResult(out, result, result.Library.ID != lastLibrary)
-		lastLibrary = result.Library.ID
+	err := service.Scan(ctx, request, library.Watch{
+		Scanned: func(result library.Result) {
+			library.WriteResult(out, result, result.Library.ID != lastLibrary)
+			lastLibrary = result.Library.ID
 
-		if result.Err != nil {
-			failed = true
-
-			return
-		}
-
-		suspect = suspect || result.Report.Suspect
-
-		if showFiles {
-			files, err := catalog.Files(ctx, result.Folder.ID)
-
-			if err != nil {
-				scanError(errOut, err)
+			if result.Err != nil {
 				failed = true
 
 				return
 			}
 
-			library.WriteFiles(out, files)
-		}
+			suspect = suspect || result.Report.Suspect
+
+			if showFiles {
+				files, err := catalog.Files(ctx, result.Folder.ID)
+
+				if err != nil {
+					scanError(errOut, err)
+					failed = true
+
+					return
+				}
+
+				library.WriteFiles(out, files)
+			}
+		},
+		Opening: library.ProgressWriter(out),
+		Opened: func(result library.OpenResult) {
+			library.WriteOpened(out, result)
+
+			if result.Err != nil && ctx.Err() == nil {
+				failed = true
+			}
+		},
 	})
 
 	if err != nil {

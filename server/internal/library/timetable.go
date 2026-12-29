@@ -88,10 +88,13 @@ func (s *Service) RunTimetable(ctx context.Context, logger *slog.Logger) {
 func (s *Service) scanDue(ctx context.Context, logger *slog.Logger, item *appointment) {
 	folder := item.folder
 	started := time.Now().Round(0)
-	err := s.scanFolders(ctx, []scanFolder{folder}, 0, func(result Result) {
-		// The record in the catalog has this time too, so the plan stays the same after a restart.
-		started = result.Report.StartedAt.In(started.Location())
-		logResult(ctx, logger, result)
+	err := s.scanFolders(ctx, []scanFolder{folder}, 0, Watch{
+		Scanned: func(result Result) {
+			// The record in the catalog has this time too, so the plan stays the same after a restart.
+			started = result.Report.StartedAt.In(started.Location())
+			logResult(ctx, logger, result)
+		},
+		Opened: func(result OpenResult) { logOpened(ctx, logger, result) },
 	})
 
 	if ctx.Err() != nil {
@@ -135,4 +138,25 @@ func logResult(ctx context.Context, logger *slog.Logger, result Result) {
 	if report.Suspect && ctx.Err() == nil {
 		logger.WarnContext(ctx, "scan needs a look", "folder", id, "lost", report.Lost)
 	}
+}
+
+// logOpened writes one line about the books of a folder. Most scans find nothing new, and then there is no line.
+func logOpened(ctx context.Context, logger *slog.Logger, result OpenResult) {
+	report := result.Report
+
+	if ctx.Err() != nil || report.Total == 0 && result.Err == nil {
+		return
+	}
+
+	id := result.Folder.ID
+
+	if result.Err != nil {
+		logger.WarnContext(ctx, "opening books stopped", "folder", id, "opened", report.Opened,
+			"later", len(report.Later), "error", result.Err)
+
+		return
+	}
+
+	logger.InfoContext(ctx, "books opened", "folder", id, "opened", report.Opened,
+		"bad", len(report.Bad), "later", len(report.Later))
 }

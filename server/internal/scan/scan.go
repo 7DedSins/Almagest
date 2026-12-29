@@ -1,5 +1,5 @@
-// Package scan walks through the folders of a source and saves which book files are there. It looks only at names, sizes and
-// dates and opens no file, so a cloud folder has little work.
+// Package scan finds the books of a source, in two halves. Run walks through the folders and saves which book files are there. It looks only at
+// names, sizes and dates and opens no file, so a cloud folder has little work. Read then opens the new and changed files, one by one.
 package scan
 
 import (
@@ -34,6 +34,7 @@ type Options struct {
 }
 
 // Problem is a place that the scan could not see, or a folder that is suddenly empty. Everything at Path and below it is unknown, not gone.
+// In a ReadReport it is a book that could not be read.
 type Problem struct {
 	Path string // "shelf/a.epub", or "." for the library folder itself.
 	Err  error
