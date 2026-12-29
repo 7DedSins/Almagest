@@ -26,6 +26,12 @@ type Limits struct {
 	Items  int   // Authors, identifiers or subjects, counted separately.
 	Line   int   // Runes in a title or a name.
 	Text   int   // Runes in a description.
+
+	// These are for PDF files.
+	Steps   int // Pieces that are looked up in one PDF. A piece can lead to another one, and in a hostile file they lead in a circle.
+	Nesting int // Lists inside each other in one piece.
+	Piece   int // Bytes of one piece.
+	Tables  int // Each change of a PDF adds one.
 }
 
 // DefaultLimits gives the limits for real books. Tests use smaller ones.
@@ -50,5 +56,10 @@ func DefaultLimits() Limits {
 		Items:  100,
 		Line:   1000,
 		Text:   20_000,
+
+		Steps:   100,
+		Nesting: 50,
+		Piece:   64 << 10,
+		Tables:  50,
 	}
 }

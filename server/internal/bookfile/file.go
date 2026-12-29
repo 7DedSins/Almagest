@@ -85,7 +85,8 @@ func Open(ctx context.Context, src source.Source, name, tag string, limits Limit
 		limits.Entries <= 0 || limits.Directory <= 0 || limits.Unpacked <= 0 ||
 		limits.Part <= 0 || limits.Ratio <= 0 || limits.RatioFrom <= 0 ||
 		limits.XML <= 0 || limits.Depth <= 0 || limits.Tokens <= 0 ||
-		limits.Items <= 0 || limits.Line <= 0 || limits.Text <= 0 {
+		limits.Items <= 0 || limits.Line <= 0 || limits.Text <= 0 ||
+		limits.Steps <= 0 || limits.Nesting <= 0 || limits.Piece <= 0 || limits.Tables <= 0 {
 		return nil, errors.New("every limit for books must be more than zero")
 	}
 

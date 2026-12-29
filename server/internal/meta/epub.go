@@ -20,6 +20,7 @@ type Info struct {
 	People                     []Person
 	Series                     []Series
 	Subjects                   []string
+	Pages                      int // The number of pages of a PDF. 0 when it is not known.
 }
 
 // Person is a name and its role: author, translator, editor, illustrator, narrator or contributor.

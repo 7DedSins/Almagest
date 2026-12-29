@@ -103,6 +103,7 @@ func TestBookDefaultLimits(t *testing.T) {
 		Read: 64 << 20, Time: 2 * time.Minute, Block: 64 << 10, Blocks: 16, Entries: 20_000,
 		Directory: 4 << 20, Unpacked: 2 << 30, Part: 256 << 20, Ratio: 200, RatioFrom: 1 << 20,
 		XML: 2 << 20, Depth: 100, Tokens: 100_000, Items: 100, Line: 1000, Text: 20_000,
+		Steps: 100, Nesting: 50, Piece: 64 << 10, Tables: 50,
 	}
 
 	if got := bookfile.DefaultLimits(); got != want {
@@ -128,6 +129,10 @@ func TestBookOpenRefusesBadLimits(t *testing.T) {
 		"Items":     func(l *bookfile.Limits) { l.Items = 0 },
 		"Line":      func(l *bookfile.Limits) { l.Line = 0 },
 		"Text":      func(l *bookfile.Limits) { l.Text = 0 },
+		"Steps":     func(l *bookfile.Limits) { l.Steps = 0 },
+		"Nesting":   func(l *bookfile.Limits) { l.Nesting = 0 },
+		"Piece":     func(l *bookfile.Limits) { l.Piece = 0 },
+		"Tables":    func(l *bookfile.Limits) { l.Tables = 0 },
 	}
 
 	for name, change := range changes {
