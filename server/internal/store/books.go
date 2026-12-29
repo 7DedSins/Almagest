@@ -27,6 +27,9 @@ type Book struct {
 	LockedFields     []string  // Columns that the owner edited, for example "title".
 	HiddenAt         time.Time // Zero when the book is not hidden.
 	Editions         []Edition // Filled by Book. Books leaves it empty.
+	People           []Person  // Filled by AddBook and Book. Books leaves it nil.
+	Series           []Series  // Filled by AddBook and Book. Books leaves it nil.
+	Subjects         []string  // Filled by AddBook and Book. Books leaves it nil.
 }
 
 // Edition is one readable form of a book: its EPUB, its PDF, or an audiobook made of many files.
@@ -121,8 +124,13 @@ func (c *Catalog) AddBook(ctx context.Context, b Book) (Book, error) {
 	var saved Book
 	err = c.inTx(ctx, false, func(tx *sql.Tx) error {
 		var err error
-		saved, err = addBook(ctx, tx, b.LibraryID, values)
-		return err
+		saved, err = addBook(ctx, tx, b.LibraryID, values, b)
+
+		if err != nil {
+			return err
+		}
+
+		return readBookLists(ctx, tx, &saved)
 	})
 
 	if err != nil {
@@ -134,7 +142,7 @@ func (c *Catalog) AddBook(ctx context.Context, b Book) (Book, error) {
 
 // addBook, updateBook, addEdition and linkEditionFile do their work inside a transaction of the caller, so several of them can be saved together.
 // values come from bookValues.
-func addBook(ctx context.Context, tx *sql.Tx, libraryID string, values []any) (Book, error) {
+func addBook(ctx context.Context, tx *sql.Tx, libraryID string, values []any, lists Book) (Book, error) {
 	args := append([]any{rand.Text()}, values...)
 	args = append(args, saveTime(time.Now()), libraryID)
 	// SELECT finds no row when the library does not exist, and then nothing is added. RETURNING gives the saved row back.
@@ -142,7 +150,12 @@ func addBook(ctx context.Context, tx *sql.Tx, libraryID string, values []any) (B
 		(id, library_id, title, sort_title, identifiers, subtitle, description, language, publisher, published, added_at)
 		SELECT ?, id, ?, ?, ?, ?, ?, ?, ?, ?, ? FROM libraries WHERE id = ? RETURNING `+bookColumns, args...)
 	book, err := scanBook(row)
-	return book, mustExist(err, "library", libraryID)
+
+	if err != nil {
+		return Book{}, mustExist(err, "library", libraryID)
+	}
+
+	return book, saveBookLists(ctx, tx, book.ID, lists)
 }
 
 // UpdateBook brings in what a new scan read from the file. A field that the owner edited keeps the owner's value.
@@ -154,11 +167,12 @@ func (c *Catalog) UpdateBook(ctx context.Context, b Book) error {
 	}
 
 	return c.inTx(ctx, false, func(tx *sql.Tx) error {
-		return updateBook(ctx, tx, b.ID, values)
+		return updateBook(ctx, tx, b.ID, values, b)
 	})
 }
 
-func updateBook(ctx context.Context, tx *sql.Tx, bookID string, values []any) error {
+// updateBook writes the columns and lists in the caller's transaction. A lock keeps the saved value of its field.
+func updateBook(ctx context.Context, tx *sql.Tx, bookID string, values []any, lists Book) error {
 	// columns has the same order as bookValues.
 	columns := []string{"title", "sort_title", "identifiers", "subtitle", "description", "language", "publisher", "published"}
 	changes := make([]string, len(columns))
@@ -172,7 +186,12 @@ func updateBook(ctx context.Context, tx *sql.Tx, bookID string, values []any) er
 	}
 
 	result, err := tx.ExecContext(ctx, "UPDATE books SET "+strings.Join(changes, ", ")+" WHERE id = ?", append(values, bookID)...)
-	return mustAffect(result, err, "book", bookID)
+
+	if err := mustAffect(result, err, "book", bookID); err != nil {
+		return err
+	}
+
+	return saveBookLists(ctx, tx, bookID, lists)
 }
 
 // AddEdition gives a book another form, for example "PDF" beside its EPUB. LinkFile then adds the files.
@@ -195,6 +214,7 @@ func (c *Catalog) AddEdition(ctx context.Context, bookID, formatName string) (Ed
 	return edition, nil
 }
 
+// addEdition saves one form of a book, such as EPUB, in the caller's transaction.
 func addEdition(ctx context.Context, tx *sql.Tx, bookID, formatName string) (Edition, error) {
 	e := Edition{ID: rand.Text(), BookID: bookID, Format: formatName,
 		AddedAt: time.Now().UTC().Truncate(time.Millisecond), Files: []EditionFile{}}
@@ -242,6 +262,7 @@ func (c *Catalog) LinkFile(ctx context.Context, editionID, fileID string, positi
 	})
 }
 
+// linkEditionFile saves one file's place in its edition in the caller's transaction.
 func linkEditionFile(ctx context.Context, tx *sql.Tx, editionID, fileID string, position int) error {
 	// file_id is the key, so a file that is already linked gives a conflict. Then only the position changes,
 	// and only when the edition is the same. Otherwise nothing changes and count is 0.
@@ -262,13 +283,17 @@ func linkEditionFile(ctx context.Context, tx *sql.Tx, editionID, fileID string, 
 	return err
 }
 
-// Book gives one book with its editions and their files in order. All its questions see the same state of the database.
+// Book gives one book with its people, series, subjects, editions and files in order. All its questions see the same state of the database.
 func (c *Catalog) Book(ctx context.Context, id string) (b Book, err error) {
 	err = c.inTx(ctx, true, func(tx *sql.Tx) error {
 		book, err := scanBook(tx.QueryRowContext(ctx, "SELECT "+bookColumns+" FROM books WHERE id = ?", id))
 
 		if err != nil {
 			return mustExist(err, "book", id)
+		}
+
+		if err := readBookLists(ctx, tx, &book); err != nil {
+			return err
 		}
 
 		rows, err := tx.QueryContext(ctx, `SELECT id, book_id, format, COALESCE(page_count, 0), added_at
@@ -323,24 +348,48 @@ func (c *Catalog) Books(ctx context.Context, libraryID string, after BookCursor,
 		ORDER BY sort_title COLLATE NOCASE, id LIMIT ?`, scanBook, after == (BookCursor{}), after.SortTitle, after.ID, limit)
 }
 
-// TitledFile is a book's title and the real path of one of its files.
-type TitledFile struct{ Title, Path string }
+// TitledFile is a file with the title, the authors and the first series of its book.
+type TitledFile struct {
+	Title, Path string
+	Authors     []string
+	Series      Series
+}
 
 // Titles gives the present files of a source that have a book, in title order.
 func (c *Catalog) Titles(ctx context.Context, sourceID string) ([]TitledFile, error) {
-	return readFor(ctx, c, "sources", "source", sourceID, `SELECT b.title, f.path FROM files f
+	// A book can have many authors, but each file needs one line. json_group_array makes one text from them: ["Terry Pratchett","Neil Gaiman"].
+	// MIN(rowid) is the series that was saved first. LEFT JOIN keeps the books that have none.
+	return readFor(ctx, c, "sources", "source", sourceID, `SELECT b.title, f.path,
+		(SELECT json_group_array(name) FROM (
+			SELECT p.name FROM book_people bp JOIN people p ON p.id = bp.person_id
+			WHERE bp.book_id = b.id AND bp.role = 'author' ORDER BY bp.position)),
+		COALESCE(s.name, ''), bs.position
+		FROM files f
 		JOIN edition_files ef ON ef.file_id = f.id
 		JOIN editions e ON e.id = ef.edition_id JOIN books b ON b.id = e.book_id
+		LEFT JOIN book_series bs ON bs.rowid = (SELECT MIN(rowid) FROM book_series WHERE book_id = b.id)
+		LEFT JOIN series s ON s.id = bs.series_id
 		WHERE f.source_id = ? AND f.presence = 'PRESENT'
-		ORDER BY b.sort_title COLLATE NOCASE, f.path`, func(row scanner) (TitledFile, error) {
-		var file TitledFile
+		ORDER BY b.sort_title COLLATE NOCASE, f.path`, scanTitledFile)
+}
 
-		if err := row.Scan(&file.Title, &file.Path); err != nil {
-			return TitledFile{}, err
-		}
+// scanTitledFile reads one line of the answer.
+func scanTitledFile(row scanner) (TitledFile, error) {
+	var file TitledFile
+	var path, authors string
+	var number sql.NullFloat64
 
-		path, err := DecodePath(file.Path)
-		file.Path = path
-		return file, err
-	})
+	if err := row.Scan(&file.Title, &path, &authors, &file.Series.Name, &number); err != nil {
+		return TitledFile{}, err
+	}
+
+	// Without authors the text is "[]", and that gives an empty list.
+	if err := json.Unmarshal([]byte(authors), &file.Authors); err != nil {
+		return TitledFile{}, err
+	}
+
+	file.Series.Number = formatSeriesNumber(number)
+	name, err := DecodePath(path)
+	file.Path = name
+	return file, err
 }

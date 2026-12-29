@@ -559,14 +559,14 @@ func TestReadTitles(t *testing.T) {
 	titles, err := r.c.Titles(t.Context(), "memory")
 	storeOK(t, err)
 	storeWant(t, titles, []store.TitledFile{
-		{Title: "broken", Path: "broken.epub"}, {Title: "Dune", Path: "dune_v2.epub"}, {Title: "The Hobbit", Path: "x.kepub.epub"}, {Title: "Locked", Path: "locked.epub"},
-		{Title: "No Title", Path: "No Title.epub"}, {Title: "Not Inside", Path: "Not Inside.pdf"},
+		{Title: "broken", Path: "broken.epub", Authors: []string{}}, {Title: "Dune", Path: "dune_v2.epub", Authors: []string{}}, {Title: "The Hobbit", Path: "x.kepub.epub", Authors: []string{}}, {Title: "Locked", Path: "locked.epub", Authors: []string{}},
+		{Title: "No Title", Path: "No Title.epub", Authors: []string{}}, {Title: "Not Inside", Path: "Not Inside.pdf", Authors: []string{}},
 	})
 
 	snapshotValue(t, r.db.QueryRow("SELECT json_array(sort_title, language, publisher, published, description, identifiers) FROM books WHERE title = 'Dune'"),
 		`["Dune","en","Ace","1965","Sand","{\"isbn\":\"9780441172719\"}"]`)
 	storeWant(t, fileAt(t, r.c, "memory", "locked.epub").MetaError, "protected: only an app of the shop can open it")
-	storeWant(t, []int{fileAt(t, r.c, "memory", "x.kepub.epub").ReadVersion, fileAt(t, r.c, "memory", "dune_v2.epub").ReadVersion, fileAt(t, r.c, "memory", "Not Inside.pdf").ReadVersion}, []int{2, 2, 1})
+	storeWant(t, []int{fileAt(t, r.c, "memory", "x.kepub.epub").ReadVersion, fileAt(t, r.c, "memory", "dune_v2.epub").ReadVersion, fileAt(t, r.c, "memory", "Not Inside.pdf").ReadVersion}, []int{3, 3, 1})
 
 	// Files that the reader before this one has seen are opened once more. The protected book learns its title then, too.
 	catalogExec(t, r.db, "UPDATE files SET read_version = 1")

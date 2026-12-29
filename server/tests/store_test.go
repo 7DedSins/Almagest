@@ -416,6 +416,8 @@ func TestStoreUpdateBook(t *testing.T) {
 	want := input
 	want.ID, want.AddedAt, want.SortTitle = b.ID, b.AddedAt, input.Title
 	want.HiddenAt, want.LockedFields, want.Editions = time.Time{}, nil, nil
+	// Nobody is named in this book. The lists are empty and not nil.
+	want.People, want.Series, want.Subjects = []store.Person{}, []store.Series{}, []string{}
 	checkBook := func(got, expected store.Book) {
 		t.Helper()
 		storeWant(t, len(got.Editions), 0)
@@ -450,6 +452,7 @@ func TestStoreUpdateBook(t *testing.T) {
 	storeOK(t, c.UpdateBook(ctx, next))
 	want = next
 	want.LibraryID, want.AddedAt, want.HiddenAt, want.LockedFields = s.LibraryID, b.AddedAt, time.Time{}, nil
+	want.People, want.Series, want.Subjects = []store.Person{}, []store.Series{}, []string{}
 	readBook(want)
 
 	// A title from an old file name can hold the byte E9. The saved text must be valid UTF-8.
@@ -718,6 +721,8 @@ func TestStoreBooksPages(t *testing.T) {
 		})
 
 		storeOK(t, err)
+		// Books leaves these lists out, so that a page of books stays quick.
+		b.People, b.Series, b.Subjects = nil, nil, nil
 		return b
 	}
 

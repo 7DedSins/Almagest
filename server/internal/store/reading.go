@@ -112,7 +112,7 @@ func (c *Catalog) SaveContent(ctx context.Context, fileID, tag string, content F
 		switch {
 		case !file.edition.Valid:
 			// One file is one book, also when the file is bad. Otherwise nobody would see that it is there.
-			book, err := addBook(ctx, tx, file.libraryID, values)
+			book, err := addBook(ctx, tx, file.libraryID, values, content.Book)
 
 			if err != nil {
 				return err
@@ -137,7 +137,7 @@ func (c *Catalog) SaveContent(ctx context.Context, fileID, tag string, content F
 				return err
 			}
 
-			if err := updateBook(ctx, tx, bookID, values); err != nil {
+			if err := updateBook(ctx, tx, bookID, values, content.Book); err != nil {
 				return err
 			}
 		}

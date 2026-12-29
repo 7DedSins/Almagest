@@ -80,7 +80,7 @@ func TestContainerEasyStart(t *testing.T) {
 	healthyURL(t, name)
 }
 
-// smallEPUB builds an EPUB that has only a title.
+// smallEPUB builds an EPUB that has only a title and an author.
 func smallEPUB(t *testing.T, title string) string {
 	t.Helper()
 	var archive bytes.Buffer
@@ -88,7 +88,7 @@ func smallEPUB(t *testing.T, title string) string {
 
 	for name, text := range map[string]string{
 		"META-INF/container.xml": `<container><rootfiles><rootfile full-path="content.opf"/></rootfiles></container>`,
-		"content.opf":            "<package><metadata><title>" + title + "</title></metadata></package>",
+		"content.opf":            "<package><metadata><title>" + title + "</title><creator>Frank Herbert</creator></metadata></package>",
 	} {
 		out, err := w.Create(name)
 
@@ -139,7 +139,7 @@ func TestContainerScan(t *testing.T) {
     Herbert/dune_v2.epub
   opening 2 new or changed books in /library/Novels
   2 books opened
-    Dune (Herbert/dune_v2.epub)
+    Dune, Frank Herbert (Herbert/dune_v2.epub)
     Emma (Emma.pdf)`
 
 	if got := docker(t, t.Context(), "exec", name, "/almagest", "scan", "--files", "--books"); got != want {

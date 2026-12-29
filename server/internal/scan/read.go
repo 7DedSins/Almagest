@@ -18,14 +18,14 @@ import (
 type ReadReport struct {
 	Total  int       // Files that waited at the start.
 	Opened int       // Files that are done now, the bad ones included.
-	Bad    []Problem // Books that cannot be read. The reason is saved, and they are not opened again until they change.
+	Bad    []Problem // Books that cannot be read. The reason stays until the file changes or a newer reader tries it.
 	Later  []Problem // Files that nobody could judge now. The next scan tries them again.
 }
 
 // ErrSlowStorage says that three books in a row took too long. All others would take just as long now.
 var ErrSlowStorage = errors.New("the storage is too slow now")
 
-// readerVersions gives the number of the reader for each format, for example 2 for EPUB. When a reader learns something new, it gets a higher number, and
+// readerVersions gives the number of the reader for each format, for example 3 for EPUB. When a reader learns something new, it gets a higher number, and
 // the next scan opens all files of that format again. Audiobooks are not in the list yet: 300 MP3 files are one book and not 300.
 func readerVersions() map[string]int {
 	versions := make(map[string]int)
@@ -36,12 +36,13 @@ func readerVersions() map[string]int {
 		}
 	}
 
-	versions["EPUB"] = 2
-	versions["KEPUB"] = 2
+	versions["EPUB"] = 3
+	versions["KEPUB"] = 3
 	return versions
 }
 
-// Read opens the new and changed books of a source, one by one, and makes a book in the catalog for each. Run must have saved the files before.
+// Read opens the new and changed books of a source, and those that a newer reader wants to see again, one by one, and makes a book in the catalog for
+// each. Run must have saved the files before.
 // Every book is saved at once. After a stop or an error, the next call goes on with the files that are left.
 // progress may be nil. It is told how many of the files are done, first 0 and then after each file.
 func Read(ctx context.Context, catalog *store.Catalog, src source.Source, progress func(done, total int)) (ReadReport, error) {
@@ -130,11 +131,19 @@ func (r *ReadReport) readOne(ctx context.Context, catalog *store.Catalog, src so
 		return errors.Is(err, bookfile.ErrTooSlow), nil
 	}
 
-	// People, Series and Subjects are saved in the next step.
 	book := store.Book{
 		Title: info.Title, SortTitle: info.SortTitle, Subtitle: info.Subtitle,
 		Description: info.Description, Language: info.Language, Publisher: info.Publisher,
-		Published: info.Published, Identifiers: info.Identifiers,
+		Published: info.Published, Identifiers: info.Identifiers, Subjects: info.Subjects,
+	}
+
+	// meta.Person and store.Person have the same fields, so Go can turn one into the other. The packages do not know each other.
+	for _, person := range info.People {
+		book.People = append(book.People, store.Person(person))
+	}
+
+	for _, series := range info.Series {
+		book.Series = append(book.Series, store.Series(series))
 	}
 
 	if book.Title == "" {
