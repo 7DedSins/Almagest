@@ -69,6 +69,10 @@ type Source struct {
 	DisplayName string
 	Settings    string // JSON for the driver, for example {"root":"/library"}. Never a password.
 	State       string // "NEVER_SCANNED" until the first scan.
+
+	StateDetail    string    // Why State is not "OK".
+	LastGoodScanAt time.Time // Zero before the first good scan.
+	LastFileCount  int       // The present files after that scan.
 }
 
 // AddSource adds a place with files to a library.
@@ -96,10 +100,13 @@ func (c *Catalog) AddSource(ctx context.Context, s Source) (Source, error) {
 
 // Sources gives the sources of one library by name.
 func (c *Catalog) Sources(ctx context.Context, libraryID string) ([]Source, error) {
-	return readFor(ctx, c, "libraries", "library", libraryID, `SELECT id, library_id, driver, display_name, settings, state
+	// A source that has never been scanned has "" for detail and 0 for the file count.
+	return readFor(ctx, c, "libraries", "library", libraryID, `SELECT id, library_id, driver, display_name, settings, state,
+		COALESCE(state_detail, ''), last_good_scan_at, COALESCE(last_file_count, 0)
 		FROM sources WHERE library_id = ? ORDER BY display_name, id`, func(row scanner) (Source, error) {
 		var s Source
-		err := row.Scan(&s.ID, &s.LibraryID, &s.Driver, &s.DisplayName, &s.Settings, &s.State)
+		err := row.Scan(&s.ID, &s.LibraryID, &s.Driver, &s.DisplayName, &s.Settings, &s.State,
+			&s.StateDetail, (*catalogTime)(&s.LastGoodScanAt), &s.LastFileCount)
 		return s, err
 	})
 }

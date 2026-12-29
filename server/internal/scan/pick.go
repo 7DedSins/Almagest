@@ -10,13 +10,19 @@ import (
 )
 
 // sortOut divides the content of one folder into book files to save and subfolders to visit. The rest is counted or is a problem.
-func (r *Report) sortOut(current folder, entries []source.Entry, options Options) (files []store.FoundFile, folders []folder) {
+// It deletes every file that it sees from unseen. hasEntries is false for a folder without any content that matters.
+func (r *Report) sortOut(current folder, entries []source.Entry, options Options, unseen map[string]store.File) (files []store.FoundFile, folders []folder, hasEntries bool) {
 	for _, entry := range entries {
+		if ignored(entry) {
+			continue
+		}
+
+		hasEntries = true
+
 		// "Herbert" and "Dune.epub" give "Herbert/Dune.epub". "." and "Dune.epub" give "Dune.epub".
 		name := path.Join(current.path, entry.Name)
 
 		switch {
-		case ignored(entry):
 		case entry.Err != nil:
 			r.Problems = append(r.Problems, Problem{Path: name, Err: entry.Err})
 		case entry.Dir && current.depth == options.MaxDepth:
@@ -24,6 +30,9 @@ func (r *Report) sortOut(current folder, entries []source.Entry, options Options
 		case entry.Dir:
 			folders = append(folders, folder{path: name, depth: current.depth + 1})
 		default:
+			// This is before pick. A "story.txt" that was listed once is still on the disk when text files are switched off.
+			delete(unseen, name)
+
 			// formatName is "EPUB" for "Dune.epub" and "" for a file that is left out.
 			if formatName := r.pick(entry.Name, options); formatName != "" {
 				files = append(files, store.FoundFile{Path: name, Size: entry.Size, ModTime: entry.ModTime, Tag: entry.Tag, Format: formatName})
@@ -31,7 +40,7 @@ func (r *Report) sortOut(current folder, entries []source.Entry, options Options
 		}
 	}
 
-	return files, folders
+	return files, folders, hasEntries
 }
 
 // ignored is true for things that are never books and that nobody wants to read about in a report.
