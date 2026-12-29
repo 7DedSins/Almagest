@@ -13,24 +13,28 @@ const maxPDFPages = 100_000
 
 // pdfReader finds the pieces of a PDF. Each piece has a number, and tables near the end of the file say at which byte it begins.
 type pdfReader struct {
-	file     *bookfile.File
-	limits   bookfile.Limits
-	base     int64      // The place of the mark "%PDF-". Some files have rubbish in front, and all places count from the mark.
-	tables   []pdfTable // The newest first. A program that changes a PDF only adds pieces and a table at its end.
-	sections int        // In all tables together.
-	steps    int        // Pieces that were looked up.
-	err      error      // The first error while reading. The file remembers it too, and every later read fails at once.
+	file       *bookfile.File
+	limits     bookfile.Limits
+	base       int64      // The place of the mark "%PDF-". Some files have rubbish in front, and all places count from the mark.
+	tables     []pdfTable // The newest first. A program that changes a PDF only adds pieces and a table at its end.
+	sections   int        // In all tables together.
+	tableBytes int64      // Bytes unpacked from compressed tables so far.
+	lastPack   *pdfPack   // Several pieces in a row often come from the same pack.
+	steps      int        // Pieces that were looked up.
+	err        error      // The first error while reading. The file remembers it too, and every later read fails at once.
 }
 
-// pdfTable is one table. Its lines stay in the file, because a large book has 100,000 of them and only a few are needed.
+// pdfTable is one table. Its lines stay in the file unless they had to be unpacked, because a large book has 100,000 of them and only a few are needed.
 type pdfTable struct {
-	trailer  pdfDict // The dictionary behind the table. Its Root is the piece where everything begins.
+	trailer  pdfDict // The dictionary behind an old table or at the start of a compressed one. Its Root is the piece where everything begins.
 	sections []pdfSection
 }
 
-// pdfSection says that the lines for count pieces, beginning with the number first, are at the byte place. Each line has width bytes.
+// pdfSection holds the lines for count pieces, beginning with the number first. Each line has width bytes.
 type pdfSection struct {
 	first, count, place, width int64
+	lines                      []byte // Unpacked lines, or nil when they are still in the file at place.
+	widths                     [3]int // Bytes in each of the three numbers of an unpacked line.
 }
 
 // PDF reads the number of pages. A PDF that it does not understand gives 0 and no error: other programs repair such files, so nobody should call them
@@ -97,8 +101,8 @@ func (r *pdfReader) findTables() {
 
 	r.base = int64(base)
 
-	// Not every program counts from the mark. The word "xref" shows which way is right.
-	if r.parserAt(place, 64).word() != "xref" {
+	// Not every program counts from the mark. The word "xref" or the header of a piece shows which way is right.
+	if r.base != 0 && !r.parserAt(place, 64).tableStart() {
 		r.base = 0
 	}
 
@@ -114,7 +118,18 @@ func (r *pdfReader) findTables() {
 	}
 }
 
-// tableAt reads one table: the word xref, sections, the word trailer and a dictionary. It jumps over the lines:
+// tableStart tells whether a table begins here: an old one with the word xref, or a compressed one, which is a piece such as "6 0 obj". p is a copy of the
+// parser and not a pointer to it, and next is another copy. So the second try begins at the same place as the first.
+func (p pdfParser) tableStart() bool {
+	if next := p; next.word() == "xref" {
+		return true
+	}
+
+	_, ok := p.pieceHeader()
+	return ok
+}
+
+// tableAt reads one compressed or old table. An old table has the word xref, sections, the word trailer and a dictionary. It jumps over the lines:
 //
 //	xref
 //	0 3
@@ -128,10 +143,10 @@ func (r *pdfReader) tableAt(place int64) (pdfTable, bool) {
 	p := r.parserAt(place, 64)
 
 	if p.word() != "xref" {
-		return table, false
+		return r.streamTable(place)
 	}
 
-	for ; r.sections < r.limits.Tokens; r.sections++ {
+	for {
 		// 256 bytes are plenty for two numbers and the spaces around them.
 		p = r.parserAt(p.place(), 256)
 		word := p.word()
@@ -140,6 +155,14 @@ func (r *pdfReader) tableAt(place int64) (pdfTable, bool) {
 			value, _ := r.parserAt(p.place(), r.limits.Piece).value()
 			trailer, ok := value.(pdfDict)
 			table.trailer = trailer
+
+			// A file for old and new programs has a second, compressed table. The old one calls the packed pieces free, so the new one is asked first.
+			if extra, ok := trailer["XRefStm"].(int64); ok {
+				if compressed, ok := r.streamTable(extra); ok {
+					table.sections = append(compressed.sections, table.sections...)
+				}
+			}
+
 			return table, ok
 		}
 
@@ -147,9 +170,11 @@ func (r *pdfReader) tableAt(place int64) (pdfTable, bool) {
 		count, ok := p.integer()
 		p.skip()
 
-		if err != nil || !ok || first < 0 || count < 0 {
+		if err != nil || !ok || first < 0 || count < 0 || r.sections >= r.limits.Tokens {
 			return table, false
 		}
+
+		r.sections++
 
 		if count > 0 {
 			section := r.sectionAt(p.place(), first, count)
@@ -157,8 +182,6 @@ func (r *pdfReader) tableAt(place int64) (pdfTable, bool) {
 			p = r.parserAt(section.place+section.count*section.width, 1)
 		}
 	}
-
-	return table, false
 }
 
 // sectionAt looks only at the first line of a section, at the byte place.
@@ -179,62 +202,111 @@ func (r *pdfReader) sectionAt(place, first, count int64) pdfSection {
 	return section
 }
 
-// piece gives the value of a piece. The newest table that has a line for it decides, also when the line says that the piece was taken away.
+// piece gives the value of a piece, whether it stands on its own or belongs to a pack.
 func (r *pdfReader) piece(number int64) (any, bool) {
+	place, packed, ok := r.piecePlace(number)
+
+	if !ok {
+		return nil, false
+	}
+
+	if packed {
+		return r.packed(place, number)
+	}
+
+	value, _, ok := r.pieceAt(place, number)
+	return value, ok
+}
+
+// piecePlace looks up the byte place or pack number. The newest table with a line for the piece decides, even when it says the piece was taken away.
+func (r *pdfReader) piecePlace(number int64) (int64, bool, bool) {
 	r.steps++
 
 	// A piece can say "look at piece 5", and piece 5 can say the same about the first one.
-	if r.steps > r.limits.Steps {
-		return nil, false
+	if number < 0 || r.steps > r.limits.Steps {
+		return 0, false, false
 	}
 
 	for _, table := range r.tables {
 		for _, section := range table.sections {
-			if number < section.first || number-section.first >= section.count {
+			index := number - section.first
+
+			if index < 0 || index >= section.count {
 				continue
 			}
 
-			line := r.parserAt(section.place+(number-section.first)*section.width, 18).data
+			if section.lines != nil {
+				return section.streamPlace(index)
+			}
+
+			line := r.parserAt(section.place+index*section.width, 18).data
 
 			// n means "in use", and f means "free".
 			if len(line) < 18 || line[17] != 'n' {
-				return nil, false
+				return 0, false, false
 			}
 
 			place, err := strconv.ParseInt(string(line[:10]), 10, 64)
-
-			if err != nil {
-				return nil, false
-			}
-
-			return r.pieceAt(place, number)
+			return place, false, err == nil
 		}
 	}
 
-	return nil, false
+	return 0, false, false
 }
 
-// pieceAt reads "12 0 obj" and the value behind it. Another number at this place means that the table is wrong.
-func (r *pdfReader) pieceAt(place, number int64) (any, bool) {
+// streamPlace reads one line of a compressed table. With the widths 1, 4 and 2, the bytes 02 00000005 0001 say: kind 2, pack 5, place 1 in the pack. Kind 1
+// means that the piece stands on its own, and then the second number is its place in the file. The third number is not needed: a pack is searched by number.
+func (s pdfSection) streamPlace(index int64) (int64, bool, bool) {
+	line := s.lines[index*s.width:]
+	kind := uint64(1)
+
+	if s.widths[0] > 0 {
+		kind = pdfDigits(line[:s.widths[0]])
+	}
+
+	place := pdfDigits(line[s.widths[0] : s.widths[0]+s.widths[1]])
+
+	// A number too large for int64 becomes negative here, and no piece is at a negative place.
+	return int64(place), kind == 2, kind == 1 || kind == 2
+}
+
+// pdfDigits makes one number from bytes, the largest digit first: 01 2C is 1*256 + 44 = 300.
+func pdfDigits(data []byte) uint64 {
+	var number uint64
+
+	for _, digit := range data {
+		number = number<<8 | uint64(digit)
+	}
+
+	return number
+}
+
+// pieceHeader reads "12 0 obj". The generation is almost always 0, and nobody needs it after the header.
+func (p *pdfParser) pieceHeader() (int64, bool) {
+	number, ok := p.integer()
+	generation, generationOK := p.integer()
+	return number, ok && number >= 0 && generationOK && generation >= 0 && p.word() == "obj"
+}
+
+// pieceAt reads "12 0 obj" and the value behind it, and gives the place behind the value too. Another number at this place means that the table is wrong.
+// With the number -1, every piece is right.
+func (r *pdfReader) pieceAt(place, number int64) (value any, end int64, ok bool) {
 	// Most pieces are small. Only when the value does not end in the first 4 KB, more is read.
 	for _, size := range []int{4096, r.limits.Piece} {
 		p := r.parserAt(place, size)
-		found, ok := p.integer()
+		found, ok := p.pieceHeader()
 
-		if !ok || found != number {
-			return nil, false
+		if !ok || number >= 0 && found != number {
+			return nil, 0, false
 		}
-
-		p.word() // The generation. It is almost always 0, and nobody needs it.
-		p.word() // "obj"
 
 		// When nothing is left behind the value, it may have been cut off: "12" can be the start of "123".
 		if value, ok := p.value(); ok && len(p.data) > 0 {
-			return value, true
+			return value, p.place(), true
 		}
 	}
 
-	return nil, false
+	return nil, 0, false
 }
 
 // resolve gives the value itself when there is only a reference such as "5 0 R", which means "look at piece 5".

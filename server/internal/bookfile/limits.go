@@ -28,10 +28,12 @@ type Limits struct {
 	Text   int   // Runes in a description.
 
 	// These are for PDF files.
-	Steps   int // Pieces that are looked up in one PDF. A piece can lead to another one, and in a hostile file they lead in a circle.
-	Nesting int // Lists inside each other in one piece.
-	Piece   int // Bytes of one piece.
-	Tables  int // Each change of a PDF adds one.
+	Steps     int   // Pieces that are looked up in one PDF. A piece can lead to another one, and in a hostile file they lead in a circle.
+	Nesting   int   // Lists inside each other in one piece.
+	Piece     int   // Bytes of one piece.
+	Tables    int   // Each change of a PDF adds one.
+	TableSize int64 // Bytes of all compressed tables together after unpacking.
+	PackSize  int64 // Bytes of one pack of pieces after unpacking.
 }
 
 // DefaultLimits gives the limits for real books. Tests use smaller ones.
@@ -57,9 +59,11 @@ func DefaultLimits() Limits {
 		Line:   1000,
 		Text:   20_000,
 
-		Steps:   100,
-		Nesting: 50,
-		Piece:   64 << 10,
-		Tables:  50,
+		Steps:     100,
+		Nesting:   50,
+		Piece:     64 << 10,
+		Tables:    50,
+		TableSize: 16 << 20,
+		PackSize:  8 << 20,
 	}
 }

@@ -107,8 +107,8 @@ var pdfs = []struct {
 }{
 	{"5740-pdf.pdf", "https://www.gutenberg.org/files/5740/5740-pdf.pdf", 173},
 	{"31246-pdf.pdf", "https://www.gutenberg.org/files/31246/31246-pdf.pdf", 466},
-	// It has 292 pages. Its table is compressed, and the reader cannot read those yet.
-	{"33283-pdf.pdf", "https://www.gutenberg.org/files/33283/33283-pdf.pdf", 0},
+	// This one has a compressed table.
+	{"33283-pdf.pdf", "https://www.gutenberg.org/files/33283/33283-pdf.pdf", 292},
 	{"36640-pdf.pdf", "https://www.gutenberg.org/files/36640/36640-pdf.pdf", 181},
 	{"38769-pdf.pdf", "https://www.gutenberg.org/files/38769/38769-pdf.pdf", 587},
 	{"cataloguefor188800fjkl.pdf", "https://archive.org/download/cataloguefor188800fjkl/cataloguefor188800fjkl.pdf", 36},
