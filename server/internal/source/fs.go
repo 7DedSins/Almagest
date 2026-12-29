@@ -25,6 +25,8 @@ type FS struct {
 	id      string
 	root    string
 	profile string
+	// kind is "" for a folder that may be on any storage. OnMount sets it.
+	kind string
 }
 
 func NewFS(id, root, profile string) (*FS, error) {
@@ -81,14 +83,53 @@ func (f *FS) Probe(ctx context.Context) (ProbeResult, error) {
 		return ProbeResult{}, fmt.Errorf("source root is not a directory")
 	}
 
-	listed, err := os.ReadDir(f.root)
+	// The folder is opened again at each call, as in List.
+	root, err := os.OpenRoot(f.root)
+
+	if err != nil {
+		if os.IsNotExist(err) {
+			// The folder disappeared after os.Stat.
+			return ProbeResult{}, nil
+		}
+
+		return ProbeResult{}, err
+	}
+
+	defer root.Close()
+
+	if err := f.checkMount(root); err != nil {
+		return ProbeResult{}, err
+	}
+
+	folder, err := root.Open(".")
 
 	if err != nil {
 		return ProbeResult{}, err
 	}
 
-	// listed holds the children. len 0 makes Empty true. One child "a.epub" makes Empty false.
-	return ProbeResult{Reachable: true, Empty: len(listed) == 0}, nil
+	defer folder.Close()
+
+	for {
+		if err := ctx.Err(); err != nil {
+			return ProbeResult{}, err
+		}
+
+		// One name, such as "a.epub", is enough to tell that the folder has something in it.
+		listed, err := folder.ReadDir(1)
+
+		if err == io.EOF {
+			return ProbeResult{Reachable: true, Empty: true}, nil
+		}
+
+		if err != nil {
+			return ProbeResult{}, err
+		}
+
+		// If "a.epub" was deleted during ReadDir, try the next name.
+		if len(listed) != 0 {
+			return ProbeResult{Reachable: true}, nil
+		}
+	}
 }
 
 // listPage is the most entries in one page. A folder with 250 books gives pages of 100, 100 and 50.
@@ -121,6 +162,10 @@ func (f *FS) List(ctx context.Context, dir string, page func([]Entry) error) (er
 
 	defer root.Close()
 
+	if err := f.checkMount(root); err != nil {
+		return err
+	}
+
 	// When "fav" is a link to "shelf", name "fav" gives resolved "shelf". Without links both are equal.
 	resolved, err := f.resolve(root, name)
 
@@ -135,7 +180,7 @@ func (f *FS) List(ctx context.Context, dir string, page func([]Entry) error) (er
 	}
 
 	if !info.IsDir() {
-		return fmt.Errorf("path %q is not a directory", dir)
+		return &PathError{Path: dir, Problem: "is not a directory"}
 	}
 
 	// FromSlash turns "shelf/a.epub" into `shelf\a.epub` on Windows. On Linux it changes nothing.
@@ -244,6 +289,10 @@ func (f *FS) Open(ctx context.Context, name string) (File, error) {
 
 	defer root.Close()
 
+	if err := f.checkMount(root); err != nil {
+		return nil, err
+	}
+
 	// When "fav" is a link to "shelf", rel "fav/a.epub" gives resolved "shelf/a.epub".
 	resolved, err := f.resolve(root, rel)
 
@@ -259,12 +308,12 @@ func (f *FS) Open(ctx context.Context, name string) (File, error) {
 
 	if info.IsDir() {
 		// name "sub" is a directory. Open returns an error and does not return a file.
-		return nil, fmt.Errorf("path %q is a directory", name)
+		return nil, &PathError{Path: name, Problem: "is a directory"}
 	}
 
 	if info.Mode()&(fs.ModeNamedPipe|fs.ModeSocket|fs.ModeDevice|fs.ModeCharDevice) != 0 {
 		// Opening a pipe waits for another program to write to it, maybe forever.
-		return nil, fmt.Errorf("path %q is not a regular file", name)
+		return nil, &PathError{Path: name, Problem: "is not a regular file"}
 	}
 
 	// FromSlash turns "shelf/a.epub" into `shelf\a.epub` on Windows. On Linux it changes nothing.
@@ -284,7 +333,7 @@ func (f *FS) Open(ctx context.Context, name string) (File, error) {
 
 	if info.IsDir() {
 		file.Close()
-		return nil, fmt.Errorf("path %q is a directory", name)
+		return nil, &PathError{Path: name, Problem: "is a directory"}
 	}
 
 	// The caller closes the file. The same ctx applies to every read.
@@ -356,7 +405,7 @@ func cleanName(rel string) (string, error) {
 	if runtime.GOOS == "windows" && (strings.Contains(rel, `\`) || strings.Contains(rel, ":")) {
 		// "C:secret" can name another drive. "a.epub:x" can name a hidden stream.
 		// "sub\a.epub" uses a Windows folder separator. On Linux, "Dune: Part One.epub" and "a\b.epub" are ordinary names.
-		return "", fmt.Errorf("path %q is not a source-relative path", rel)
+		return "", &PathError{Path: rel, Problem: "is not a source-relative path"}
 	}
 
 	// path.Clean("shelf/book.epub") stays "shelf/book.epub". path.Clean("foo/../../x") becomes "../x".
@@ -364,7 +413,7 @@ func cleanName(rel string) (string, error) {
 
 	if cleaned == ".." || strings.HasPrefix(cleaned, "../") || path.IsAbs(cleaned) {
 		// "../x" has the prefix "../", so it is rejected. "shelf/book.epub" continues.
-		return "", fmt.Errorf("path %q escapes the source", rel)
+		return "", &PathError{Path: rel, Problem: "escapes the source"}
 	}
 
 	// "shelf/book.epub" stays that; it is still a slash path.

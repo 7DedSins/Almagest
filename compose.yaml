@@ -11,8 +11,12 @@ services:
       - "5200:8080"
     volumes:
       - almagest-data:/data
-      # Your books, always read-only. Almagest cannot list them yet.
+      # Your books, always read-only.
       # - /path/to/your/books:/library:ro
+      # Your settings file, always read-only. It says which folders hold your books. See "List your books" in the README.
+      # - ./almagest.yml:/config/almagest.yml:ro
+    # environment:
+    #   ALMAGEST_CONFIG: /config/almagest.yml
     restart: unless-stopped
 
 volumes:

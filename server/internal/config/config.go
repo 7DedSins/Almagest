@@ -17,6 +17,12 @@ type Config struct {
 	Listen string
 	// DataDir is "/data" by default. Load does not check it. store.Open does, when the server starts.
 	DataDir string
+
+	// Libraries is nil without a settings file. Storages has the cloud and network drives by name.
+	Libraries []Library
+	Storages  map[string]Storage
+	// Scan is when folders are scanned by themselves. The zero value means never. A storage can have its own time.
+	Scan Schedule
 }
 
 // fileConfig is the shape of the YAML file. A key with no field here is refused.
@@ -27,6 +33,10 @@ type fileConfig struct {
 	Data struct {
 		Dir string `yaml:"dir"`
 	} `yaml:"data"`
+	Libraries []fileLibrary          `yaml:"libraries"`
+	Storages  map[string]fileStorage `yaml:"storages"`
+	// Scan is nil when the file does not have the line. A pointer can tell that from an empty text, which is a mistake.
+	Scan *string `yaml:"scan"`
 }
 
 // known is every variable this program reads. The error message prints it in this order.
@@ -56,6 +66,10 @@ func Load() (Config, error) {
 
 		if file.Data.Dir != "" {
 			cfg.DataDir = file.Data.Dir
+		}
+
+		if err := cfg.loadLibraries(file); err != nil {
+			return Config{}, fmt.Errorf("%s: %w", path, err)
 		}
 	}
 

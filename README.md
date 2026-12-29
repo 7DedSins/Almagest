@@ -12,7 +12,8 @@ a cloud drive. A storage outage never looks like an empty library, and never
 costs you your place in a book.
 
 > **Status: early development. There is nothing to install yet.**
-> The server starts and shows a placeholder page. It cannot list or open books.
+> A command lists the book files in your folders. The web page is still a
+> placeholder, and books cannot be opened yet.
 
 ---
 
@@ -77,6 +78,65 @@ docker compose up -d
 ```
 
 Then open <http://localhost:5200>. You will see the placeholder page.
+
+### List your books
+
+Write a file `almagest.yml` beside `compose.yaml`:
+
+```yaml
+libraries:
+  - id: novels          # short, and never changed later
+    name: Novels
+    kind: ebooks        # or audiobooks
+    folders:
+      - /library/Novels
+```
+
+In `compose.yaml`, remove the `#` before the lines for your books, for the settings
+file and for `ALMAGEST_CONFIG`, and put in the path to your books. Then:
+
+```sh
+docker compose up -d
+docker compose exec almagest /almagest scan
+```
+
+It prints how many files are new, changed or gone. `--files` prints their names too.
+Almagest only looks at names, sizes and dates. It never changes, moves or deletes
+your files.
+
+**A file is missing only when two scans did not find it**, at least 10 minutes apart. When many
+files are gone at once, for example because a disk is off, nothing is marked. The command
+then says how many are gone and how to confirm it. With two folders or more in a library,
+each new one needs an own `id`.
+
+Almagest scans by itself only when you say when:
+
+```yaml
+scan: daily 02:00       # or: every 6h
+```
+
+The time is UTC unless you set the variable `TZ`, for example to `Europe/Berlin`.
+
+**Cloud and network drives** need one entry more, so that Almagest reads them slowly and
+notices when they are not connected:
+
+```yaml
+libraries:
+  - id: listening
+    kind: audiobooks
+    folders:
+      - path: /library/cloud/Audiobooks
+        storage: cloud
+
+storages:
+  cloud:
+    speed: slow
+    type: fuse.rclone   # the kind of storage that must be there (Linux only)
+    scan: off           # scan it only by hand
+```
+
+Folders on the same drive should name the same storage. This was tested with a pretend slow
+storage, not yet with a real cloud drive.
 
 | To | Run |
 |---|---|
@@ -159,6 +219,16 @@ YAML file named by `ALMAGEST_CONFIG`. The variable wins over the file.
 |---|---|---|---|
 | `ALMAGEST_SERVER_LISTEN` | `server.listen` | `:8080` | Address and port to listen on |
 | `ALMAGEST_DATA_DIR` | `data.dir` | `/data` | Folder for everything Almagest saves. A full path to a folder that exists |
+
+Only the file can have these:
+
+| In the file | Meaning |
+|---|---|
+| `libraries` | Your libraries, each with `id`, `kind` and `folders`. `name` is what people see. `text_files: true` also lists `.txt`, `.md` and `.html` |
+| `storages` | Cloud and network drives, by name, with `speed` (`slow` or `fast`), `type` and `scan` |
+| `scan` | When to scan by itself: `off`, `every 6h` or `daily 02:00`. Default `off` |
+
+A library that you remove from the file is not scanned any more. Nothing about it is deleted.
 
 Almagest does not start with a setting it does not know, so a typing mistake is
 not missed.

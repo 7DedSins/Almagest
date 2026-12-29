@@ -18,7 +18,9 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -75,6 +77,54 @@ func TestContainerKeepsData(t *testing.T) {
 func TestContainerEasyStart(t *testing.T) {
 	name := startServer(t, createVolume(t)+":/data", false)
 	healthyURL(t, name)
+}
+
+// TestContainerScan uses the strict container as in the README: books and settings are mounted read-only, and the command runs inside.
+func TestContainerScan(t *testing.T) {
+	dir := t.TempDir()
+	settings := filepath.Join(dir, "almagest.yml")
+	// 0755 and 0644 let every user read, also the user 10002 of the container.
+	files := map[string]string{
+		settings: "libraries:\n  - id: novels\n    name: Novels\n    kind: ebooks\n    folders:\n      - /library/Novels\n",
+		filepath.Join(dir, "books", "Novels", "Herbert", "Dune.epub"): "made up",
+		filepath.Join(dir, "books", "Novels", "Emma.pdf"):             "made up",
+	}
+
+	for name, text := range files {
+		if err := os.MkdirAll(filepath.Dir(name), 0o755); err != nil {
+			t.Fatal(err)
+		}
+
+		if err := os.WriteFile(name, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	name := startServer(t, createVolume(t)+":/data", true, "--volume", filepath.Join(dir, "books")+":/library:ro",
+		"--volume", settings+":/config/almagest.yml:ro", "--env", "ALMAGEST_CONFIG=/config/almagest.yml", "--env", "TZ=Asia/Tokyo")
+	healthyURL(t, name)
+	const want = `Novels
+  folder /library/Novels
+  2 files: 2 new, 0 changed, 0 the same
+    Emma.pdf
+    Herbert/Dune.epub`
+
+	if got := docker(t, t.Context(), "exec", name, "/almagest", "scan", "--files"); got != want {
+		t.Fatalf("scan printed\n%s\nwant\n%s", got, want)
+	}
+
+	// "daily 02:00" uses this clock. The image must know the time zones, and Tokyo is always 9 hours ahead of UTC.
+	if logs := docker(t, t.Context(), "logs", name); !strings.Contains(logs, "+09:00\"") {
+		t.Fatalf("the log does not use the time of Tokyo\n%s", logs)
+	}
+
+	// The catalog survives a restart, so nothing is new the second time.
+	docker(t, t.Context(), "restart", name)
+	healthyURL(t, name)
+
+	if got := docker(t, t.Context(), "exec", name, "/almagest", "scan", "novels"); !strings.Contains(got, "2 files: 0 new, 0 changed, 2 the same") {
+		t.Fatalf("second scan printed\n%s\nwant 2 the same", got)
+	}
 }
 
 // TestContainerReadOnlyData checks that a data folder without write access stops the start with advice.
@@ -149,8 +199,8 @@ func containerName(t *testing.T) string {
 	return name
 }
 
-// startServer starts the image and returns at once. healthyURL then waits until it works.
-func startServer(t *testing.T, mount string, strict bool) string {
+// startServer starts the image and returns at once. healthyURL then waits until it works. options are more words for "docker run".
+func startServer(t *testing.T, mount string, strict bool, options ...string) string {
 	t.Helper()
 	name := containerName(t)
 	// 127.0.0.1::8080 has no port in the middle, so Docker picks a free one on this computer only.
@@ -164,6 +214,7 @@ func startServer(t *testing.T, mount string, strict bool) string {
 			"--tmpfs", "/tmp:rw,nosuid,nodev,size=64m,mode=1777")
 	}
 
+	args = append(args, options...)
 	docker(t, t.Context(), append(args, *image)...)
 	return name
 }

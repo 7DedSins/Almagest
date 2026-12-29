@@ -16,6 +16,7 @@ import (
 
 	"github.com/7DedSins/Almagest/server/internal/config"
 	"github.com/7DedSins/Almagest/server/internal/httpx"
+	"github.com/7DedSins/Almagest/server/internal/library"
 	"github.com/7DedSins/Almagest/server/internal/store"
 	"github.com/7DedSins/Almagest/server/internal/version"
 	"github.com/7DedSins/Almagest/server/internal/webdist"
@@ -36,6 +37,9 @@ func main() {
 			fmt.Fprintf(os.Stderr, "serve: %v\n", err)
 			os.Exit(1)
 		}
+
+	case "scan":
+		os.Exit(scanCommand(os.Args[2:], os.Stdout, os.Stderr))
 
 	case "healthcheck":
 		if err := healthcheck(); err != nil {
@@ -108,6 +112,28 @@ func serve() (err error) {
 		return nil
 	}
 
+	if len(cfg.Libraries) != 0 {
+		// A mistake in the settings stops the start. A folder that is not there does not.
+		scans, err := library.New(ctx, cfg, store.NewCatalog(db), cfg.DataDir, nil)
+
+		if err != nil {
+			return err
+		}
+
+		scanCtx, cancelScans := context.WithCancel(ctx)
+		scansDone := make(chan struct{})
+		// Deferred functions run in reverse order, so this one runs before db.Close above. A scan still writes to the database until then.
+		defer func() {
+			cancelScans()
+			<-scansDone
+		}()
+
+		go func() {
+			defer close(scansDone)
+			scans.RunTimetable(scanCtx, logger)
+		}()
+	}
+
 	// /healthz goes on our own mux so it serves only our routes.
 	// Importing net/http/pprof adds /debug/pprof/ to the shared mux.
 	mux := http.NewServeMux()
@@ -159,6 +185,7 @@ func healthz(w http.ResponseWriter, r *http.Request) {
 
 func usage() {
 	fmt.Fprintf(os.Stderr, "usage: almagest serve\n")
+	fmt.Fprintln(os.Stderr, scanUsage)
 	fmt.Fprintf(os.Stderr, "usage: almagest healthcheck\n")
 	fmt.Fprintf(os.Stderr, "usage: almagest version\n")
 }
