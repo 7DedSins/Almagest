@@ -166,7 +166,17 @@ func TestPDFPrediction(t *testing.T) {
 	random := rand.New(rand.NewSource(1))
 	noise := make([]byte, 400*7)
 	random.Read(noise)
-	plain := string(noise) + line(0, 7, 9) + line(2, 5, 0) + line(2, 5, 1) + line(0, 200, 100) + line(0, 3, 250) + line(1, pack, 0) + line(1, table, 0)
+	// The unused line 4 makes both ties for the place of the pack in the line below it, for example 0x0123. Its bytes are 4, 6 and 16.
+	// The byte 01: left is 0, up is 6, corner is 4. 0 + 6 - 4 = 2 is as close to 0 as to 4, and then left has to win.
+	// The byte 23: left is 1, up is 16, corner is 6. 1 + 16 - 6 = 11 is as close to 16 as to 6, and then up has to win.
+	high := pack >> 8
+	ties := 4<<16 | 6<<8 | (18 - 2*high)
+
+	if high > 5 {
+		t.Fatalf("the pack stands at %d, so the ties do not work", pack)
+	}
+
+	plain := string(noise) + line(0, 7, 9) + line(2, 5, 0) + line(2, 5, 1) + line(0, 200, 100) + line(0, ties, 250) + line(1, pack, 0) + line(1, table, 0)
 
 	for _, kinds := range [][]int{{0, 1, 2, 3, 4}, {1, 2, 3, 4, 0}, {2, 3, 4, 0, 1}, {3, 4, 0, 1, 2}, {4, 0, 1, 2, 3}, {2, 3, 4}, {3}, {4}} {
 		var out strings.Builder
