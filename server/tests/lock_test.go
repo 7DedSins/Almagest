@@ -17,7 +17,7 @@ import (
 // lockFolder makes a data folder with the folder db in it, as store.Open does.
 func lockFolder(t *testing.T, name string) string {
 	t.Helper()
-	dir := filepath.Join(t.TempDir(), name)
+	dir := filepath.Join(testDir(t), name)
 	storeOK(t, os.MkdirAll(filepath.Join(dir, "db"), 0o700))
 	return dir
 }
@@ -54,7 +54,7 @@ func TestLockOneProgram(t *testing.T) {
 }
 
 func TestLockWithoutFolder(t *testing.T) {
-	_, err := store.LockScans(t.Context(), filepath.Join(t.TempDir(), "nothing"))
+	_, err := store.LockScans(t.Context(), filepath.Join(testDir(t), "nothing"))
 
 	if err == nil || errors.Is(err, store.ErrScanRunning) || !strings.Contains(err.Error(), "scan.lock") {
 		t.Errorf("lock = %v, want an error with the name of the file", err)

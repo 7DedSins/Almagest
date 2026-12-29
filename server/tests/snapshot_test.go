@@ -112,7 +112,7 @@ func upgradeError(t *testing.T, err error, parts ...string) {
 
 // TestUpgradeFailsThenWorks checks that fixing a failed upgrade lets it run on restart.
 func TestUpgradeFailsThenWorks(t *testing.T) {
-	dir := t.TempDir()
+	dir := testDir(t)
 	db, path := snapshotDB(t, dir)
 	logger, log := snapshotLogger()
 	snapshotExec(t, db, `CREATE TABLE schema_migrations (version TEXT PRIMARY KEY, applied_at TEXT NOT NULL);
@@ -148,7 +148,7 @@ func TestUpgradeFailsThenWorks(t *testing.T) {
 
 // TestUpgradeAllOrNothing checks that a later failure rolls back earlier files too.
 func TestUpgradeAllOrNothing(t *testing.T) {
-	db, path := snapshotDB(t, t.TempDir())
+	db, path := snapshotDB(t, testDir(t))
 	files := fstest.MapFS{"0001_start.sql": {}}
 	upgradeFrom(t, db, path, files, "0001_start")
 	files["0002_saved.sql"] = &fstest.MapFile{Data: []byte("CREATE TABLE saved (id INTEGER); INSERT INTO saved VALUES (1)")}
@@ -166,7 +166,7 @@ func TestUpgradeAllOrNothing(t *testing.T) {
 
 // TestUpgradeFailureKeepsOlderSnapshots checks snapshot retention across failed starts and a successful retry.
 func TestUpgradeFailureKeepsOlderSnapshots(t *testing.T) {
-	db, path := snapshotDB(t, t.TempDir())
+	db, path := snapshotDB(t, testDir(t))
 	snapshotExec(t, db, "CREATE TABLE saved (id INTEGER)")
 	var older []string
 	var contents [][]byte
@@ -236,7 +236,7 @@ func TestUpgradeTwoAtOnce(t *testing.T) {
 
 	for i := 1; i <= 5; i++ {
 		t.Run(fmt.Sprint(i), func(t *testing.T) {
-			dir := t.TempDir()
+			dir := testDir(t)
 			first, path := snapshotDB(t, dir)
 			second, _ := snapshotDB(t, dir)
 			logger, _ := snapshotLogger()
@@ -271,7 +271,7 @@ func TestUpgradeTwoAtOnce(t *testing.T) {
 
 // TestUpgradeRefusesBrokenLinks checks that a missing parent rolls back the upgrade.
 func TestUpgradeRefusesBrokenLinks(t *testing.T) {
-	db, path := snapshotDB(t, t.TempDir())
+	db, path := snapshotDB(t, testDir(t))
 	snapshotExec(t, db, `CREATE TABLE parents (id INTEGER PRIMARY KEY);
 		CREATE TABLE children (parent_id INTEGER REFERENCES parents(id));`)
 	ctx := context.Background()
@@ -305,7 +305,7 @@ func TestUpgradeRefusesBrokenLinks(t *testing.T) {
 
 // TestUpgradeKeepsChildRows checks that rebuilding a parent table preserves its child rows.
 func TestUpgradeKeepsChildRows(t *testing.T) {
-	db, path := snapshotDB(t, t.TempDir())
+	db, path := snapshotDB(t, testDir(t))
 	snapshotExec(t, db, `CREATE TABLE parents (id INTEGER PRIMARY KEY);
 		CREATE TABLE children (parent_id INTEGER REFERENCES parents(id) ON DELETE CASCADE);
 		INSERT INTO parents VALUES (1);
@@ -341,7 +341,7 @@ func writeSnapshotFixture(t *testing.T, path string) {
 
 // TestSnapshotKeepsThree checks that cleanup keeps three snapshots and leaves unrelated entries alone.
 func TestSnapshotKeepsThree(t *testing.T) {
-	db, path := snapshotDB(t, t.TempDir())
+	db, path := snapshotDB(t, testDir(t))
 	snapshotExec(t, db, "CREATE TABLE saved (id INTEGER)")
 	dir := filepath.Dir(path)
 	fixtures := []string{
@@ -419,7 +419,7 @@ func TestSnapshotKeepsThree(t *testing.T) {
 
 // TestSnapshotWrongClock checks that future timestamps do not evict the new snapshot.
 func TestSnapshotWrongClock(t *testing.T) {
-	db, path := snapshotDB(t, t.TempDir())
+	db, path := snapshotDB(t, testDir(t))
 	snapshotExec(t, db, "CREATE TABLE saved (id INTEGER)")
 
 	for day := 1; day <= 3; day++ {
@@ -442,7 +442,7 @@ func TestSnapshotWrongClock(t *testing.T) {
 
 // TestSnapshotLeftoverPart checks that a stale part file does not block a new snapshot.
 func TestSnapshotLeftoverPart(t *testing.T) {
-	db, path := snapshotDB(t, t.TempDir())
+	db, path := snapshotDB(t, testDir(t))
 	snapshotExec(t, db, "CREATE TABLE saved (id INTEGER)")
 	writeSnapshotFixture(t, path+".snap.part")
 	upgradeFrom(t, db, path, fstest.MapFS{"0001_upgrade.sql": {}}, "0001_upgrade")
@@ -451,7 +451,7 @@ func TestSnapshotLeftoverPart(t *testing.T) {
 
 // TestSnapshotNewDatabase checks that a fresh install and a repeat start leave no snapshots.
 func TestSnapshotNewDatabase(t *testing.T) {
-	dir := t.TempDir()
+	dir := testDir(t)
 	db, path := snapshotDB(t, dir)
 	logger, _ := snapshotLogger()
 	applied, err := store.Migrate(db, path, logger)
@@ -478,7 +478,7 @@ func TestSnapshotNewDatabase(t *testing.T) {
 
 // TestSnapshotHoldsOldData checks that the snapshot contains the data and history from before the upgrade.
 func TestSnapshotHoldsOldData(t *testing.T) {
-	db, path := snapshotDB(t, t.TempDir())
+	db, path := snapshotDB(t, testDir(t))
 	snapshotExec(t, db, "CREATE TABLE saved (name TEXT); INSERT INTO saved VALUES ('old')")
 	files := fstest.MapFS{"0001_start.sql": {}}
 	upgradeFrom(t, db, path, files, "0001_start")
@@ -505,7 +505,7 @@ func TestSnapshotHoldsOldData(t *testing.T) {
 
 // TestSnapshotDatabaseFolderQuote checks that a folder name with an apostrophe works.
 func TestSnapshotDatabaseFolderQuote(t *testing.T) {
-	dir := filepath.Join(t.TempDir(), "reader's books")
+	dir := filepath.Join(testDir(t), "reader's books")
 
 	if err := os.Mkdir(dir, 0700); err != nil {
 		t.Fatal(err)

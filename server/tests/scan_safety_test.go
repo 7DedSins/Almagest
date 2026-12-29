@@ -113,7 +113,7 @@ func TestScanStopsWhenCancelled(t *testing.T) {
 
 // TestScanHangingFolder uses a pretend clock. "b" gives no answer for 60 seconds, and the scan goes on with "c" and "d".
 func TestScanHangingFolder(t *testing.T) {
-	dir := t.TempDir()
+	dir := testDir(t)
 
 	synctest.Test(t, func(t *testing.T) {
 		db, c := storeTestDB(t, dir)
@@ -182,7 +182,7 @@ func TestScanProbeFails(t *testing.T) {
 // TestScanRealFolderPulledAway scans a real folder and renames it while the scan is inside.
 func TestScanRealFolderPulledAway(t *testing.T) {
 	c, _ := scanSetup(t, format.Ebook)
-	root := filepath.Join(t.TempDir(), "library")
+	root := filepath.Join(testDir(t), "library")
 
 	for _, dir := range []string{"a", "b", "c"} {
 		storeOK(t, os.MkdirAll(filepath.Join(root, dir), 0o755))
@@ -322,7 +322,7 @@ func TestScanDefaultFolderLimit(t *testing.T) {
 func TestScanNames(t *testing.T) {
 	const book, text, kind, other, quiet, problem = "book", "text", "kind", "other", "quiet", "problem"
 	broken := errors.New("broken link")
-	db, c := storeTestDB(t, t.TempDir())
+	db, c := storeTestDB(t, testDir(t))
 	defer db.Close()
 	libraries := map[format.Kind]string{}
 

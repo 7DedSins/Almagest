@@ -24,7 +24,7 @@ type commandTest struct {
 
 func newCommandTest(t *testing.T, settings string) *commandTest {
 	t.Helper()
-	c := &commandTest{exe: filepath.Join(t.TempDir(), "almagest"), dataDir: t.TempDir(), root: filepath.Join(t.TempDir(), "library")}
+	c := &commandTest{exe: filepath.Join(testDir(t), "almagest"), dataDir: testDir(t), root: filepath.Join(testDir(t), "library")}
 
 	if runtime.GOOS == "windows" {
 		c.exe += ".exe"

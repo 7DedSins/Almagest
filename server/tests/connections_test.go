@@ -17,7 +17,7 @@ func TestConnectionForeignKeys(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
-	db, path, err := store.Open(t.TempDir())
+	db, path, err := store.Open(testDir(t))
 
 	if err != nil {
 		t.Fatal(err)
@@ -93,7 +93,7 @@ func TestConnectionWriterWaits(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
-	db, _, err := store.Open(t.TempDir())
+	db, _, err := store.Open(testDir(t))
 
 	if err != nil {
 		t.Fatal(err)
@@ -164,7 +164,7 @@ func TestConnectionReadThenWrite(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
-	db, _, err := store.Open(t.TempDir())
+	db, _, err := store.Open(testDir(t))
 
 	if err != nil {
 		t.Fatal(err)

@@ -10,7 +10,7 @@ import (
 )
 
 func TestMigrate0001Keeps0000(t *testing.T) {
-	dir := t.TempDir()
+	dir := testDir(t)
 	path := filepath.Join(dir, "almagest.db")
 	db, err := sql.Open("sqlite", path)
 

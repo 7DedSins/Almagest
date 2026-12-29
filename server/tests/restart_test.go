@@ -19,7 +19,7 @@ import (
 )
 
 func TestRestart(t *testing.T) {
-	exe := filepath.Join(t.TempDir(), "almagest")
+	exe := filepath.Join(testDir(t), "almagest")
 
 	if runtime.GOOS == "windows" {
 		exe += ".exe"
@@ -34,7 +34,7 @@ func TestRestart(t *testing.T) {
 		t.Fatalf("build: %v\n%s", err, output)
 	}
 
-	dataDir, workDir := t.TempDir(), t.TempDir()
+	dataDir, workDir := testDir(t), testDir(t)
 	ln := loopbackListener(t)
 	addr := ln.Addr().String()
 
@@ -151,7 +151,7 @@ func TestRestart(t *testing.T) {
 	}
 
 	t.Run("missing data folder", func(t *testing.T) {
-		missing := filepath.Join(t.TempDir(), "missing")
+		missing := filepath.Join(testDir(t), "missing")
 		output, err := runAlmagest(t, exe, workDir, almagestEnv(addr, missing), "serve")
 		checkServeExit(t, output, err)
 

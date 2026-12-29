@@ -178,7 +178,7 @@ func walkLinkedFolders(t *testing.T, lib *source.FS) {
 }
 
 func TestSourceAbsoluteFolderLinks(t *testing.T) {
-	parent := t.TempDir()
+	parent := testDir(t)
 	root := filepath.Join(parent, "library")
 	outside := filepath.Join(parent, "private")
 	prefix := filepath.Join(parent, "library-secret")
@@ -243,7 +243,7 @@ func TestSourceAbsoluteFolderLinks(t *testing.T) {
 }
 
 func TestSourceLinkedFolderWalk(t *testing.T) {
-	root := t.TempDir()
+	root := testDir(t)
 	book := linkBook(t, filepath.Join(root, "shelf", "a.epub"), "shelf book")
 	linkBook(t, filepath.Join(root, "a", "a.epub"), "a book")
 	linkBook(t, filepath.Join(root, "b", "b.epub"), "b book")
@@ -272,7 +272,7 @@ func TestSourceLinkedFolderWalk(t *testing.T) {
 }
 
 func TestSourceLinkedLibraryRoot(t *testing.T) {
-	parent := t.TempDir()
+	parent := testDir(t)
 	actualRoot := filepath.Join(parent, "real")
 	root := filepath.Join(parent, "library")
 	book := linkBook(t, filepath.Join(actualRoot, "book.epub"), "root book")
@@ -292,7 +292,7 @@ func TestSourceLinkedLibraryRoot(t *testing.T) {
 }
 
 func TestSourceLinkFromDriveRoot(t *testing.T) {
-	tmp := t.TempDir()
+	tmp := testDir(t)
 	root := filepath.VolumeName(tmp) + string(os.PathSeparator)
 	dir := filepath.Join(tmp, "from")
 	target := filepath.Join(tmp, "to")
@@ -317,7 +317,7 @@ func TestSourceLinkFromDriveRoot(t *testing.T) {
 }
 
 func TestSourceSymbolicFileLinks(t *testing.T) {
-	parent := t.TempDir()
+	parent := testDir(t)
 	root := filepath.Join(parent, "library")
 	file := filepath.Join(root, "book.epub")
 	secret := filepath.Join(parent, "secret.txt")
@@ -353,7 +353,7 @@ func TestSourceSymbolicFileLinks(t *testing.T) {
 }
 
 func TestSourceRelativeFolderLinks(t *testing.T) {
-	root := filepath.Join(t.TempDir(), "library")
+	root := filepath.Join(testDir(t), "library")
 	shelf := filepath.Join(root, "shelf")
 	book := linkBook(t, filepath.Join(shelf, "book.epub"), "shelf book")
 	deep := filepath.Join(root, "x", "y")
@@ -369,7 +369,7 @@ func TestSourceRelativeFolderLinks(t *testing.T) {
 }
 
 func TestSourceLinkLimit(t *testing.T) {
-	root := t.TempDir()
+	root := testDir(t)
 	book := linkBook(t, filepath.Join(root, "book.epub"), "target book")
 	target := "book.epub"
 

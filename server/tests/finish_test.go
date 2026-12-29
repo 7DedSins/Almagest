@@ -11,7 +11,7 @@ import (
 )
 
 func TestFinishScanStatesAndGoodCounts(t *testing.T) {
-	db, c := storeTestDB(t, t.TempDir())
+	db, c := storeTestDB(t, testDir(t))
 	defer db.Close()
 	library, err := c.AddLibrary(t.Context(), "Library", format.Ebook)
 	storeOK(t, err)
@@ -36,7 +36,7 @@ func TestFinishScanStatesAndGoodCounts(t *testing.T) {
 // finishFiles makes the source "s" with the files a, b, c and d: two present, one absent once and one missing.
 func finishFiles(t *testing.T) (*store.Catalog, string, []store.File) {
 	t.Helper()
-	db, c := storeTestDB(t, t.TempDir())
+	db, c := storeTestDB(t, testDir(t))
 	t.Cleanup(func() { db.Close() })
 	library, err := c.AddLibrary(t.Context(), "Library", format.Ebook)
 	storeOK(t, err)

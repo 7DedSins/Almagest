@@ -75,7 +75,7 @@ func TestOnMountProcAndWrongKind(t *testing.T) {
 
 	checkWrongKind(t, "/proc/self")
 
-	empty := t.TempDir()
+	empty := testDir(t)
 	checkWrongKind(t, empty)
 	plain, err := source.NewFS("plain", empty, source.ProfileLocal)
 

@@ -27,7 +27,7 @@ func cleanAlmagestEnv(t *testing.T) {
 
 func writeConfig(t *testing.T, body string) string {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "almagest.yml")
+	path := filepath.Join(testDir(t), "almagest.yml")
 
 	if err := os.WriteFile(path, []byte(body), 0600); err != nil {
 		t.Fatal(err)
@@ -82,7 +82,7 @@ func TestLoadEmptyValuesAndEmptyFiles(t *testing.T) {
 
 func TestLoadMissingFile(t *testing.T) {
 	cleanAlmagestEnv(t)
-	path := filepath.Join(t.TempDir(), "missing.yml")
+	path := filepath.Join(testDir(t), "missing.yml")
 	t.Setenv("ALMAGEST_CONFIG", path)
 	_, err := config.Load()
 

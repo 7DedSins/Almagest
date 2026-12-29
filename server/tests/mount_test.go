@@ -40,7 +40,7 @@ func TestOnMountErrorsAndCopy(t *testing.T) {
 		t.Fatal("NewFS with relative root error = nil, want an error")
 	}
 
-	f, err = source.NewFS("books", t.TempDir(), source.ProfileLocal)
+	f, err = source.NewFS("books", testDir(t), source.ProfileLocal)
 
 	if err != nil {
 		t.Fatalf("NewFS error = %v, want nil", err)

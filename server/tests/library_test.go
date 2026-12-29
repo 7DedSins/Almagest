@@ -80,7 +80,7 @@ func (l *libraryTest) scanned(t *testing.T, request library.Request) ([]string, 
 }
 
 func TestLibraryScanAll(t *testing.T) {
-	l := newLibraryTest(t, t.TempDir(), twoLibraries())
+	l := newLibraryTest(t, testDir(t), twoLibraries())
 
 	for id, fake := range l.fakes {
 		storeWant(t, fake.callCount("Probe", 0), 0)
@@ -110,7 +110,7 @@ func TestLibraryScanAll(t *testing.T) {
 }
 
 func TestLibraryScanRequest(t *testing.T) {
-	l := newLibraryTest(t, t.TempDir(), twoLibraries())
+	l := newLibraryTest(t, testDir(t), twoLibraries())
 	const all = `there is no library or folder "x" in the settings. There are: novels, listening, listening/one, listening/two`
 
 	for _, row := range []struct {
@@ -149,7 +149,7 @@ func TestLibraryScanRequest(t *testing.T) {
 func TestLibraryAcceptNeedsOneFolder(t *testing.T) {
 	cfg := twoLibraries()
 	cfg.Libraries[1].Folders = cfg.Libraries[1].Folders[1:]
-	l := newLibraryTest(t, t.TempDir(), cfg)
+	l := newLibraryTest(t, testDir(t), cfg)
 	const want = "--accept needs exactly one folder: listening/one, listening/two"
 
 	if ids, _, err := l.scanned(t, library.Request{ID: "listening", Accept: 1}); err == nil || err.Error() != want || ids != nil {
@@ -158,7 +158,7 @@ func TestLibraryAcceptNeedsOneFolder(t *testing.T) {
 }
 
 func TestLibraryOneScanAtATime(t *testing.T) {
-	l := newLibraryTest(t, t.TempDir(), twoLibraries())
+	l := newLibraryTest(t, testDir(t), twoLibraries())
 	unlock, err := store.LockScans(t.Context(), l.dataDir)
 	storeOK(t, err)
 
@@ -184,7 +184,7 @@ func TestLibraryOneScanAtATime(t *testing.T) {
 }
 
 func TestLibraryCancel(t *testing.T) {
-	l := newLibraryTest(t, t.TempDir(), twoLibraries())
+	l := newLibraryTest(t, testDir(t), twoLibraries())
 	ctx, cancel := context.WithCancel(t.Context())
 	var ids []string
 	err := l.service.Scan(ctx, library.Request{}, func(r library.Result) {
@@ -199,7 +199,7 @@ func TestLibraryCancel(t *testing.T) {
 
 // TestLibrarySharedDoor: two folders on one storage share its door, and the disk has its own. One failure closes a door here for the next folder.
 func TestLibrarySharedDoor(t *testing.T) {
-	l := newLibraryTest(t, t.TempDir(), twoLibraries())
+	l := newLibraryTest(t, testDir(t), twoLibraries())
 	first := l.fakes["listening/one"]
 
 	// Three broken folders in a row close the door of the cloud.
@@ -222,8 +222,8 @@ func TestLibrarySharedDoor(t *testing.T) {
 }
 
 func TestLibraryNewFails(t *testing.T) {
-	_, c := storeTestDB(t, t.TempDir())
-	_, err := library.New(t.Context(), twoLibraries(), c, t.TempDir(), func(folder config.Folder, _ config.Storage) (source.Source, error) {
+	_, c := storeTestDB(t, testDir(t))
+	_, err := library.New(t.Context(), twoLibraries(), c, testDir(t), func(folder config.Folder, _ config.Storage) (source.Source, error) {
 		return nil, errStorage
 	})
 
@@ -233,7 +233,7 @@ func TestLibraryNewFails(t *testing.T) {
 }
 
 func TestLibraryOpenFolder(t *testing.T) {
-	src, err := library.OpenFolder(config.Folder{ID: "novels", Path: t.TempDir()}, config.Storage{Profile: source.ProfileLocal})
+	src, err := library.OpenFolder(config.Folder{ID: "novels", Path: testDir(t)}, config.Storage{Profile: source.ProfileLocal})
 	storeOK(t, err)
 	storeWant(t, [2]string{src.ID(), src.Profile()}, [2]string{"novels", "local"})
 	probe, err := src.Probe(t.Context())
@@ -243,7 +243,7 @@ func TestLibraryOpenFolder(t *testing.T) {
 	}
 
 	// On Linux the temporary folder is on another kind of storage. Elsewhere the kind cannot be checked at all.
-	src, err = library.OpenFolder(config.Folder{ID: "novels", Path: t.TempDir()}, config.Storage{Profile: source.ProfileSlow, Type: "fuse.nothing"})
+	src, err = library.OpenFolder(config.Folder{ID: "novels", Path: testDir(t)}, config.Storage{Profile: source.ProfileSlow, Type: "fuse.nothing"})
 
 	if err == nil {
 		_, err = src.Probe(t.Context())
@@ -390,7 +390,7 @@ func (tt *timetableTest) scans(t *testing.T, id string) string {
 }
 
 func TestTimetable(t *testing.T) {
-	dir := t.TempDir()
+	dir := testDir(t)
 	// "daily 02:00" uses the clock of the computer. Everywhere in the world, this test must see the same times.
 	local := time.Local
 	time.Local = time.UTC
@@ -434,7 +434,7 @@ func TestTimetable(t *testing.T) {
 }
 
 func TestTimetableOff(t *testing.T) {
-	dir := t.TempDir()
+	dir := testDir(t)
 
 	synctest.Test(t, func(t *testing.T) {
 		l := newLibraryTest(t, dir, twoLibraries())
@@ -445,7 +445,7 @@ func TestTimetableOff(t *testing.T) {
 }
 
 func TestTimetableOtherScan(t *testing.T) {
-	dir := t.TempDir()
+	dir := testDir(t)
 
 	synctest.Test(t, func(t *testing.T) {
 		cfg := twoLibraries()
@@ -471,7 +471,7 @@ func TestTimetableOtherScan(t *testing.T) {
 
 // TestTimetableHangingStorage: a planned scan hangs in a dead mount. The web server still answers, and the program can stop.
 func TestTimetableHangingStorage(t *testing.T) {
-	dir := t.TempDir()
+	dir := testDir(t)
 
 	synctest.Test(t, func(t *testing.T) {
 		cfg := twoLibraries()
@@ -514,7 +514,7 @@ func TestTimetableHangingStorage(t *testing.T) {
 }
 
 func TestTimetableLog(t *testing.T) {
-	dir := t.TempDir()
+	dir := testDir(t)
 
 	synctest.Test(t, func(t *testing.T) {
 		cfg := twoLibraries()
@@ -539,7 +539,7 @@ func TestTimetableLog(t *testing.T) {
 
 // TestLibraryFolderPath keeps the path of the settings in the database, where people can see it.
 func TestLibraryFolderPath(t *testing.T) {
-	l := newLibraryTest(t, t.TempDir(), twoLibraries())
+	l := newLibraryTest(t, testDir(t), twoLibraries())
 	sources, err := l.c.Sources(t.Context(), "listening")
 	storeOK(t, err)
 	var names []string

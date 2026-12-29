@@ -14,7 +14,7 @@ import (
 )
 
 func TestSourceNamesAndEscapes(t *testing.T) {
-	root := t.TempDir()
+	root := testDir(t)
 	outside := filepath.Join(filepath.Dir(root), "secret.txt")
 
 	if err := os.WriteFile(outside, []byte("secret"), 0o644); err != nil {
@@ -109,7 +109,7 @@ func TestSourceWindowsNamesRefused(t *testing.T) {
 		t.Skip("Windows path syntax applies only on Windows")
 	}
 
-	root := t.TempDir()
+	root := testDir(t)
 
 	if err := os.Mkdir(filepath.Join(root, "sub"), 0o755); err != nil {
 		t.Fatal(err)
@@ -141,7 +141,7 @@ func TestSourceWindowsNamesRefused(t *testing.T) {
 }
 
 func TestSourceDriveRootAndClose(t *testing.T) {
-	tmp := t.TempDir()
+	tmp := testDir(t)
 	root := filepath.VolumeName(tmp) + string(os.PathSeparator)
 	rel, err := filepath.Rel(root, tmp)
 
@@ -215,7 +215,7 @@ func TestSourceDriveRootAndClose(t *testing.T) {
 }
 
 func TestSourceRootHandleClosed(t *testing.T) {
-	parent := t.TempDir()
+	parent := testDir(t)
 	root := filepath.Join(parent, "library")
 
 	if err := os.Mkdir(root, 0o755); err != nil {

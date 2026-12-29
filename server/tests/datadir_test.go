@@ -20,7 +20,7 @@ func TestDataDirRelative(t *testing.T) {
 }
 
 func TestDataDirMissing(t *testing.T) {
-	dir := filepath.Join(t.TempDir(), "missing")
+	dir := filepath.Join(testDir(t), "missing")
 	checkDataDirError(t, dir, fs.ErrNotExist, dir, "does not exist", "does not create", "disk", "volume")
 
 	if _, err := os.Stat(dir); !errors.Is(err, fs.ErrNotExist) {
@@ -29,7 +29,7 @@ func TestDataDirMissing(t *testing.T) {
 }
 
 func TestDataDirFile(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "library")
+	path := filepath.Join(testDir(t), "library")
 
 	if err := os.WriteFile(path, nil, 0600); err != nil {
 		t.Fatal(err)
@@ -39,7 +39,7 @@ func TestDataDirFile(t *testing.T) {
 }
 
 func TestDataDirDBIsFile(t *testing.T) {
-	dir := t.TempDir()
+	dir := testDir(t)
 	path := filepath.Join(dir, "db")
 
 	if err := os.WriteFile(path, nil, 0600); err != nil {
@@ -50,7 +50,7 @@ func TestDataDirDBIsFile(t *testing.T) {
 }
 
 func TestDataDirOpen(t *testing.T) {
-	dir := t.TempDir()
+	dir := testDir(t)
 	db, path, err := store.Open(dir)
 
 	if err != nil {
@@ -85,7 +85,7 @@ func TestDataDirSpecialCharacters(t *testing.T) {
 		name += "?"
 	}
 
-	dir := filepath.Join(t.TempDir(), name)
+	dir := filepath.Join(testDir(t), name)
 
 	if err := os.Mkdir(dir, 0700); err != nil {
 		t.Fatal(err)
@@ -109,7 +109,7 @@ func TestDataDirSpecialCharacters(t *testing.T) {
 }
 
 func TestDataDirMigrateAndReopen(t *testing.T) {
-	dir := t.TempDir()
+	dir := testDir(t)
 	db, path, err := store.Open(dir)
 
 	if err != nil {
@@ -162,7 +162,7 @@ func TestDataDirNotWritable(t *testing.T) {
 		t.Skip("requires Unix folder permissions and a non-root user")
 	}
 
-	dir := t.TempDir()
+	dir := testDir(t)
 	makeDataDirReadOnly(t, dir, 0500, 0700)
 	checkDataDirError(t, dir, fs.ErrPermission, dir, filepath.Join(dir, "db"), "user "+strconv.Itoa(os.Getuid()))
 }
@@ -175,7 +175,7 @@ func TestDataDirReadOnlyDatabase(t *testing.T) {
 	// Each pass leaves one read-only file. The check must catch the database and both sidecars.
 	for _, name := range []string{"almagest.db", "almagest.db-wal", "almagest.db-shm"} {
 		t.Run(name, func(t *testing.T) {
-			dir := t.TempDir()
+			dir := testDir(t)
 			folder := filepath.Join(dir, "db")
 
 			if err := os.Mkdir(folder, 0700); err != nil {

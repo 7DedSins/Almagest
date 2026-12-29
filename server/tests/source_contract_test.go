@@ -73,7 +73,7 @@ func TestSourceContract(t *testing.T) {
 }
 
 func newFolderSourceCase(t *testing.T, profile string) sourceCase {
-	root := t.TempDir()
+	root := testDir(t)
 	src, err := source.NewFS("books", root, profile)
 
 	if err != nil {
