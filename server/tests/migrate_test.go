@@ -40,8 +40,8 @@ func TestMigrate0001Keeps0000(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 0000_empty was already recorded, so applied is []string{"0001_init"}.
-	if len(applied) != 1 || applied[0] != "0001_init" {
+	// 0000_empty was already recorded, so applied is []string{"0001_init", "0002_catalog"}.
+	if len(applied) != 2 || applied[0] != "0001_init" || applied[1] != "0002_catalog" {
 		t.Fatalf("applied = %v", applied)
 	}
 
@@ -55,15 +55,23 @@ func TestMigrate0001Keeps0000(t *testing.T) {
 		t.Fatalf("0000_empty rows = %d", n)
 	}
 
-	// page_count is INTEGER. cover_thumbhash is the placeholder column on books.
+	// page_count is INTEGER on editions. cover_thumbhash stays on books.
 	var pageType string
 
-	if err := db.QueryRow("SELECT type FROM pragma_table_info('books') WHERE name = 'page_count'").Scan(&pageType); err != nil {
+	if err := db.QueryRow("SELECT type FROM pragma_table_info('editions') WHERE name = 'page_count'").Scan(&pageType); err != nil {
 		t.Fatal(err)
 	}
 
 	if pageType != "INTEGER" {
 		t.Fatalf("page_count type = %s", pageType)
+	}
+
+	if err := db.QueryRow("SELECT COUNT(*) FROM pragma_table_info('books') WHERE name = 'page_count'").Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+
+	if n != 0 {
+		t.Fatalf("books.page_count columns = %d, want 0", n)
 	}
 
 	if err := db.QueryRow("SELECT COUNT(*) FROM pragma_table_info('books') WHERE name = 'cover_thumbhash'").Scan(&n); err != nil {

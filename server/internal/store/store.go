@@ -34,10 +34,10 @@ func Migrate(db *sql.DB, path string, logger *slog.Logger) ([]string, error) {
 
 // MigrateFrom applies all pending files in one transaction or applies none.
 // It takes one snapshot first unless the database is new. Tests pass their own small files.
-// It returns the versions applied in order, such as []string{"0000_empty", "0001_init"}.
+// It returns the versions applied in order, such as []string{"0000_empty", "0001_init", "0002_catalog"}.
 // It returns nil when no files run.
 func MigrateFrom(db *sql.DB, path string, migrations fs.FS, logger *slog.Logger) ([]string, error) {
-	// entries is the root directory listing. The embedded files include 0000_empty.sql and 0001_init.sql.
+	// entries is the root directory listing. The embedded files are 0000_empty.sql, 0001_init.sql and 0002_catalog.sql.
 	entries, err := fs.ReadDir(migrations, ".")
 
 	if err != nil {
@@ -53,7 +53,7 @@ func MigrateFrom(db *sql.DB, path string, migrations fs.FS, logger *slog.Logger)
 		}
 	}
 
-	// Lexical order, so "0000_empty.sql" stays ahead of a later "0001_init.sql".
+	// Lexical order, so "0000_empty.sql" stays ahead of "0001_init.sql" and "0002_catalog.sql".
 	sort.Strings(names)
 	ctx := context.Background()
 	conn, err := db.Conn(ctx)
@@ -232,14 +232,14 @@ func applyMigrations(ctx context.Context, tx *sql.Tx, migrations fs.FS, names []
 			continue
 		}
 
-		// body holds the file contents. 0000_empty.sql is empty. 0001_init.sql holds the catalog tables.
+		// body holds the file contents. 0000_empty.sql is empty. The other two hold the tables.
 		body, err := fs.ReadFile(migrations, name)
 
 		if err != nil {
 			return nil, err
 		}
 
-		// 0000_empty.sql trims to "". 0001_init.sql keeps the CREATE statements.
+		// 0000_empty.sql trims to "". The other files keep their CREATE statements.
 		text := strings.TrimSpace(string(body))
 
 		if text != "" {
@@ -253,7 +253,7 @@ func applyMigrations(ctx context.Context, tx *sql.Tx, migrations fs.FS, names []
 			return nil, err
 		}
 
-		// The first success makes applied []string{"0000_empty"}. The next pass appends "0001_init".
+		// The first success makes applied []string{"0000_empty"}. The next passes append "0001_init" and "0002_catalog".
 		applied = append(applied, version)
 	}
 
@@ -289,8 +289,8 @@ func Ready(db *sql.DB) error {
 			continue
 		}
 
-		// entry.Name() is "0000_empty.sql", then "0001_init.sql". TrimSuffix removes ".sql" from the end only.
-		// version is "0000_empty", then "0001_init", the same strings Migrate stored.
+		// entry.Name() is "0000_empty.sql", then "0001_init.sql" and so on. TrimSuffix removes ".sql" from the end only.
+		// version is "0000_empty", then "0001_init" and so on, the same strings Migrate stored.
 		version := strings.TrimSuffix(entry.Name(), ".sql")
 		// n is 0 until Scan writes the COUNT into it. 1 means the row is there.
 		// The & is n's address. Scan() with no argument returns an error and leaves n at 0.

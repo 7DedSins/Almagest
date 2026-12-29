@@ -1,0 +1,282 @@
+package store
+
+import (
+	"context"
+	"crypto/rand"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/7DedSins/Almagest/server/internal/format"
+)
+
+// Book is one title, for example "Dune", whatever forms it comes in.
+type Book struct {
+	ID, LibraryID    string
+	Title, SortTitle string // "The Hobbit" and "Hobbit, The"
+	Subtitle         string
+	Description      string
+	Language         string
+	Publisher        string
+	Published        string            // As the book says it: "1965" or "1965-08-01".
+	Identifiers      map[string]string // "isbn": "9780441172719"
+	AddedAt          time.Time
+	LockedFields     []string  // Columns that the owner edited, for example "title".
+	HiddenAt         time.Time // Zero when the book is not hidden.
+	Editions         []Edition // Filled by Book. Books leaves it empty.
+}
+
+// Edition is one readable form of a book: its EPUB, its PDF, or an audiobook made of many files.
+type Edition struct {
+	ID, BookID, Format string
+	PageCount          int // 0 when not known.
+	AddedAt            time.Time
+	Files              []EditionFile
+}
+
+// EditionFile is a file with its place in the edition. Putting File inside without a name gives EditionFile
+// all its fields, so f.Path works.
+type EditionFile struct {
+	File
+	Position int // 12 is part 12. Two files with the same position are copies of one part.
+}
+
+// BookCursor is the last book of the page before. The zero value asks for the first page.
+type BookCursor struct{ SortTitle, ID string }
+
+const bookColumns = `id, library_id, title, sort_title, COALESCE(subtitle, ''), COALESCE(description, ''),
+	COALESCE(language, ''), COALESCE(publisher, ''), COALESCE(published, ''), COALESCE(identifiers, ''),
+	added_at, locked_fields, hidden_at`
+
+// scanBook reads the columns above, in the same order.
+func scanBook(row scanner) (Book, error) {
+	var b Book
+	var identifiers, locked string
+	err := row.Scan(&b.ID, &b.LibraryID, &b.Title, &b.SortTitle, &b.Subtitle, &b.Description, &b.Language,
+		&b.Publisher, &b.Published, &identifiers, (*catalogTime)(&b.AddedAt), &locked, (*catalogTime)(&b.HiddenAt))
+
+	if err != nil {
+		return Book{}, err
+	}
+
+	if identifiers != "" {
+		if err := json.Unmarshal([]byte(identifiers), &b.Identifiers); err != nil {
+			return Book{}, fmt.Errorf("book %q identifiers: %w", b.ID, err)
+		}
+	}
+
+	// "title publisher" becomes []string{"title", "publisher"}, and "" becomes an empty list.
+	b.LockedFields = strings.Fields(locked)
+	return b, nil
+}
+
+// bookValues gives the eight values that a scan may write, in the order of the SQL below.
+func bookValues(b Book) ([]any, error) {
+	if b.Title == "" {
+		return nil, errors.New("a book needs a title")
+	}
+
+	if b.SortTitle == "" {
+		b.SortTitle = b.Title
+	}
+
+	var identifiers any
+
+	if b.Identifiers != nil {
+		data, err := json.Marshal(b.Identifiers)
+
+		if err != nil {
+			return nil, err
+		}
+
+		identifiers = string(data)
+	}
+
+	values := []any{cleanText(b.Title), cleanText(b.SortTitle), identifiers}
+
+	for _, text := range []string{b.Subtitle, b.Description, b.Language, b.Publisher, b.Published} {
+		values = append(values, saveText(cleanText(text)))
+	}
+
+	return values, nil
+}
+
+// cleanText replaces bytes that are not valid UTF-8 by the sign U+FFFD, a question mark in a diamond. A title is only shown to people, so
+// unlike a path it need not be turned back. Titles can come from an old file name or a badly made book.
+func cleanText(text string) string {
+	return strings.ToValidUTF8(text, "\uFFFD")
+}
+
+// AddBook saves a new book without editions. The id and the date are made here.
+func (c *Catalog) AddBook(ctx context.Context, b Book) (Book, error) {
+	values, err := bookValues(b)
+
+	if err != nil {
+		return Book{}, err
+	}
+
+	args := append([]any{rand.Text()}, values...)
+	args = append(args, saveTime(time.Now()), b.LibraryID)
+	// SELECT finds no row when the library does not exist, and then nothing is added. RETURNING gives the saved row back.
+	row := c.db.QueryRowContext(ctx, `INSERT INTO books
+		(id, library_id, title, sort_title, identifiers, subtitle, description, language, publisher, published, added_at)
+		SELECT ?, id, ?, ?, ?, ?, ?, ?, ?, ?, ? FROM libraries WHERE id = ? RETURNING `+bookColumns, args...)
+	book, err := scanBook(row)
+	return book, mustExist(err, "library", b.LibraryID)
+}
+
+// UpdateBook brings in what a new scan read from the file. A field that the owner edited keeps the owner's value.
+func (c *Catalog) UpdateBook(ctx context.Context, b Book) error {
+	values, err := bookValues(b)
+
+	if err != nil {
+		return err
+	}
+
+	// columns has the same order as bookValues.
+	columns := []string{"title", "sort_title", "identifiers", "subtitle", "description", "language", "publisher", "published"}
+	changes := make([]string, len(columns))
+
+	for i, column := range columns {
+		// For "title" this makes: title = CASE WHEN instr(' ' || locked_fields || ' ', ' title ') > 0 THEN title ELSE ? END
+		// instr finds a text inside another and gives 0 when it is not there. With the spaces around it, a lock on
+		// "sort_title" is not taken for one on "title". SQLite looks at the lock and writes in one step, so an edit
+		// that the owner saves at the same moment is not lost.
+		changes[i] = fmt.Sprintf("%[1]s = CASE WHEN instr(' ' || locked_fields || ' ', ' %[1]s ') > 0 THEN %[1]s ELSE ? END", column)
+	}
+
+	result, err := c.db.ExecContext(ctx, "UPDATE books SET "+strings.Join(changes, ", ")+" WHERE id = ?", append(values, b.ID)...)
+	return mustAffect(result, err, "book", b.ID)
+}
+
+// AddEdition gives a book another form, for example "PDF" beside its EPUB. LinkFile then adds the files.
+func (c *Catalog) AddEdition(ctx context.Context, bookID, formatName string) (Edition, error) {
+	if _, known := format.Get(formatName); !known {
+		return Edition{}, fmt.Errorf("unknown format %q", formatName)
+	}
+
+	e := Edition{ID: rand.Text(), BookID: bookID, Format: formatName,
+		AddedAt: time.Now().UTC().Truncate(time.Millisecond), Files: []EditionFile{}}
+	// As in AddSource: no book, no row.
+	result, err := c.db.ExecContext(ctx, `INSERT INTO editions (id, book_id, format, added_at)
+		SELECT ?, id, ?, ? FROM books WHERE id = ?`, e.ID, e.Format, saveTime(e.AddedAt), e.BookID)
+
+	if err := mustAffect(result, err, "book", e.BookID); err != nil {
+		return Edition{}, err
+	}
+
+	return e, nil
+}
+
+// LinkFile says that a file is part number position of an edition. Calling it again with another number moves the file.
+// A file that already belongs to another edition is refused: people may have their place in that one.
+func (c *Catalog) LinkFile(ctx context.Context, editionID, fileID string, position int) error {
+	if position < 1 {
+		return errors.New("a file position must be at least 1")
+	}
+
+	return c.inTx(ctx, false, func(tx *sql.Tx) error {
+		var editionLibrary, fileLibrary string
+		// The database itself does not check that both are in the same library. The edition gets its library from its book.
+		err := tx.QueryRowContext(ctx, `SELECT b.library_id FROM editions e JOIN books b ON b.id = e.book_id
+			WHERE e.id = ?`, editionID).Scan(&editionLibrary)
+
+		if err != nil {
+			return mustExist(err, "edition", editionID)
+		}
+
+		// The file gets its library from its source.
+		err = tx.QueryRowContext(ctx, `SELECT s.library_id FROM files f JOIN sources s ON s.id = f.source_id
+			WHERE f.id = ?`, fileID).Scan(&fileLibrary)
+
+		if err != nil {
+			return mustExist(err, "file", fileID)
+		}
+
+		if editionLibrary != fileLibrary {
+			return fmt.Errorf("edition %q and file %q belong to different libraries", editionID, fileID)
+		}
+
+		// file_id is the key, so a file that is already linked gives a conflict. Then only the position changes,
+		// and only when the edition is the same. Otherwise nothing changes and count is 0.
+		result, err := tx.ExecContext(ctx, `INSERT INTO edition_files (edition_id, file_id, position) VALUES (?, ?, ?)
+			ON CONFLICT (file_id) DO UPDATE SET position = excluded.position
+			WHERE edition_files.edition_id = excluded.edition_id`, editionID, fileID, position)
+
+		if err != nil {
+			return err
+		}
+
+		count, err := result.RowsAffected()
+
+		if err == nil && count == 0 {
+			return fmt.Errorf("file %q already belongs to another edition", fileID)
+		}
+
+		return err
+	})
+}
+
+// Book gives one book with its editions and their files in order. All its questions see the same state of the database.
+func (c *Catalog) Book(ctx context.Context, id string) (b Book, err error) {
+	err = c.inTx(ctx, true, func(tx *sql.Tx) error {
+		book, err := scanBook(tx.QueryRowContext(ctx, "SELECT "+bookColumns+" FROM books WHERE id = ?", id))
+
+		if err != nil {
+			return mustExist(err, "book", id)
+		}
+
+		rows, err := tx.QueryContext(ctx, `SELECT id, book_id, format, COALESCE(page_count, 0), added_at
+			FROM editions WHERE book_id = ? ORDER BY added_at, id`, id)
+		book.Editions, err = readRows(rows, err, func(row scanner) (Edition, error) {
+			var e Edition
+			err := row.Scan(&e.ID, &e.BookID, &e.Format, &e.PageCount, (*catalogTime)(&e.AddedAt))
+			return e, err
+		})
+
+		if err != nil {
+			return err
+		}
+
+		for i := range book.Editions {
+			e := &book.Editions[i]
+			// Of two copies of a part, the one that is there comes first, so a reader can always take the first.
+			// The comparison gives 1 for PRESENT and 0 for the others, and DESC puts 1 in front.
+			rows, err := tx.QueryContext(ctx, "SELECT "+fileColumns+`, ef.position
+				FROM edition_files ef JOIN files f ON f.id = ef.file_id WHERE ef.edition_id = ?
+				ORDER BY ef.position, (f.presence = 'PRESENT') DESC, f.source_id, f.id`, e.ID)
+			e.Files, err = readRows(rows, err, func(row scanner) (EditionFile, error) {
+				var f EditionFile
+				file, err := scanFile(row, &f.Position)
+				f.File = file
+				return f, err
+			})
+
+			if err != nil {
+				return err
+			}
+		}
+
+		b = book
+		return nil
+	})
+
+	return b, err
+}
+
+// Books gives the next books of a library by title, without the hidden ones. It continues after a book, not at a number.
+// "Start at number 50" would show a book twice when a new one is added in front of it between two pages.
+func (c *Catalog) Books(ctx context.Context, libraryID string, after BookCursor, limit int) ([]Book, error) {
+	if limit < 1 {
+		return nil, errors.New("a book page limit must be at least 1")
+	}
+
+	// The first ? is true for the first page, which skips nothing. (a, b) > (?, ?) compares the title first, and the id only
+	// when the titles are equal. COLLATE NOCASE takes "dune" and "Dune" as equal. SQLite does that only for A to Z.
+	return readFor(ctx, c, "libraries", "library", libraryID, "SELECT "+bookColumns+` FROM books
+		WHERE library_id = ? AND hidden_at IS NULL AND (? OR (sort_title COLLATE NOCASE, id) > (?, ?))
+		ORDER BY sort_title COLLATE NOCASE, id LIMIT ?`, scanBook, after == (BookCursor{}), after.SortTitle, after.ID, limit)
+}
