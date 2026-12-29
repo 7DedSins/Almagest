@@ -209,7 +209,8 @@ func (p *pdfParser) container(dict bool) (any, bool) {
 	}
 }
 
-// pdfHex gives a digit's value, or -1 for another byte.
+// pdfHex gives 7 for '7', 10 for 'a' or 'A', and -1 for a byte that is no digit.
+// lower is the small letter: in ASCII, 'A' and 'a' differ only in the bit 0x20.
 func pdfHex(b byte) int {
 	lower := b | 0x20
 
@@ -217,7 +218,7 @@ func pdfHex(b byte) int {
 	case '0' <= b && b <= '9':
 		return int(b - '0')
 	case 'a' <= lower && lower <= 'f':
-		return int(lower - 'a')
+		return int(lower-'a') + 10
 	}
 
 	return -1

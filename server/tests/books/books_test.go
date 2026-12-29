@@ -127,6 +127,10 @@ func TestRealPDFs(t *testing.T) {
 		if info.Pages != pdf.pages {
 			t.Errorf("%s: %d pages, want %d", pdf.name, info.Pages, pdf.pages)
 		}
+
+		if info.Title == "" || len(info.People) == 0 {
+			t.Errorf("%s has no title or no author", pdf.name)
+		}
 	}
 }
 

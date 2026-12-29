@@ -417,21 +417,30 @@ var numberPattern = regexp.MustCompile("^\\d{1,6}(\\.\\d{1,3})?$")
 // language gives the first valid language, with a lower-case first part.
 func (m metadata) language(limit int) string {
 	for _, item := range m["language"] {
-		value := strings.ReplaceAll(cleanLine(item.text, limit), "_", "-")
-
-		if !languagePattern.MatchString(value) {
-			continue
-		}
-
-		first, _, _ := strings.Cut(value, "-")
-		firstLower := strings.ToLower(first)
-
-		if firstLower != "und" {
-			return firstLower + value[len(first):]
+		if value := cleanLanguage(item.text, limit); value != "" {
+			return value
 		}
 	}
 
 	return ""
+}
+
+// cleanLanguage gives "pt-BR" for " PT_BR " and an empty string for an invalid or undetermined language.
+func cleanLanguage(text string, limit int) string {
+	value := strings.ReplaceAll(cleanLine(text, limit), "_", "-")
+
+	if !languagePattern.MatchString(value) {
+		return ""
+	}
+
+	first, _, _ := strings.Cut(value, "-")
+	firstLower := strings.ToLower(first)
+
+	if firstLower == "und" {
+		return ""
+	}
+
+	return firstLower + value[len(first):]
 }
 
 // published gives the date of publication. "1965-08-01T00:00:00+00:00" gives "1965-08-01". Other dates say when the file was made or changed.

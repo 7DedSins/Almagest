@@ -37,20 +37,28 @@ type pdfSection struct {
 	widths                     [3]int // Bytes in each of the three numbers of an unpacked line.
 }
 
-// PDF reads the number of pages. A PDF that it does not understand gives 0 and no error: other programs repair such files, so nobody should call them
-// damaged here. Only an error of the storage is returned.
+// PDF reads the page count, title, sort title, language and authors. Fields that it cannot read are empty or zero. Other programs repair such files,
+// so nobody should call them damaged here. Only an error of the storage is returned.
 func PDF(file *bookfile.File) (Info, error) {
 	r := pdfReader{file: file, limits: file.Limits()}
 	r.findTables()
-	pages := r.pages()
+	root := r.catalog()
+	pages := r.pages(root)
+	var info Info
+
+	if r.err == nil {
+		info.Pages = pages
+		r.readText(root, &info)
+	}
+
 	var bookErr *bookfile.BookError
 
 	switch {
 	case r.err == nil:
-		return Info{Pages: pages}, nil
+		return info, nil
 	case errors.As(r.err, &bookErr):
 		// Too much would have to be read. That is no reason to call the book bad either.
-		return Info{}, nil
+		return info, nil
 	}
 
 	return Info{}, r.err
@@ -323,22 +331,27 @@ func (r *pdfReader) resolve(value any) any {
 	}
 }
 
-// pages follows Root to Pages to Count. A type assertion that fails gives an empty dictionary, and an empty dictionary gives nil for every name.
-func (r *pdfReader) pages() int {
+// catalog gives the dictionary behind the newest Root. A missing or unreadable Root gives an empty dictionary.
+func (r *pdfReader) catalog() pdfDict {
 	for _, table := range r.tables {
 		if table.trailer["Root"] == nil {
 			continue
 		}
 
 		root, _ := r.resolve(table.trailer["Root"]).(pdfDict)
-		tree, _ := r.resolve(root["Pages"]).(pdfDict)
-		count, _ := r.resolve(tree["Count"]).(int64)
+		return root
+	}
 
-		if count >= 1 && count <= maxPDFPages {
-			return int(count)
-		}
+	return nil
+}
 
-		return 0
+// pages follows Pages to Count in the catalog. A failed type assertion gives zero, and a count outside the allowed range also gives zero.
+func (r *pdfReader) pages(root pdfDict) int {
+	tree, _ := r.resolve(root["Pages"]).(pdfDict)
+	count, _ := r.resolve(tree["Count"]).(int64)
+
+	if count >= 1 && count <= maxPDFPages {
+		return int(count)
 	}
 
 	return 0

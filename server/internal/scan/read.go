@@ -38,7 +38,7 @@ func readerVersions() map[string]int {
 
 	versions["EPUB"] = 3
 	versions["KEPUB"] = 3
-	versions["PDF"] = 3
+	versions["PDF"] = 4
 	return versions
 }
 
