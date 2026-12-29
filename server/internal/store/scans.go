@@ -15,9 +15,12 @@ type ScanEnd struct {
 	Good            bool      // The scan reached its end, and its result can be believed. Only then may it mark files.
 	At              time.Time // When the scan started.
 	Absent, Missing []string  // The ids of files that were not found for the first time, and of those that are missing now.
+
+	RunID, Outcome     string // The record from StartRun, and a word such as "PARTIAL" for it. An empty RunID writes no record.
+	Seen, New, Changed int    // Files, for the record.
 }
 
-// FinishScan saves the end of a scan: the state of the source and the marks of its files, all together or nothing.
+// FinishScan saves the state of the source, the marks of its files and the run, all together or nothing.
 func (c *Catalog) FinishScan(ctx context.Context, sourceID string, end ScanEnd) error {
 	return c.inTx(ctx, false, func(tx *sql.Tx) error {
 		if err := requireID(ctx, tx, "sources", "source", sourceID); err != nil {
@@ -31,6 +34,12 @@ func (c *Catalog) FinishScan(ctx context.Context, sourceID string, end ScanEnd) 
 		}
 
 		detail := saveText(cleanText(end.Detail))
+
+		if end.RunID != "" {
+			if err := finishRun(ctx, tx, sourceID, end, detail); err != nil {
+				return err
+			}
+		}
 
 		if !end.Good {
 			if len(end.Absent) != 0 || len(end.Missing) != 0 {

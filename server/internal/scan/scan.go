@@ -51,6 +51,7 @@ type Report struct {
 	Complete           bool // True when the scan saw every place.
 	Lost               int  // Known files that were not found. Files at places that could not be seen are not in this number.
 	Absent             int  // Lost for the first time. Nobody is told yet.
+	TooSoon            int  // Lost again, but within RestTime. They are not missing yet.
 	Missing            int  // Lost again, or accepted by the owner. The book stays, with every reading place.
 	Suspect            bool // Too much is lost at once. Nothing was marked, and the owner has to look.
 }
@@ -83,7 +84,21 @@ func Run(ctx context.Context, catalog *store.Catalog, src source.Source, options
 		return report, err
 	}
 
-	end, err := scanSource(ctx, catalog, src, options, files, &report)
+	// Read before this scan changes it: LastGoodScanAt is the time of the scan before.
+	savedSource, err := catalog.Source(ctx, sourceID)
+
+	if err != nil {
+		return report, err
+	}
+
+	runID, err := catalog.StartRun(ctx, sourceID, report.StartedAt)
+
+	if err != nil {
+		return report, err
+	}
+
+	end, err := scanSource(ctx, catalog, src, options, files, savedSource.LastGoodScanAt, &report)
+	end.RunID = runID
 	err = finishScan(ctx, catalog, sourceID, &report, end, err)
 	report.Complete = err == nil && len(report.Problems) == 0
 

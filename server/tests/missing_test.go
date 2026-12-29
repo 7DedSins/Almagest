@@ -57,6 +57,8 @@ func (m *missingTest) source() namedSource {
 // run wants a scan without an error. StartedAt is taken out of the report, so that a test can compare the rest.
 func (m *missingTest) run(t *testing.T, options scan.Options) scan.Report {
 	t.Helper()
+	// Scans within ten minutes count as one. Most tests want the next step.
+	m.setLastScan(t, scan.RestTime+time.Second)
 	report, err := scan.Run(t.Context(), m.c, m.source(), options)
 	storeOK(t, err)
 	report.StartedAt = time.Time{}

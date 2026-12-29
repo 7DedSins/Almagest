@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"path"
+	"time"
 
 	"github.com/7DedSins/Almagest/server/internal/source"
 	"github.com/7DedSins/Almagest/server/internal/store"
@@ -16,6 +17,10 @@ import (
 
 // ErrEmptied says that a folder has no content any more, but books are known in it. The folder of a cloud drive that is off looks the same.
 var ErrEmptied = errors.New("the folder is empty, but files are known there")
+
+// RestTime is the shortest time between the two scans that make a file missing. Somebody who starts a scan twice in a row has looked only once:
+// a disk that is just starting up can be wrong both times.
+const RestTime = 10 * time.Minute
 
 // knownFiles is what earlier scans found. Files that are already missing are not in it.
 type knownFiles struct {
@@ -65,7 +70,7 @@ func probeSource(ctx context.Context, src source.Source) error {
 }
 
 // scanSource does the work of a scan and says how it ended. When State is "", the catalog failed, and nothing can be said about the source.
-func scanSource(ctx context.Context, catalog *store.Catalog, src source.Source, options Options, files []store.File, report *Report) (store.ScanEnd, error) {
+func scanSource(ctx context.Context, catalog *store.Catalog, src source.Source, options Options, files []store.File, lastGoodScanAt time.Time, report *Report) (store.ScanEnd, error) {
 	if err := probeSource(ctx, src); err != nil {
 		return store.ScanEnd{State: "UNREACHABLE"}, err
 	}
@@ -88,7 +93,11 @@ func scanSource(ctx context.Context, catalog *store.Catalog, src source.Source, 
 		}
 	}
 
-	return report.scanEnd(options.Accept, total, judged, rootEmptied, lost, gone), nil
+	// A negative gap means that the clock jumped back. Then nobody knows how long ago it was, and a file must not wait for years.
+	gap := report.StartedAt.Sub(lastGoodScanAt)
+	tooSoon := gap >= 0 && gap < RestTime
+
+	return report.scanEnd(options.Accept, total, judged, rootEmptied, tooSoon, lost, gone), nil
 }
 
 // findLost gives the known files that are lost, and among them those that are gone from a folder with other content.
@@ -145,7 +154,7 @@ func atOrBelow(name string, paths map[string]bool) bool {
 }
 
 // scanEnd decides which files are marked.
-func (r *Report) scanEnd(accept, total, judged int, rootEmptied bool, lost, gone []store.File) store.ScanEnd {
+func (r *Report) scanEnd(accept, total, judged int, rootEmptied, tooSoon bool, lost, gone []store.File) store.ScanEnd {
 	end := store.ScanEnd{Good: true}
 	// The owner said yes to a number. When more is lost by now, the yes does not count.
 	accepted := accept > 0 && accept >= len(lost)
@@ -158,19 +167,33 @@ func (r *Report) scanEnd(accept, total, judged int, rootEmptied bool, lost, gone
 	case suspectLoss(rootEmptied, len(gone), judged):
 		r.Suspect = true
 
+		outcome := "REJECTED_SHRINK"
+
+		if rootEmptied {
+			outcome = "REJECTED_EMPTY"
+		}
+
 		// Not Good, so the time and the number of the last good scan stay.
-		return store.ScanEnd{State: "STALE", Detail: fmt.Sprintf("%d of %d known files were not found", len(lost), total)}
+		return store.ScanEnd{State: "STALE", Outcome: outcome, Detail: fmt.Sprintf("%d of %d known files were not found", len(lost), total)}
 	default:
 		for _, file := range gone {
-			if file.Presence == "PRESENT" {
+			switch {
+			case file.Presence == "PRESENT":
 				end.Absent = append(end.Absent, file.ID)
-			} else {
+			case tooSoon:
+				r.TooSoon++
+			default:
 				end.Missing = append(end.Missing, file.ID)
 			}
 		}
 	}
 
 	end.State, end.Detail = problemState(r.Problems, accepted)
+	end.Outcome = "OK"
+
+	if end.State == "DEGRADED" {
+		end.Outcome = "PARTIAL"
+	}
 
 	return end
 }
@@ -209,35 +232,56 @@ func problemState(problems []Problem, accepted bool) (state, detail string) {
 func finishScan(ctx context.Context, catalog *store.Catalog, sourceID string, report *Report, end store.ScanEnd, scanErr error) error {
 	if err := ctx.Err(); err != nil {
 		if scanErr != nil {
-			return scanErr
+			return failRun(ctx, catalog, end.RunID, scanErr)
 		}
 
-		return err
+		return failRun(ctx, catalog, end.RunID, err)
 	}
 
 	if end.State == "" {
-		return scanErr
+		return failRun(ctx, catalog, end.RunID, scanErr)
 	}
 
 	end.At = report.StartedAt
+	// 2 new, 1 changed and 5 the same make 8 seen.
+	end.Seen = report.New + report.Changed + report.Same
+	end.New, end.Changed = report.New, report.Changed
 
 	if scanErr != nil {
 		end.Detail = scanErr.Error()
+		end.Outcome = "FAILED"
+
+		if errors.Is(scanErr, ErrTooManyFolders) {
+			end.Outcome = "PARTIAL"
+		}
 	}
 
 	err := catalog.FinishScan(ctx, sourceID, end)
 
 	if err != nil {
 		if scanErr != nil {
-			return errors.Join(scanErr, err)
+			err = errors.Join(scanErr, err)
 		}
 
-		return err
+		return failRun(ctx, catalog, end.RunID, err)
 	}
 
 	// Counted only now, when the marks are really saved.
 	report.Absent = len(end.Absent)
 	report.Missing = len(end.Missing)
+
+	return scanErr
+}
+
+// failRun writes into the record why the scan failed, and gives the same error back.
+func failRun(ctx context.Context, catalog *store.Catalog, id string, scanErr error) error {
+	// ctx may be cancelled already, and nothing could be saved with it. WithoutCancel removes that, and the program still ends within 3 seconds.
+	saveCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+	defer cancel()
+
+	if err := catalog.FailRun(saveCtx, id, scanErr.Error()); err != nil {
+		return errors.Join(scanErr, err)
+	}
 
 	return scanErr
 }
