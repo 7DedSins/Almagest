@@ -86,8 +86,8 @@ func TestContainerScan(t *testing.T) {
 	// 0755 and 0644 let every user read, also the user 10002 of the container.
 	files := map[string]string{
 		settings: "libraries:\n  - id: novels\n    name: Novels\n    kind: ebooks\n    folders:\n      - /library/Novels\n",
-		filepath.Join(dir, "books", "Novels", "Herbert", "Dune.epub"): "made up",
-		filepath.Join(dir, "books", "Novels", "Emma.pdf"):             "made up",
+		filepath.Join(dir, "books", "Novels", "Herbert", "Dune.epub"): "PK\x03\x04 made up",
+		filepath.Join(dir, "books", "Novels", "Emma.pdf"):             "%PDF-1.7 made up",
 	}
 
 	for name, text := range files {
@@ -107,7 +107,9 @@ func TestContainerScan(t *testing.T) {
   folder /library/Novels
   2 files: 2 new, 0 changed, 0 the same
     Emma.pdf
-    Herbert/Dune.epub`
+    Herbert/Dune.epub
+  opening 2 new or changed books in /library/Novels
+  2 books opened`
 
 	if got := docker(t, t.Context(), "exec", name, "/almagest", "scan", "--files"); got != want {
 		t.Fatalf("scan printed\n%s\nwant\n%s", got, want)
@@ -118,12 +120,12 @@ func TestContainerScan(t *testing.T) {
 		t.Fatalf("the log does not use the time of Tokyo\n%s", logs)
 	}
 
-	// The catalog survives a restart, so nothing is new the second time.
+	// The catalog survives a restart, so nothing is new the second time, and no book is opened again.
 	docker(t, t.Context(), "restart", name)
 	healthyURL(t, name)
 
-	if got := docker(t, t.Context(), "exec", name, "/almagest", "scan", "novels"); !strings.Contains(got, "2 files: 0 new, 0 changed, 2 the same") {
-		t.Fatalf("second scan printed\n%s\nwant 2 the same", got)
+	if got := docker(t, t.Context(), "exec", name, "/almagest", "scan", "novels"); !strings.Contains(got, "2 files: 0 new, 0 changed, 2 the same") || strings.Contains(got, "opening") {
+		t.Fatalf("second scan printed\n%s\nwant 2 the same and no opened book", got)
 	}
 }
 
