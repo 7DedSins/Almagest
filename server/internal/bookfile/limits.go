@@ -18,6 +18,14 @@ type Limits struct {
 	Part      int64 // One part after unpacking.
 	Ratio     int64 // 200 means: unpacked, a part may be 200 times as large as packed.
 	RatioFrom int64 // Smaller parts are not checked for Ratio. A short text with many spaces also packs very well.
+
+	// These are for the XML texts and the metadata of a book.
+	XML    int64 // Bytes in one XML text.
+	Depth  int   // Tags inside each other.
+	Tokens int   // Pieces of one XML text.
+	Items  int   // Authors, identifiers or subjects, counted separately.
+	Line   int   // Runes in a title or a name.
+	Text   int   // Runes in a description.
 }
 
 // DefaultLimits gives the limits for real books. Tests use smaller ones.
@@ -35,5 +43,12 @@ func DefaultLimits() Limits {
 		Part:      256 << 20,
 		Ratio:     200,
 		RatioFrom: 1 << 20,
+
+		XML:    2 << 20,
+		Depth:  100,
+		Tokens: 100_000,
+		Items:  100,
+		Line:   1000,
+		Text:   20_000,
 	}
 }

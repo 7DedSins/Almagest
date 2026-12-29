@@ -20,7 +20,7 @@ var (
 	// These are the kinds of BookError.
 	ErrLimit       = errors.New("too large")
 	ErrBroken      = errors.New("damaged")
-	ErrProtected   = errors.New("protected by a password")
+	ErrProtected   = errors.New("protected")
 	ErrUnsupported = errors.New("packed in a way that Almagest cannot read")
 	ErrNoPart      = errors.New("not in the file")
 )
@@ -83,7 +83,9 @@ type File struct {
 func Open(ctx context.Context, src source.Source, name, tag string, limits Limits) (*File, error) {
 	if limits.Read <= 0 || limits.Time <= 0 || limits.Block <= 0 || limits.Blocks <= 0 ||
 		limits.Entries <= 0 || limits.Directory <= 0 || limits.Unpacked <= 0 ||
-		limits.Part <= 0 || limits.Ratio <= 0 || limits.RatioFrom <= 0 {
+		limits.Part <= 0 || limits.Ratio <= 0 || limits.RatioFrom <= 0 ||
+		limits.XML <= 0 || limits.Depth <= 0 || limits.Tokens <= 0 ||
+		limits.Items <= 0 || limits.Line <= 0 || limits.Text <= 0 {
 		return nil, errors.New("every limit for books must be more than zero")
 	}
 
@@ -114,6 +116,11 @@ func Open(ctx context.Context, src source.Source, name, tag string, limits Limit
 // Size is the length of the file in bytes.
 func (f *File) Size() int64 {
 	return f.size
+}
+
+// Limits gives a copy of the limits that apply to this book.
+func (f *File) Limits() Limits {
+	return f.limits
 }
 
 // Usage says what the book cost until now.

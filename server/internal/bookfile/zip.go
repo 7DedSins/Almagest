@@ -66,13 +66,13 @@ func (f *File) Zip() (*Zip, error) {
 	archive, err := zip.NewReader(reader, f.size)
 	reader.opening = false
 
-	if reader.refused != "" {
-		return nil, &BookError{Kind: ErrLimit, Detail: reader.refused}
-	}
-
 	// This comes before err. NewReader turns some errors of the storage into "not a valid zip file", and ignores others.
 	if failure := f.readFailure(); failure != nil {
 		return nil, failure
+	}
+
+	if reader.refused != "" {
+		return nil, &BookError{Kind: ErrLimit, Detail: reader.refused}
 	}
 
 	// ErrInsecurePath is about names such as "../secret". archive is there in spite of it, and safeName looks at the names below.
@@ -133,6 +133,29 @@ func (z *Zip) Names() []string {
 	return names
 }
 
+// Find gives the exact name, or the only name that matches without regard to capitals.
+func (z *Zip) Find(name string) (string, bool) {
+	if z.parts[name] != nil {
+		return name, true
+	}
+
+	var match string
+
+	for part := range z.parts {
+		if !strings.EqualFold(part, name) {
+			continue
+		}
+
+		if match != "" {
+			return "", false
+		}
+
+		match = part
+	}
+
+	return match, match != ""
+}
+
 // Read gives one whole part. The caller says with max how many bytes it can use. An error never comes with half a part.
 func (z *Zip) Read(name string, max int64) ([]byte, error) {
 	if max < 1 {
@@ -160,6 +183,11 @@ func (z *Zip) Read(name string, max int64) ([]byte, error) {
 	// The part may be larger than it says. Go's reader stops with ErrFormat as soon as more bytes come out. At the end it compares the checksum.
 	data, err := io.ReadAll(opened)
 
+	// The unpacker can finish even when its last read returned a storage error.
+	if failure := z.file.readFailure(); failure != nil {
+		return nil, failure
+	}
+
 	if err != nil {
 		return nil, z.partError(name, err)
 	}
@@ -174,7 +202,7 @@ func (z *Zip) checkEntry(entry *zip.File, limit int64) error {
 	switch {
 	// Flags is a row of switches. The first one, bit 0, says that there is a password.
 	case entry.Flags&1 != 0:
-		return &BookError{Kind: ErrProtected, Part: entry.Name, Detail: "it is encrypted"}
+		return &BookError{Kind: ErrProtected, Part: entry.Name, Detail: "it has a password"}
 	case entry.Method != zip.Store && entry.Method != zip.Deflate:
 		return &BookError{Kind: ErrUnsupported, Part: entry.Name, Detail: fmt.Sprintf("compression method %d", entry.Method)}
 	case size > uint64(limit):
