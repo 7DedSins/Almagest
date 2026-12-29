@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/7DedSins/Almagest/server/internal/mountio"
 	"github.com/7DedSins/Almagest/server/internal/source"
 )
 
@@ -40,6 +41,34 @@ func TestSourceContract(t *testing.T) {
 
 	t.Run("memory", func(t *testing.T) {
 		checkSourceContract(t, newMemorySourceCase)
+	})
+
+	t.Run("slow gate around folder", func(t *testing.T) {
+		checkSourceContract(t, func(t *testing.T) sourceCase {
+			c := newFolderSourceCase(t, source.ProfileSlow)
+			door, err := mountio.NewDoor(mountio.LimitsFor(source.ProfileSlow))
+
+			if err != nil {
+				t.Fatalf("NewDoor(slow) error = %v, want nil", err)
+			}
+
+			c.src = door.Source(c.src)
+			return c
+		})
+	})
+
+	t.Run("slow gate around memory", func(t *testing.T) {
+		checkSourceContract(t, func(t *testing.T) sourceCase {
+			c := newMemorySourceCase(t)
+			door, err := mountio.NewDoor(mountio.LimitsFor(source.ProfileSlow))
+
+			if err != nil {
+				t.Fatalf("NewDoor(slow) error = %v, want nil", err)
+			}
+
+			c.src = door.Source(c.src)
+			return c
+		})
 	})
 }
 
