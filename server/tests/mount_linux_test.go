@@ -51,6 +51,11 @@ func TestOnMountProcAndWrongKind(t *testing.T) {
 			t.Fatalf("OnMount(fuse.rclone) error = %v, want nil", err)
 		}
 
+		// OnMount makes a copy. The source it was made from still accepts every kind of storage.
+		if result, err := folder.Probe(t.Context()); err != nil || !result.Reachable {
+			t.Errorf("Probe of the original source = %+v, %v, want reachable and nil", result, err)
+		}
+
 		if _, err := wrong.Probe(t.Context()); !errors.Is(err, source.ErrNotMounted) {
 			t.Errorf("wrong-kind Probe error = %v, want ErrNotMounted", err)
 		}
