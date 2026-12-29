@@ -207,6 +207,11 @@ func TestSaveContentKeepsReader(t *testing.T) {
 	storeOK(t, c.SaveContent(t.Context(), file.ID, "second", broken))
 	snapshotValue(t, db.QueryRow(book), "My title|Old House|cut in half")
 
+	// A protected file has a problem, but its title can be read. The next version of a book may be such a file.
+	broken.BookRead, broken.Book = true, store.Book{Title: "Locked", Publisher: "Shop"}
+	storeOK(t, c.SaveContent(t.Context(), file.ID, "second", broken))
+	snapshotValue(t, db.QueryRow(book), "My title|Shop|cut in half")
+
 	// The third file is good again. The locked title stays, and the rest is new.
 	saveFound(t, c, s.ID, "third", "a.epub")
 	content.Book = store.Book{Title: "New", Publisher: "New House"}

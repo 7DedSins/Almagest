@@ -10,6 +10,7 @@
 package container
 
 import (
+	"archive/zip"
 	"bytes"
 	"context"
 	"crypto/rand"
@@ -79,6 +80,34 @@ func TestContainerEasyStart(t *testing.T) {
 	healthyURL(t, name)
 }
 
+// smallEPUB builds an EPUB that has only a title.
+func smallEPUB(t *testing.T, title string) string {
+	t.Helper()
+	var archive bytes.Buffer
+	w := zip.NewWriter(&archive)
+
+	for name, text := range map[string]string{
+		"META-INF/container.xml": `<container><rootfiles><rootfile full-path="content.opf"/></rootfiles></container>`,
+		"content.opf":            "<package><metadata><title>" + title + "</title></metadata></package>",
+	} {
+		out, err := w.Create(name)
+
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if _, err := out.Write([]byte(text)); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	return archive.String()
+}
+
 // TestContainerScan uses the strict container as in the README: books and settings are mounted read-only, and the command runs inside.
 func TestContainerScan(t *testing.T) {
 	dir := t.TempDir()
@@ -86,8 +115,8 @@ func TestContainerScan(t *testing.T) {
 	// 0755 and 0644 let every user read, also the user 10002 of the container.
 	files := map[string]string{
 		settings: "libraries:\n  - id: novels\n    name: Novels\n    kind: ebooks\n    folders:\n      - /library/Novels\n",
-		filepath.Join(dir, "books", "Novels", "Herbert", "Dune.epub"): "PK\x03\x04 made up",
-		filepath.Join(dir, "books", "Novels", "Emma.pdf"):             "%PDF-1.7 made up",
+		filepath.Join(dir, "books", "Novels", "Herbert", "dune_v2.epub"): smallEPUB(t, "Dune"),
+		filepath.Join(dir, "books", "Novels", "Emma.pdf"):                "%PDF-1.7 made up",
 	}
 
 	for name, text := range files {
@@ -107,11 +136,13 @@ func TestContainerScan(t *testing.T) {
   folder /library/Novels
   2 files: 2 new, 0 changed, 0 the same
     Emma.pdf
-    Herbert/Dune.epub
+    Herbert/dune_v2.epub
   opening 2 new or changed books in /library/Novels
-  2 books opened`
+  2 books opened
+    Dune (Herbert/dune_v2.epub)
+    Emma (Emma.pdf)`
 
-	if got := docker(t, t.Context(), "exec", name, "/almagest", "scan", "--files"); got != want {
+	if got := docker(t, t.Context(), "exec", name, "/almagest", "scan", "--files", "--books"); got != want {
 		t.Fatalf("scan printed\n%s\nwant\n%s", got, want)
 	}
 

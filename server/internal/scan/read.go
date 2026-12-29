@@ -8,6 +8,7 @@ import (
 
 	"github.com/7DedSins/Almagest/server/internal/bookfile"
 	"github.com/7DedSins/Almagest/server/internal/format"
+	"github.com/7DedSins/Almagest/server/internal/meta"
 	"github.com/7DedSins/Almagest/server/internal/mountio"
 	"github.com/7DedSins/Almagest/server/internal/source"
 	"github.com/7DedSins/Almagest/server/internal/store"
@@ -24,7 +25,7 @@ type ReadReport struct {
 // ErrSlowStorage says that three books in a row took too long. All others would take just as long now.
 var ErrSlowStorage = errors.New("the storage is too slow now")
 
-// readerVersions gives the number of the reader for each format, for example 1 for EPUB. When a reader learns something new, it gets a higher number, and
+// readerVersions gives the number of the reader for each format, for example 2 for EPUB. When a reader learns something new, it gets a higher number, and
 // the next scan opens all files of that format again. Audiobooks are not in the list yet: 300 MP3 files are one book and not 300.
 func readerVersions() map[string]int {
 	versions := make(map[string]int)
@@ -35,6 +36,8 @@ func readerVersions() map[string]int {
 		}
 	}
 
+	versions["EPUB"] = 2
+	versions["KEPUB"] = 2
 	return versions
 }
 
@@ -101,7 +104,7 @@ func Read(ctx context.Context, catalog *store.Catalog, src source.Source, progre
 
 // readOne opens one book and saves it. An error means that no other book can be opened now either. slow is true when the time for this book was over.
 func (r *ReadReport) readOne(ctx context.Context, catalog *store.Catalog, src source.Source, file store.File, version int) (slow bool, err error) {
-	problem, quickHash, err := checkFile(ctx, src, file)
+	problem, quickHash, info, err := checkFile(ctx, src, file)
 	var bookErr *bookfile.BookError
 
 	switch {
@@ -127,10 +130,22 @@ func (r *ReadReport) readOne(ctx context.Context, catalog *store.Catalog, src so
 		return errors.Is(err, bookfile.ErrTooSlow), nil
 	}
 
-	content := store.FileContent{Version: version, QuickHash: quickHash, Book: store.Book{Title: format.Title(file.Path)}}
+	// People, Series and Subjects are saved in the next step.
+	book := store.Book{
+		Title: info.Title, SortTitle: info.SortTitle, Subtitle: info.Subtitle,
+		Description: info.Description, Language: info.Language, Publisher: info.Publisher,
+		Published: info.Published, Identifiers: info.Identifiers,
+	}
+
+	if book.Title == "" {
+		book.Title = format.Title(file.Path)
+	}
+
+	content := store.FileContent{Version: version, QuickHash: quickHash, Book: book}
 
 	if problem != nil {
 		content.Problem = problem.Error()
+		content.BookRead = info.Title != ""
 	}
 
 	if err := catalog.SaveContent(ctx, file.ID, file.Tag, content); err != nil {
@@ -156,40 +171,44 @@ func (r *ReadReport) readOne(ctx context.Context, catalog *store.Catalog, src so
 	return false, nil
 }
 
-// checkFile looks at the first bytes of a file and calculates its fingerprint. problem is the fault of the book, for example a web page that was
-// saved as "Dune.epub". err is everything that went wrong on the way.
-func checkFile(ctx context.Context, src source.Source, file store.File) (problem error, quickHash string, err error) {
+// checkFile looks at the first bytes of a file and calculates its fingerprint before reading any metadata.
+// problem is the fault of the book, for example a web page that was saved as "Dune.epub". err is everything that went wrong on the way.
+func checkFile(ctx context.Context, src source.Source, file store.File) (problem error, quickHash string, info meta.Info, err error) {
 	opened, err := bookfile.Open(ctx, src, file.Path, file.Tag, bookfile.DefaultLimits())
 
 	if err != nil {
-		return nil, "", err
+		return nil, "", meta.Info{}, err
 	}
 
 	defer opened.Close()
 
 	if opened.Size() == 0 {
-		return errors.New("the file is empty"), "", nil
+		return errors.New("the file is empty"), "", meta.Info{}, nil
 	}
 
 	head := make([]byte, min(format.HeadSize, opened.Size()))
 
 	if _, err := opened.ReadAt(head, 0); err != nil {
-		return nil, "", err
+		return nil, "", meta.Info{}, err
 	}
 
 	// The first block is already in memory. Only the block at the end may need another read.
 	quickHash, err = opened.QuickHash()
 
 	if err != nil {
-		return nil, "", err
+		return nil, "", meta.Info{}, err
 	}
 
 	// Unread gives only formats in readerVersions, which comes from the same list as Get.
 	f, _ := format.Get(file.Format)
 
 	if f.Check(head) == format.Differs {
-		return fmt.Errorf("the content is not %s", f.Name), quickHash, nil
+		return fmt.Errorf("the content is not %s", f.Name), quickHash, meta.Info{}, nil
 	}
 
-	return nil, quickHash, nil
+	if f.Name == "EPUB" || f.Name == "KEPUB" {
+		info, err = meta.EPUB(opened)
+	}
+
+	return nil, quickHash, info, err
 }

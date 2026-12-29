@@ -1,10 +1,13 @@
 package tests
 
 import (
+	"archive/zip"
+	"bytes"
 	"context"
 	"database/sql"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"path"
 	"slices"
@@ -21,8 +24,37 @@ import (
 	"github.com/7DedSins/Almagest/server/internal/store"
 )
 
-// goodBook begins like every ZIP file. The first bytes cannot say more, so it counts as an EPUB.
-const goodBook = "PK\x03\x04 made up"
+// goodBook is a small EPUB without a title, so its title is the file name.
+var goodBook = smallBook("", "made up")
+
+// goodStart is how every ZIP file begins.
+const goodStart = "PK\x03\x04"
+
+// smallBook builds an EPUB with these elements in its metadata and one chapter. The parts are not compressed, so two texts of the same length give two
+// books of the same size.
+func smallBook(metadata, text string) string {
+	var archive bytes.Buffer
+	w := zip.NewWriter(&archive)
+
+	for _, part := range [][2]string{{"mimetype", "application/epub+zip"}, {"META-INF/container.xml", container}, {"OEBPS/content.opf", opf(metadata)}, {"OEBPS/a.xhtml", text}} {
+		out, err := w.CreateHeader(&zip.FileHeader{Name: part[0], Method: zip.Store})
+
+		if err == nil {
+			_, err = io.WriteString(out, part[1])
+		}
+
+		// Writing into memory cannot fail. If it does, a test must not go on with half a book.
+		if err != nil {
+			panic(err)
+		}
+	}
+
+	if err := w.Close(); err != nil {
+		panic(err)
+	}
+
+	return archive.String()
+}
 
 // readTest is a source with books behind a real door, and the catalog that a scan of it fills.
 type readTest struct {
@@ -501,4 +533,71 @@ func TestReadRealFolder(t *testing.T) {
 	wantRead(t, report, 3, 3, "", "")
 	slices.Sort(names)
 	r.wantBooks(t, names...)
+}
+
+// TestReadTitles: the title comes from inside the book, whatever the file is called, and a book without one keeps its file name.
+func TestReadTitles(t *testing.T) {
+	r := newReadTest(t, testDir(t), format.Ebook, slowDoor())
+	protected := epub(t, opf("<dc:title>Locked</dc:title>"), zipPart{name: "META-INF/sinf.xml", data: "x"})
+
+	for name, content := range map[string]string{
+		"dune_v2.epub":    smallBook("<dc:title>Dune</dc:title><dc:language>en</dc:language><dc:publisher>Ace</dc:publisher><dc:date>1965</dc:date><dc:description>Sand</dc:description><dc:identifier>9780441172719</dc:identifier>", ""),
+		"x.kepub.epub":    smallBook("<dc:title>The Hobbit</dc:title>", ""),
+		"No Title.epub":   smallBook("", ""),
+		"locked.epub":     protected,
+		"broken.epub":     goodStart + " made up",
+		"Not Inside.pdf":  "%PDF-1.7",
+		"book of dune.7z": "x",
+	} {
+		r.fake.write(name, content, sourceStamp)
+	}
+
+	r.list(t)
+	report, err := scan.Read(t.Context(), r.c, r.gate, nil)
+	storeOK(t, err)
+	wantRead(t, report, 6, 6, "broken.epub locked.epub", "")
+	titles, err := r.c.Titles(t.Context(), "memory")
+	storeOK(t, err)
+	storeWant(t, titles, []store.TitledFile{
+		{Title: "broken", Path: "broken.epub"}, {Title: "Dune", Path: "dune_v2.epub"}, {Title: "The Hobbit", Path: "x.kepub.epub"}, {Title: "Locked", Path: "locked.epub"},
+		{Title: "No Title", Path: "No Title.epub"}, {Title: "Not Inside", Path: "Not Inside.pdf"},
+	})
+
+	snapshotValue(t, r.db.QueryRow("SELECT json_array(sort_title, language, publisher, published, description, identifiers) FROM books WHERE title = 'Dune'"),
+		`["Dune","en","Ace","1965","Sand","{\"isbn\":\"9780441172719\"}"]`)
+	storeWant(t, fileAt(t, r.c, "memory", "locked.epub").MetaError, "protected: only an app of the shop can open it")
+	storeWant(t, []int{fileAt(t, r.c, "memory", "x.kepub.epub").ReadVersion, fileAt(t, r.c, "memory", "dune_v2.epub").ReadVersion, fileAt(t, r.c, "memory", "Not Inside.pdf").ReadVersion}, []int{2, 2, 1})
+
+	// Files that the reader before this one has seen are opened once more. The protected book learns its title then, too.
+	catalogExec(t, r.db, "UPDATE files SET read_version = 1")
+	catalogExec(t, r.db, "UPDATE books SET title = 'old', sort_title = 'old'")
+	report, err = scan.Read(t.Context(), r.c, r.gate, nil)
+	storeOK(t, err)
+	wantRead(t, report, 5, 5, "broken.epub locked.epub", "")
+	snapshotValue(t, r.db.QueryRow("SELECT group_concat(title, '; ') FROM (SELECT b.title FROM books b JOIN editions e ON e.book_id = b.id JOIN edition_files ef ON ef.edition_id = e.id JOIN files f ON f.id = ef.file_id ORDER BY f.path)"),
+		"No Title; old; old; Dune; Locked; The Hobbit")
+
+	if _, err := r.c.Titles(t.Context(), "nothing"); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("Titles of an unknown source = %v, want ErrNotFound", err)
+	}
+}
+
+// TestReadStorageFailsInsideBook: the storage fails while the text with the title is read. The book is tried again and keeps no wrong title.
+func TestReadStorageFailsInsideBook(t *testing.T) {
+	r := newReadTest(t, testDir(t), format.Ebook, slowDoor())
+	r.fake.write("large.epub", bigEPUB(t), sourceStamp)
+	r.list(t)
+	// The start, the end, and then the package document in the middle.
+	r.fake.setSequence("ReadAt", fakePlan{}, fakePlan{}, fakePlan{err: errStorage, remaining: 1}, fakePlan{})
+	report, err := scan.Read(t.Context(), r.c, r.gate, nil)
+	storeOK(t, err)
+	wantRead(t, report, 1, 0, "", "large.epub")
+	r.wantBooks(t)
+	before := r.fake.callCount("ReadAt", 0)
+	report, err = scan.Read(t.Context(), r.c, r.gate, nil)
+	storeOK(t, err)
+	wantRead(t, report, 1, 1, "", "")
+	snapshotValue(t, r.db.QueryRow("SELECT title FROM books"), "Large")
+	// A book of 2 MB costs three questions.
+	storeWant(t, r.fake.callCount("ReadAt", 0)-before, 3)
 }

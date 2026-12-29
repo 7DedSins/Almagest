@@ -322,3 +322,25 @@ func (c *Catalog) Books(ctx context.Context, libraryID string, after BookCursor,
 		WHERE library_id = ? AND hidden_at IS NULL AND (? OR (sort_title COLLATE NOCASE, id) > (?, ?))
 		ORDER BY sort_title COLLATE NOCASE, id LIMIT ?`, scanBook, after == (BookCursor{}), after.SortTitle, after.ID, limit)
 }
+
+// TitledFile is a book's title and the real path of one of its files.
+type TitledFile struct{ Title, Path string }
+
+// Titles gives the present files of a source that have a book, in title order.
+func (c *Catalog) Titles(ctx context.Context, sourceID string) ([]TitledFile, error) {
+	return readFor(ctx, c, "sources", "source", sourceID, `SELECT b.title, f.path FROM files f
+		JOIN edition_files ef ON ef.file_id = f.id
+		JOIN editions e ON e.id = ef.edition_id JOIN books b ON b.id = e.book_id
+		WHERE f.source_id = ? AND f.presence = 'PRESENT'
+		ORDER BY b.sort_title COLLATE NOCASE, f.path`, func(row scanner) (TitledFile, error) {
+		var file TitledFile
+
+		if err := row.Scan(&file.Title, &file.Path); err != nil {
+			return TitledFile{}, err
+		}
+
+		path, err := DecodePath(file.Path)
+		file.Path = path
+		return file, err
+	})
+}

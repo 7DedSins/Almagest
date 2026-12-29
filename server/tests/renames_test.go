@@ -18,9 +18,9 @@ import (
 	"github.com/7DedSins/Almagest/server/internal/store"
 )
 
-// bookText is a made-up EPUB of 300 bytes. Another number gives another content of the same size.
+// bookText is a small EPUB without a title. Another number gives another content of the same size.
 func bookText(number int) string {
-	return fmt.Sprintf("PK\x03\x04%-296d", number)
+	return smallBook("", fmt.Sprintf("%-300d", number))
 }
 
 // renameTest is a library with books that somebody reads: every book has a reading place and a status.
@@ -678,7 +678,7 @@ func TestRenameCostsNothing(t *testing.T) {
 // TestReadTwoQuestions: a large book costs two questions, one for each end. The fingerprint is saved for good and for bad books.
 func TestReadTwoQuestions(t *testing.T) {
 	r := newReadTest(t, testDir(t), format.Ebook, slowDoor())
-	r.fake.write("large.epub", "PK\x03\x04"+strings.Repeat("x", 1_000_000), sourceStamp)
+	r.fake.write("large.pdf", "%PDF-1.7"+strings.Repeat("x", 1_000_000), sourceStamp)
 	r.fake.write("bad.epub", strings.Repeat("y", 1_000_000), sourceStamp)
 	r.fake.write("empty.epub", "", sourceStamp)
 	r.list(t)
@@ -686,16 +686,16 @@ func TestReadTwoQuestions(t *testing.T) {
 	storeOK(t, err)
 	wantRead(t, report, 3, 3, "bad.epub empty.epub", "")
 	storeWant(t, r.fake.callCount("ReadAt", 0), 4)
-	large, bad, empty := fileAt(t, r.c, "memory", "large.epub"), fileAt(t, r.c, "memory", "bad.epub"), fileAt(t, r.c, "memory", "empty.epub")
+	large, bad, empty := fileAt(t, r.c, "memory", "large.pdf"), fileAt(t, r.c, "memory", "bad.epub"), fileAt(t, r.c, "memory", "empty.epub")
 
 	if len(large.QuickHash) != 64 || len(bad.QuickHash) != 64 || large.QuickHash == bad.QuickHash || empty.QuickHash != "" || large.ReadVersion != 1 {
 		t.Errorf("fingerprints = %q, %q, %q, version %d", large.QuickHash, bad.QuickHash, empty.QuickHash, large.ReadVersion)
 	}
 
 	// Another content forgets the fingerprint until the file is opened again.
-	r.fake.write("large.epub", goodBook, sourceStamp)
+	r.fake.write("large.pdf", "%PDF-1.7", sourceStamp)
 	r.list(t)
-	changed := fileAt(t, r.c, "memory", "large.epub")
+	changed := fileAt(t, r.c, "memory", "large.pdf")
 
 	if changed.QuickHash != "" || changed.ReadVersion != 0 {
 		t.Errorf("after a change the file still has %q and version %d", changed.QuickHash, changed.ReadVersion)

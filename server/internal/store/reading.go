@@ -61,6 +61,7 @@ type FileContent struct {
 	Version   int    // The number of the reader, at least 1.
 	Problem   string // Why the file cannot be read, for people. "" when it is fine.
 	Book      Book   // What the reader found. Only the descriptive fields are used, and Title must not be empty.
+	BookRead  bool   // The reader learned something about the book itself, although there is a Problem. A protected book has a readable title.
 	QuickHash string // From bookfile.QuickHash. "" when there is none.
 }
 
@@ -126,9 +127,9 @@ func (c *Catalog) SaveContent(ctx context.Context, fileID, tag string, content F
 			if err := linkEditionFile(ctx, tx, edition.ID, fileID, 1); err != nil {
 				return err
 			}
-		case content.Problem == "":
-			// The file was replaced by another good one. The book keeps its id, so everybody keeps their place in it.
-			// After a problem there is no case: nobody learned anything new about the book.
+		case content.Problem == "" || content.BookRead:
+			// The book keeps its id, so everybody keeps their place in it.
+			// After a problem this case needs BookRead: the reader learned something new about the book.
 			var bookID string
 			err := tx.QueryRowContext(ctx, "SELECT book_id FROM editions WHERE id = ?", file.edition.String).Scan(&bookID)
 
