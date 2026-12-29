@@ -26,6 +26,7 @@ page is a placeholder, and books cannot be opened yet.
   scan goes on from there.
 - Titles, authors and series come from inside EPUB files. `almagest scan --books` prints them. A
   book that a shop has locked is listed with its title and the reason why it cannot be opened.
+- The number of pages comes from inside many PDF files.
 - A renamed or moved ebook keeps its book, with your place in it. A renamed folder does too.
 - A disk or cloud drive that is off never empties your library. A file is missing only after
   two scans, and when many are gone at once, you are asked first.

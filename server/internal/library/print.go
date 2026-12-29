@@ -231,6 +231,13 @@ func WriteTitles(w io.Writer, files []store.TitledFile) {
 			parts = append(parts, series)
 		}
 
+		switch {
+		case file.Pages == 1:
+			parts = append(parts, "1 page")
+		case file.Pages > 1:
+			parts = append(parts, fmt.Sprintf("%d pages", file.Pages))
+		}
+
 		fmt.Fprintf(w, "    %s (%s)\n", strings.Join(parts, ", "), TerminalText(file.Path))
 	}
 }

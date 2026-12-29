@@ -1,7 +1,7 @@
 //go:build books
 
-// Package books reads real public-domain books and compares what Almagest finds in them. It downloads about 20 files from Project Gutenberg, so
-// nobody starts it by accident and GitHub never runs it:
+// Package books reads real public-domain books and compares what Almagest finds in them. It downloads about 28 files from Project Gutenberg and the
+// Internet Archive, 40 MB together, so nobody starts it by accident and GitHub never runs it:
 //
 //	cd server
 //	go test -tags books ./tests/books -count=1 -v -dir /tmp/gutenberg
@@ -54,7 +54,10 @@ var books = []struct {
 	{22367, "Die Verwandlung", "Franz Kafka", "de"},
 }
 
-func TestRealBooks(t *testing.T) {
+// folder is the folder from the command line, read as an ordinary library.
+func folder(t *testing.T) source.Source {
+	t.Helper()
+
 	if *dir == "" {
 		t.Fatal("give an existing folder: -dir /tmp/gutenberg")
 	}
@@ -64,6 +67,12 @@ func TestRealBooks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
+	return src
+}
+
+func TestRealBooks(t *testing.T) {
+	src := folder(t)
 
 	for i, book := range books {
 		// Every second book is taken in the other kind of EPUB that Project Gutenberg makes: version 3 with pictures, and version 2 without.
@@ -75,7 +84,7 @@ func TestRealBooks(t *testing.T) {
 		}
 
 		download(t, fmt.Sprintf("https://www.gutenberg.org/cache/epub/%d/%s", book.number, name), filepath.Join(*dir, name))
-		info, usage := read(t, src, name)
+		info, usage := read(t, src, name, meta.EPUB)
 		author := ""
 
 		if len(info.People) > 0 {
@@ -87,6 +96,36 @@ func TestRealBooks(t *testing.T) {
 		// The pages use other quotation marks and capitals than the files.
 		if !same(info.Title, book.title) || !same(author, book.author) || !same(info.Language, book.language) {
 			t.Errorf("%s: got %q by %q in %q, want %q by %q in %q", name, info.Title, author, info.Language, book.title, book.author, book.language)
+		}
+	}
+}
+
+// pdfs are five books that were made with LaTeX, and three old ones that were scanned. pdftotext, another program, found the same numbers of pages.
+var pdfs = []struct {
+	name, address string
+	pages         int
+}{
+	{"5740-pdf.pdf", "https://www.gutenberg.org/files/5740/5740-pdf.pdf", 173},
+	{"31246-pdf.pdf", "https://www.gutenberg.org/files/31246/31246-pdf.pdf", 466},
+	// It has 292 pages. Its table is compressed, and the reader cannot read those yet.
+	{"33283-pdf.pdf", "https://www.gutenberg.org/files/33283/33283-pdf.pdf", 0},
+	{"36640-pdf.pdf", "https://www.gutenberg.org/files/36640/36640-pdf.pdf", 181},
+	{"38769-pdf.pdf", "https://www.gutenberg.org/files/38769/38769-pdf.pdf", 587},
+	{"cataloguefor188800fjkl.pdf", "https://archive.org/download/cataloguefor188800fjkl/cataloguefor188800fjkl.pdf", 36},
+	{"parableoflockkey00hunt.pdf", "https://archive.org/download/parableoflockkey00hunt/parableoflockkey00hunt.pdf", 50},
+	{"patoisduluxembou00marc.pdf", "https://archive.org/download/patoisduluxembou00marc/patoisduluxembou00marc.pdf", 20},
+}
+
+func TestRealPDFs(t *testing.T) {
+	src := folder(t)
+
+	for _, pdf := range pdfs {
+		download(t, pdf.address, filepath.Join(*dir, pdf.name))
+		info, usage := read(t, src, pdf.name, meta.PDF)
+		t.Logf("%-28s %d questions %4d KB  %+v", pdf.name, usage.Questions, usage.Bytes>>10, info)
+
+		if info.Pages != pdf.pages {
+			t.Errorf("%s: %d pages, want %d", pdf.name, info.Pages, pdf.pages)
 		}
 	}
 }
@@ -132,7 +171,7 @@ func download(t *testing.T, address, file string) {
 }
 
 // read opens a book as a scan does it.
-func read(t *testing.T, src source.Source, name string) (meta.Info, bookfile.Usage) {
+func read(t *testing.T, src source.Source, name string, reader func(*bookfile.File) (meta.Info, error)) (meta.Info, bookfile.Usage) {
 	t.Helper()
 	entries, err := source.ListAll(t.Context(), src, ".")
 
@@ -157,7 +196,7 @@ func read(t *testing.T, src source.Source, name string) (meta.Info, bookfile.Usa
 			t.Fatal(err)
 		}
 
-		info, err := meta.EPUB(file)
+		info, err := reader(file)
 
 		if err != nil {
 			t.Errorf("%s: %v", name, err)

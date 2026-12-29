@@ -63,6 +63,7 @@ type FileContent struct {
 	Book      Book   // What the reader found. Only the descriptive fields are used, and Title must not be empty.
 	BookRead  bool   // The reader learned something about the book itself, although there is a Problem. A protected book has a readable title.
 	QuickHash string // From bookfile.QuickHash. "" when there is none.
+	PageCount int    // 0 when not known.
 }
 
 // SaveContent saves what a reader found, and that the file is done, all together or nothing. tag is the change tag that the file had when it was
@@ -118,7 +119,7 @@ func (c *Catalog) SaveContent(ctx context.Context, fileID, tag string, content F
 				return err
 			}
 
-			edition, err := addEdition(ctx, tx, book.ID, file.format)
+			edition, err := addEdition(ctx, tx, book.ID, file.format, content.PageCount)
 
 			if err != nil {
 				return err
@@ -138,6 +139,11 @@ func (c *Catalog) SaveContent(ctx context.Context, fileID, tag string, content F
 			}
 
 			if err := updateBook(ctx, tx, bookID, values, content.Book); err != nil {
+				return err
+			}
+
+			if _, err := tx.ExecContext(ctx, "UPDATE editions SET page_count = NULLIF(?, 0) WHERE id = ?",
+				content.PageCount, file.edition.String); err != nil {
 				return err
 			}
 		}

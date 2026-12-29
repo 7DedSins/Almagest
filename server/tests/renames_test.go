@@ -688,7 +688,7 @@ func TestReadTwoQuestions(t *testing.T) {
 	storeWant(t, r.fake.callCount("ReadAt", 0), 4)
 	large, bad, empty := fileAt(t, r.c, "memory", "large.pdf"), fileAt(t, r.c, "memory", "bad.epub"), fileAt(t, r.c, "memory", "empty.epub")
 
-	if len(large.QuickHash) != 64 || len(bad.QuickHash) != 64 || large.QuickHash == bad.QuickHash || empty.QuickHash != "" || large.ReadVersion != 1 {
+	if len(large.QuickHash) != 64 || len(bad.QuickHash) != 64 || large.QuickHash == bad.QuickHash || empty.QuickHash != "" || large.ReadVersion != 2 {
 		t.Errorf("fingerprints = %q, %q, %q, version %d", large.QuickHash, bad.QuickHash, empty.QuickHash, large.ReadVersion)
 	}
 

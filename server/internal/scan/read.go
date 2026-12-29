@@ -38,6 +38,7 @@ func readerVersions() map[string]int {
 
 	versions["EPUB"] = 3
 	versions["KEPUB"] = 3
+	versions["PDF"] = 2
 	return versions
 }
 
@@ -150,7 +151,7 @@ func (r *ReadReport) readOne(ctx context.Context, catalog *store.Catalog, src so
 		book.Title = format.Title(file.Path)
 	}
 
-	content := store.FileContent{Version: version, QuickHash: quickHash, Book: book}
+	content := store.FileContent{Version: version, QuickHash: quickHash, Book: book, PageCount: info.Pages}
 
 	if problem != nil {
 		content.Problem = problem.Error()
@@ -215,8 +216,11 @@ func checkFile(ctx context.Context, src source.Source, file store.File) (problem
 		return fmt.Errorf("the content is not %s", f.Name), quickHash, meta.Info{}, nil
 	}
 
-	if f.Name == "EPUB" || f.Name == "KEPUB" {
+	switch f.Name {
+	case "EPUB", "KEPUB":
 		info, err = meta.EPUB(opened)
+	case "PDF":
+		info, err = meta.PDF(opened)
 	}
 
 	return nil, quickHash, info, err

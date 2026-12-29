@@ -203,7 +203,7 @@ func (c *Catalog) AddEdition(ctx context.Context, bookID, formatName string) (Ed
 	var edition Edition
 	err := c.inTx(ctx, false, func(tx *sql.Tx) error {
 		var err error
-		edition, err = addEdition(ctx, tx, bookID, formatName)
+		edition, err = addEdition(ctx, tx, bookID, formatName, 0)
 		return err
 	})
 
@@ -215,12 +215,12 @@ func (c *Catalog) AddEdition(ctx context.Context, bookID, formatName string) (Ed
 }
 
 // addEdition saves one form of a book, such as EPUB, in the caller's transaction.
-func addEdition(ctx context.Context, tx *sql.Tx, bookID, formatName string) (Edition, error) {
-	e := Edition{ID: rand.Text(), BookID: bookID, Format: formatName,
+func addEdition(ctx context.Context, tx *sql.Tx, bookID, formatName string, pages int) (Edition, error) {
+	e := Edition{ID: rand.Text(), BookID: bookID, Format: formatName, PageCount: pages,
 		AddedAt: time.Now().UTC().Truncate(time.Millisecond), Files: []EditionFile{}}
 	// As in AddSource: no book, no row.
-	result, err := tx.ExecContext(ctx, `INSERT INTO editions (id, book_id, format, added_at)
-		SELECT ?, id, ?, ? FROM books WHERE id = ?`, e.ID, e.Format, saveTime(e.AddedAt), e.BookID)
+	result, err := tx.ExecContext(ctx, `INSERT INTO editions (id, book_id, format, added_at, page_count)
+		SELECT ?, id, ?, ?, NULLIF(?, 0) FROM books WHERE id = ?`, e.ID, e.Format, saveTime(e.AddedAt), pages, e.BookID)
 
 	if err := mustAffect(result, err, "book", e.BookID); err != nil {
 		return Edition{}, err
@@ -353,6 +353,7 @@ type TitledFile struct {
 	Title, Path string
 	Authors     []string
 	Series      Series
+	Pages       int
 }
 
 // Titles gives the present files of a source that have a book, in title order.
@@ -363,7 +364,7 @@ func (c *Catalog) Titles(ctx context.Context, sourceID string) ([]TitledFile, er
 		(SELECT json_group_array(name) FROM (
 			SELECT p.name FROM book_people bp JOIN people p ON p.id = bp.person_id
 			WHERE bp.book_id = b.id AND bp.role = 'author' ORDER BY bp.position)),
-		COALESCE(s.name, ''), bs.position
+		COALESCE(s.name, ''), bs.position, COALESCE(e.page_count, 0)
 		FROM files f
 		JOIN edition_files ef ON ef.file_id = f.id
 		JOIN editions e ON e.id = ef.edition_id JOIN books b ON b.id = e.book_id
@@ -379,7 +380,7 @@ func scanTitledFile(row scanner) (TitledFile, error) {
 	var path, authors string
 	var number sql.NullFloat64
 
-	if err := row.Scan(&file.Title, &path, &authors, &file.Series.Name, &number); err != nil {
+	if err := row.Scan(&file.Title, &path, &authors, &file.Series.Name, &number, &file.Pages); err != nil {
 		return TitledFile{}, err
 	}
 

@@ -566,16 +566,16 @@ func TestReadTitles(t *testing.T) {
 	snapshotValue(t, r.db.QueryRow("SELECT json_array(sort_title, language, publisher, published, description, identifiers) FROM books WHERE title = 'Dune'"),
 		`["Dune","en","Ace","1965","Sand","{\"isbn\":\"9780441172719\"}"]`)
 	storeWant(t, fileAt(t, r.c, "memory", "locked.epub").MetaError, "protected: only an app of the shop can open it")
-	storeWant(t, []int{fileAt(t, r.c, "memory", "x.kepub.epub").ReadVersion, fileAt(t, r.c, "memory", "dune_v2.epub").ReadVersion, fileAt(t, r.c, "memory", "Not Inside.pdf").ReadVersion}, []int{3, 3, 1})
+	storeWant(t, []int{fileAt(t, r.c, "memory", "x.kepub.epub").ReadVersion, fileAt(t, r.c, "memory", "dune_v2.epub").ReadVersion, fileAt(t, r.c, "memory", "Not Inside.pdf").ReadVersion}, []int{3, 3, 2})
 
 	// Files that the reader before this one has seen are opened once more. The protected book learns its title then, too.
 	catalogExec(t, r.db, "UPDATE files SET read_version = 1")
 	catalogExec(t, r.db, "UPDATE books SET title = 'old', sort_title = 'old'")
 	report, err = scan.Read(t.Context(), r.c, r.gate, nil)
 	storeOK(t, err)
-	wantRead(t, report, 5, 5, "broken.epub locked.epub", "")
+	wantRead(t, report, 6, 6, "broken.epub locked.epub", "")
 	snapshotValue(t, r.db.QueryRow("SELECT group_concat(title, '; ') FROM (SELECT b.title FROM books b JOIN editions e ON e.book_id = b.id JOIN edition_files ef ON ef.edition_id = e.id JOIN files f ON f.id = ef.file_id ORDER BY f.path)"),
-		"No Title; old; old; Dune; Locked; The Hobbit")
+		"No Title; Not Inside; old; Dune; Locked; The Hobbit")
 
 	if _, err := r.c.Titles(t.Context(), "nothing"); !errors.Is(err, store.ErrNotFound) {
 		t.Errorf("Titles of an unknown source = %v, want ErrNotFound", err)

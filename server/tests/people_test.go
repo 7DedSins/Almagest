@@ -215,6 +215,7 @@ func TestLibraryPrintTitles(t *testing.T) {
 	library.WriteTitles(&out, []store.TitledFile{
 		{Title: "Emma", Path: "e.epub"}, {Title: "Emma", Path: "e.epub", Authors: []string{"Jane Austen"}}, {Title: "Omens", Path: "o.epub", Authors: []string{"A", "B"}},
 		{Title: "Three", Path: "3.epub", Authors: []string{"A", "B", "C"}}, {Title: "Five", Path: "5.epub", Authors: []string{"A", "B", "C", "D", "E"}, Series: store.Series{Name: "S"}},
+		{Title: "Maths", Path: "m.pdf", Pages: 292}, {Title: "Leaf", Path: "l.pdf", Authors: []string{"A"}, Series: store.Series{Name: "S"}, Pages: 1},
 		{Title: "Four", Path: "4.epub", Authors: []string{"A", "B", "C", "D"}}, {Title: "Dune", Path: "d.epub", Series: store.Series{Name: "Dune", Number: "1.5"}},
 		{Title: "x\x1b", Path: "y\x1b", Authors: []string{"A\x1b", "B"}, Series: store.Series{Name: "S\x1b", Number: "2"}},
 	})
@@ -223,6 +224,8 @@ func TestLibraryPrintTitles(t *testing.T) {
     Omens, A and B (o.epub)
     Three, A, B and C (3.epub)
     Five, A, B, C and 2 more, S (5.epub)
+    Maths, 292 pages (m.pdf)
+    Leaf, A, S, 1 page (l.pdf)
     Four, A, B, C and 1 more (4.epub)
     Dune, Dune 1.5 (d.epub)
     "x\x1b", "A\x1b" and B, "S\x1b" 2 ("y\x1b")
