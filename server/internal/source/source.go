@@ -3,6 +3,7 @@ package source
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"sort"
 	"time"
@@ -15,6 +16,14 @@ var (
 	// A link "again" that points to itself gives ErrLinkLoop because it keeps repeating.
 	ErrLinkLoop = errors.New("link loop")
 )
+
+// PathError reports an unusable request path, such as Open on the folder "sub".
+type PathError struct{ Path, Problem string }
+
+func (e *PathError) Error() string {
+	// Path "sub" and Problem "is a directory" give path "sub" is a directory.
+	return fmt.Sprintf("path %q %s", e.Path, e.Problem)
+}
 
 // Entry is one child of one directory. Name is "a.epub", not "D:\library\a.epub".
 // Size is the byte count. ModTime is UTC. Dir is false for a file and true for a folder.
