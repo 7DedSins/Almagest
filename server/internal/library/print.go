@@ -208,6 +208,13 @@ func WriteFiles(w io.Writer, files []store.File) {
 	}
 }
 
+// WriteTitles writes each title with the path of its file in parentheses.
+func WriteTitles(w io.Writer, files []store.TitledFile) {
+	for _, file := range files {
+		fmt.Fprintf(w, "    %s (%s)\n", TerminalText(file.Title), TerminalText(file.Path))
+	}
+}
+
 // TerminalText makes a text safe for a terminal. The names of files come from outside, and one with the control code "\x1b[2J" would clear the
 // screen. Such a text is written in quotes, with "\x1b" as four ordinary characters.
 func TerminalText(text string) string {
