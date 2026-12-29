@@ -283,9 +283,11 @@ func TestReadingUpgrade(t *testing.T) {
 	b, err := c.AddBook(t.Context(), store.Book{LibraryID: s.LibraryID, Title: "By hand"})
 	storeOK(t, err)
 	// This takes the last migration back, so the database is as the version before made it.
+	catalogExec(t, db, "DROP INDEX files_quick_hash")
+	before := storeFiles(t, c, s.ID)
+	catalogExec(t, db, "ALTER TABLE files DROP COLUMN quick_hash")
 	catalogExec(t, db, "ALTER TABLE files DROP COLUMN read_version")
 	catalogExec(t, db, "DELETE FROM schema_migrations WHERE version = '0003_reading'")
-	before := storeFiles(t, c, s.ID)
 	var path string
 	storeOK(t, db.QueryRow("SELECT file FROM pragma_database_list WHERE name = 'main'").Scan(&path))
 	logger, _ := snapshotLogger()

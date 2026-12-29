@@ -163,7 +163,8 @@ func printScan(ctx context.Context, service *library.Service, catalog *store.Cat
 				library.WriteFiles(out, files)
 			}
 		},
-		Opening: library.ProgressWriter(out),
+		Comparing: library.CompareWriter(out),
+		Opening:   library.ProgressWriter(out),
 		Opened: func(result library.OpenResult) {
 			library.WriteOpened(out, result)
 

@@ -31,8 +31,14 @@ func WriteResult(w io.Writer, r Result, header bool) {
 	}
 
 	report := r.Report
-	fmt.Fprintf(w, "  %d files: %d new, %d changed, %d the same\n",
-		report.New+report.Changed+report.Same, report.New, report.Changed, report.Same)
+	var renamed string
+
+	if report.Renamed != 0 {
+		renamed = fmt.Sprintf(", %d renamed", report.Renamed)
+	}
+
+	fmt.Fprintf(w, "  %d files: %d new, %d changed, %d the same%s\n",
+		report.New+report.Changed+report.Same+report.Renamed, report.New, report.Changed, report.Same, renamed)
 
 	skipped := []fileCount{
 		{report.TextSkipped, "text files"}, {report.KindSkipped, "files of the other kind"}, {report.OtherSkipped, "other files"},
@@ -40,6 +46,10 @@ func WriteResult(w io.Writer, r Result, header bool) {
 
 	if report.TextSkipped != 0 || report.KindSkipped != 0 || report.OtherSkipped != 0 {
 		writeCounts(w, "  left out:", skipped)
+	}
+
+	if report.Moved != 0 {
+		fmt.Fprintf(w, "  %d files are in another folder of the library now. Their books went with them\n", report.Moved)
 	}
 
 	if report.Absent != 0 {
@@ -115,6 +125,23 @@ func writeProblemList(w io.Writer, problems []scan.Problem) {
 
 // ProgressWriter gives a function for Watch.Opening. It writes a line at the start of a folder, and then "120 of 512" at most every 10 seconds.
 func ProgressWriter(w io.Writer) func(OpenProgress) {
+	return timedProgress(func(p OpenProgress) {
+		fmt.Fprintf(w, "  opening %d new or changed books in %s\n", p.Total, TerminalText(p.Folder.Path))
+	}, func(p OpenProgress) {
+		fmt.Fprintf(w, "  %d of %d\n", p.Done, p.Total)
+	})
+}
+
+// CompareWriter gives a function for Watch.Comparing. It writes nothing when the comparing takes less than 10 seconds. The name of the folder is in the
+// line, because the result of the folder is printed only later.
+func CompareWriter(w io.Writer) func(OpenProgress) {
+	return timedProgress(nil, func(p OpenProgress) {
+		fmt.Fprintf(w, "Looking for renamed files in %s: %d of %d\n", TerminalText(p.Folder.Path), p.Done, p.Total)
+	})
+}
+
+// timedProgress calls start before the first file and then update at most every 10 seconds, but not for the last file. start may be nil.
+func timedProgress(start, update func(OpenProgress)) func(OpenProgress) {
 	// The function below keeps using this variable, so it remembers from call to call when it wrote the last line.
 	var last time.Time
 
@@ -123,11 +150,13 @@ func ProgressWriter(w io.Writer) func(OpenProgress) {
 
 		switch {
 		case p.Done == 0:
-			fmt.Fprintf(w, "  opening %d new or changed books in %s\n", p.Total, TerminalText(p.Folder.Path))
+			if start != nil {
+				start(p)
+			}
 		case p.Done == p.Total || now.Sub(last) < 10*time.Second:
 			return
 		default:
-			fmt.Fprintf(w, "  %d of %d\n", p.Done, p.Total)
+			update(p)
 		}
 
 		last = now

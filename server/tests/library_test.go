@@ -3,6 +3,7 @@ package tests
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -29,6 +30,7 @@ import (
 // libraryTest is a service with a fake source for each folder.
 type libraryTest struct {
 	dataDir string
+	db      *sql.DB
 	c       *store.Catalog
 	cfg     config.Config
 	fakes   map[string]*fakeSource
@@ -53,7 +55,7 @@ func newLibraryTest(t *testing.T, dataDir string, cfg config.Config) *libraryTes
 	t.Helper()
 	db, c := storeTestDB(t, dataDir)
 	t.Cleanup(func() { db.Close() })
-	l := &libraryTest{dataDir: dataDir, c: c, cfg: cfg, fakes: map[string]*fakeSource{}, opened: map[string]config.Storage{}}
+	l := &libraryTest{dataDir: dataDir, db: db, c: c, cfg: cfg, fakes: map[string]*fakeSource{}, opened: map[string]config.Storage{}}
 	service, err := library.New(t.Context(), cfg, c, dataDir, func(folder config.Folder, storage config.Storage) (source.Source, error) {
 		l.opened[folder.ID] = storage
 		fake := newFakeSource()
@@ -389,6 +391,38 @@ func TestLibraryProgress(t *testing.T) {
 	})
 }
 
+func TestLibraryCompareProgress(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var out bytes.Buffer
+		write := library.CompareWriter(&out)
+
+		for done := range 31 {
+			write(library.OpenProgress{Folder: config.Folder{ID: "novels", Path: "/no\x1bvels"}, Done: done, Total: 30})
+			time.Sleep(time.Second)
+		}
+
+		storeWant(t, out.String(), "Looking for renamed files in \"/no\\x1bvels\": 10 of 30\nLooking for renamed files in \"/no\\x1bvels\": 20 of 30\n")
+	})
+}
+
+// TestLibraryComparing: the service passes the progress on, and it comes before the result of the folder.
+func TestLibraryComparing(t *testing.T) {
+	l := newLibraryTest(t, testDir(t), threeFolders())
+	_, _, err := l.watched(t.Context())
+	storeOK(t, err)
+	delete(l.fakes["two"].nodes, "a.epub")
+	l.fakes["two"].write("b.epub", "x", sourceStamp)
+	nextMillisecond()
+	var lines []string
+	storeOK(t, l.service.Scan(t.Context(), library.Request{ID: "two"}, library.Watch{
+		Comparing: func(p library.OpenProgress) {
+			lines = append(lines, fmt.Sprintf("comparing %s %s %d/%d", p.Library.ID, p.Folder.Path, p.Done, p.Total))
+		},
+		Scanned: func(r library.Result) { lines = append(lines, fmt.Sprintf("scanned %d renamed", r.Report.Renamed)) },
+	}))
+	storeWant(t, lines, []string{"comparing two /two 0/1", "comparing two /two 1/1", "scanned 1 renamed"})
+}
+
 // TestTimetableOpeningStops: the log says why no more books are opened, and the time of the next scan does not move.
 func TestTimetableOpeningStops(t *testing.T) {
 	dir := testDir(t)
@@ -482,6 +516,8 @@ func TestLibraryPrint(t *testing.T) {
 	}
 	full := result
 	full.Report = scan.Report{New: 3, Changed: 1, Same: 496, TextSkipped: 2, KindSkipped: 5, OtherSkipped: 14, Absent: 3, Missing: 4, TooSoon: 2, Lost: 9}
+	renamed := result
+	renamed.Report = scan.Report{New: 1, Same: 500, Renamed: 12, OtherSkipped: 1, Moved: 3}
 	suspect := result
 	suspect.Report = scan.Report{Same: 300, OtherSkipped: 1, Lost: 200, Suspect: true}
 
@@ -510,6 +546,11 @@ func TestLibraryPrint(t *testing.T) {
   3 files were not found. If the next scan does not find them either, they are missing
   4 files are missing now. Their books and reading places stay
   2 files were not found again. The last scan was less than 10 minutes ago, so this does not count yet
+`},
+		"renamed": {renamed, false, `  folder /library/Novels
+  513 files: 1 new, 0 changed, 500 the same, 12 renamed
+  left out: 1 other files
+  3 files are in another folder of the library now. Their books went with them
 `},
 		"suspect": {suspect, false, `  folder /library/Novels
   300 files: 0 new, 0 changed, 300 the same
@@ -646,7 +687,7 @@ func TestTimetable(t *testing.T) {
 		storeWant(t, tt.scans(t, "listening/one"), "1 02:00, 2 02:00")
 		tt.stop()
 
-		if log := tt.log.String(); !strings.Contains(log, `msg="scan finished" folder=novels new=2 changed=0 same=0 lost=0 missing=0 problems=0`) {
+		if log := tt.log.String(); !strings.Contains(log, `msg="scan finished" folder=novels new=2 changed=0 same=0 lost=0 missing=0 problems=0 renamed=0 moved=0`) {
 			t.Errorf("log = %s\nwant a line for the first scan", log)
 		}
 

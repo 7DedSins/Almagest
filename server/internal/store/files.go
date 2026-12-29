@@ -35,6 +35,8 @@ type File struct {
 	Presence                string  // "PRESENT", "ABSENT_ONCE" or "MISSING".
 	FirstSeenAt, LastSeenAt time.Time
 	MetaError               string // Why title and author could not be read.
+	ReadVersion             int    // The number of the reader that opened it. 0 when it waits to be opened.
+	QuickHash               string // The fingerprint from bookfile.QuickHash. Empty when it is not known.
 }
 
 // SaveFiles saves one page of files that a scan found: all of them, or none when one is wrong.
@@ -81,7 +83,7 @@ func (c *Catalog) SaveFiles(ctx context.Context, sourceID string, found []FoundF
 				// The content changed. What was read from the old content is wrong now and is read again later.
 				_, err = tx.ExecContext(ctx, `UPDATE files SET size = ?, mtime = ?, last_seen_at = ?,
 					presence = 'PRESENT', change_tag = ?, format = ?, sha256 = NULL, koreader_hash = NULL,
-					duration_seconds = NULL, meta_error = NULL, read_version = NULL WHERE id = ?`, f.Size, mtime, now, f.Tag, f.Format, id)
+					duration_seconds = NULL, meta_error = NULL, read_version = NULL, quick_hash = NULL WHERE id = ?`, f.Size, mtime, now, f.Tag, f.Format, id)
 
 				if err != nil {
 					return err
@@ -110,14 +112,15 @@ func (c *Catalog) SaveFiles(ctx context.Context, sourceID string, found []FoundF
 // COALESCE gives the first value that is not NULL. A hash that is not known becomes "" and an unknown length becomes 0.
 const fileColumns = `f.id, f.source_id, f.path, f.size, f.mtime, f.change_tag, f.format,
 	COALESCE(f.sha256, ''), COALESCE(f.koreader_hash, ''), COALESCE(f.duration_seconds, 0),
-	f.presence, f.first_seen_at, f.last_seen_at, COALESCE(f.meta_error, '')`
+	f.presence, f.first_seen_at, f.last_seen_at, COALESCE(f.meta_error, ''),
+	COALESCE(f.read_version, 0), COALESCE(f.quick_hash, '')`
 
 // scanFile reads the columns above, in the same order. extra is for columns that a query adds behind them.
 func scanFile(row scanner, extra ...any) (File, error) {
 	var f File
 	columns := []any{&f.ID, &f.SourceID, &f.Path, &f.Size, (*catalogTime)(&f.ModTime), &f.Tag,
 		&f.Format, &f.SHA256, &f.KOReaderHash, &f.DurationSeconds, &f.Presence,
-		(*catalogTime)(&f.FirstSeenAt), (*catalogTime)(&f.LastSeenAt), &f.MetaError}
+		(*catalogTime)(&f.FirstSeenAt), (*catalogTime)(&f.LastSeenAt), &f.MetaError, &f.ReadVersion, &f.QuickHash}
 
 	if err := row.Scan(append(columns, extra...)...); err != nil {
 		return File{}, err

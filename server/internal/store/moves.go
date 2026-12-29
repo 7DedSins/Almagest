@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"path"
 )
@@ -17,6 +18,7 @@ var ErrChanged = errors.New("the file changed in the meantime")
 type moveFile struct {
 	id, sourceID, libraryID, savedPath, tag, format, presence, lastSeen string
 	size                                                                int64
+	quickHash                                                           string
 	mtime, edition                                                      sql.NullString
 }
 
@@ -90,6 +92,98 @@ func (c *Catalog) SaveHash(ctx context.Context, fileID, tag, sha256, koreaderHas
 	return id, nil
 }
 
+// FollowLost looks for a file that a scan did not find. When a file with the same content appeared in the library since then, the lost row goes to that
+// place, with its book and every reading place. to is the row that was there before.
+//
+// A copy that was there before the file was lost does not count. Somebody may have the same books on two drives, and when one of them has trouble, no book
+// may wander to the other one. When somebody uses the book at the new place, nothing moves either: the reading of two people is never mixed.
+// alsoLost are files that the catalog still calls present although the scan did not find them.
+func (c *Catalog) FollowLost(ctx context.Context, lostID string, alsoLost []string) (to File, moved bool, err error) {
+	err = c.inTx(ctx, false, func(tx *sql.Tx) error {
+		lost, err := readMoveFile(ctx, tx, lostID)
+
+		if err != nil {
+			return err
+		}
+
+		// Without a book, there is nothing to save. A file without a fingerprint is not equal to any other: its value is NULL, and in SQL nothing equals NULL.
+		if !lost.edition.Valid {
+			return nil
+		}
+
+		// json_each makes a small table from the text ["A","B"], with one row for A and one for B. nil becomes "null", which has no id in it.
+		excluded, err := json.Marshal(alsoLost)
+
+		if err != nil {
+			return err
+		}
+
+		best, err := bestMoveFile(ctx, tx, lost, sameQuickContent+`
+			AND f.presence = 'PRESENT'
+			AND f.first_seen_at > ?
+			AND NOT EXISTS (SELECT 1 FROM json_each(?) WHERE value = f.id)`,
+			lost.quickHash, lost.size, lost.format, lost.lastSeen, string(excluded))
+
+		if err != nil || best == nil {
+			return err
+		}
+
+		candidate, err := readMoveFile(ctx, tx, best.id)
+
+		if err != nil {
+			return err
+		}
+
+		to, err = scanFile(tx.QueryRowContext(ctx, "SELECT "+fileColumns+" FROM files f WHERE f.id = ?", best.id))
+
+		if err != nil {
+			return err
+		}
+
+		free, err := freeEdition(ctx, tx, candidate, moveCandidate{id: lost.id, edition: lost.edition})
+
+		if err != nil || !free {
+			return err
+		}
+
+		if err := moveFileTo(ctx, tx, candidate, lost.id, ""); err != nil {
+			return err
+		}
+
+		// The title may come from the old file name. Without a version, the file is opened again, and the title follows the new name.
+		_, err = tx.ExecContext(ctx, "UPDATE files SET read_version = NULL WHERE id = ?", lost.id)
+		moved = err == nil
+
+		return err
+	})
+
+	if err != nil || !moved {
+		return File{}, false, err
+	}
+
+	return to, true, nil
+}
+
+// SaveQuickHash saves the fingerprint of a file that was opened only to compare it.
+func (c *Catalog) SaveQuickHash(ctx context.Context, fileID, tag, hash string) error {
+	return c.inTx(ctx, false, func(tx *sql.Tx) error {
+		var savedTag string
+		err := tx.QueryRowContext(ctx, "SELECT change_tag FROM files WHERE id = ?", fileID).Scan(&savedTag)
+
+		if err != nil {
+			return mustExist(err, "file", fileID)
+		}
+
+		if savedTag != tag {
+			return ErrChanged
+		}
+
+		_, err = tx.ExecContext(ctx, "UPDATE files SET quick_hash = ? WHERE id = ?", saveText(hash), fileID)
+
+		return err
+	})
+}
+
 func validSHA256(hash string) bool {
 	if len(hash) != 64 {
 		return false
@@ -109,15 +203,15 @@ func readMoveFile(ctx context.Context, tx *sql.Tx, id string) (moveFile, error) 
 	n := moveFile{id: id}
 	// The left join gives a NULL edition for a file that has no book yet.
 	err := tx.QueryRowContext(ctx, `SELECT f.source_id, s.library_id, f.path, f.size, f.mtime,
-		f.change_tag, f.format, f.presence, f.last_seen_at, ef.edition_id
+		f.change_tag, f.format, f.presence, f.last_seen_at, ef.edition_id, COALESCE(f.quick_hash, '')
 		FROM files f JOIN sources s ON s.id = f.source_id LEFT JOIN edition_files ef ON ef.file_id = f.id
 		WHERE f.id = ?`, id).Scan(&n.sourceID, &n.libraryID, &n.savedPath, &n.size, &n.mtime,
-		&n.tag, &n.format, &n.presence, &n.lastSeen, &n.edition)
+		&n.tag, &n.format, &n.presence, &n.lastSeen, &n.edition, &n.quickHash)
 
 	return n, mustExist(err, "file", id)
 }
 
-// moveCandidate is a file that is gone and has the same fingerprint.
+// moveCandidate is another file with the same fingerprint.
 type moveCandidate struct {
 	id, sourceID, path string
 	edition            sql.NullString
@@ -125,6 +219,14 @@ type moveCandidate struct {
 
 // findMoveFile gives the file that was most likely renamed, or nil. Many silent parts of an audiobook can have the same bytes.
 func findMoveFile(ctx context.Context, tx *sql.Tx, n moveFile, sha256 string) (*moveCandidate, error) {
+	return bestMoveFile(ctx, tx, n, "f.sha256 = ? AND f.presence IN ('ABSENT_ONCE', 'MISSING')", sha256)
+}
+
+// sameQuickContent is the condition for "the same content" as long as nobody knows the SHA-256.
+const sameQuickContent = "f.quick_hash = ? AND f.size = ? AND f.format = ?"
+
+// bestMoveFile gives the best fitting file in the library of n, or nil. conditions is a fixed text from our own code, never input, and args are its values.
+func bestMoveFile(ctx context.Context, tx *sql.Tx, n moveFile, conditions string, args ...any) (*moveCandidate, error) {
 	name, err := DecodePath(n.savedPath)
 
 	if err != nil {
@@ -133,8 +235,8 @@ func findMoveFile(ctx context.Context, tx *sql.Tx, n moveFile, sha256 string) (*
 
 	rows, err := tx.QueryContext(ctx, `SELECT f.id, f.source_id, f.path, ef.edition_id
 		FROM files f JOIN sources s ON s.id = f.source_id LEFT JOIN edition_files ef ON ef.file_id = f.id
-		WHERE f.sha256 = ? AND s.library_id = ? AND f.id <> ? AND f.presence IN ('ABSENT_ONCE', 'MISSING')`,
-		sha256, n.libraryID, n.id)
+		WHERE s.library_id = ? AND f.id <> ? AND `+conditions,
+		append([]any{n.libraryID, n.id}, args...)...)
 	candidates, err := readRows(rows, err, readMoveCandidate)
 
 	if err != nil {

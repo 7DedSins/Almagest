@@ -1,5 +1,6 @@
 // Package scan finds the books of a source, in two halves. Run walks through the folders and saves which book files are there. It looks only at
-// names, sizes and dates and opens no file, so a cloud folder has little work. Read then opens the new and changed files, one by one.
+// names, sizes and dates, so a cloud folder has little work. It opens a file only when that file may be a lost one with a new name. Read then opens the
+// new and changed files, one by one.
 package scan
 
 import (
@@ -26,11 +27,12 @@ var (
 
 // Options are the wishes for one scan.
 type Options struct {
-	Kind       format.Kind // The kind of the library, format.Ebook or format.Audiobook. Files of the other kind are left out.
-	TextFiles  bool        // Also list .txt, .md and .html. Many of them are a readme or a licence and not a book.
-	MaxDepth   int         // 0 means 32 folders inside each other.
-	MaxFolders int         // 0 means 100,000 folders in one scan.
-	Accept     int         // The owner says: up to this many lost files are really gone. 0 accepts nothing.
+	Kind       format.Kind           // The kind of the library, format.Ebook or format.Audiobook. Files of the other kind are left out.
+	TextFiles  bool                  // Also list .txt, .md and .html. Many of them are a readme or a licence and not a book.
+	MaxDepth   int                   // 0 means 32 folders inside each other.
+	MaxFolders int                   // 0 means 100,000 folders in one scan.
+	Accept     int                   // The owner says: up to this many lost files are really gone. 0 accepts nothing.
+	Comparing  func(done, total int) // How many files were compared with lost ones. It may be nil.
 }
 
 // Problem is a place that the scan could not see, or a folder that is suddenly empty. Everything at Path and below it is unknown, not gone.
@@ -45,6 +47,8 @@ type Report struct {
 	StartedAt          time.Time // UTC.
 	Folders            int       // Folders that were listed completely and saved.
 	New, Changed, Same int       // Files.
+	Renamed            int       // Files that are at another path of this source now. Their books went with them. They are not in New or Same.
+	Moved              int       // Files that are in another folder of the library now, with their books.
 	TextSkipped        int       // Text files left out because Options.TextFiles is false.
 	KindSkipped        int       // Files for the other kind of library, such as an MP3 between ebooks.
 	OtherSkipped       int       // Files that are no book, such as cover.jpg.
@@ -57,7 +61,7 @@ type Report struct {
 	Suspect            bool // Too much is lost at once. Nothing was marked, and the owner has to look.
 }
 
-// Run scans one source and saves the result. Its id must already be in the catalog. Run never deletes anything.
+// Run scans one source and saves the result. Its id must already be in the catalog. Run never deletes a book that somebody uses.
 func Run(ctx context.Context, catalog *store.Catalog, src source.Source, options Options) (Report, error) {
 	// The database keeps milliseconds. With Truncate, this time equals the saved one.
 	report := Report{StartedAt: time.Now().UTC().Truncate(time.Millisecond)}

@@ -101,7 +101,7 @@ func Read(ctx context.Context, catalog *store.Catalog, src source.Source, progre
 
 // readOne opens one book and saves it. An error means that no other book can be opened now either. slow is true when the time for this book was over.
 func (r *ReadReport) readOne(ctx context.Context, catalog *store.Catalog, src source.Source, file store.File, version int) (slow bool, err error) {
-	problem, err := checkFile(ctx, src, file)
+	problem, quickHash, err := checkFile(ctx, src, file)
 	var bookErr *bookfile.BookError
 
 	switch {
@@ -127,7 +127,7 @@ func (r *ReadReport) readOne(ctx context.Context, catalog *store.Catalog, src so
 		return errors.Is(err, bookfile.ErrTooSlow), nil
 	}
 
-	content := store.FileContent{Version: version, Book: store.Book{Title: format.Title(file.Path)}}
+	content := store.FileContent{Version: version, QuickHash: quickHash, Book: store.Book{Title: format.Title(file.Path)}}
 
 	if problem != nil {
 		content.Problem = problem.Error()
@@ -156,35 +156,40 @@ func (r *ReadReport) readOne(ctx context.Context, catalog *store.Catalog, src so
 	return false, nil
 }
 
-// checkFile looks at the first bytes of a file. problem is the fault of the book, for example a web page that was saved as "Dune.epub". err is everything
-// that went wrong on the way.
-func checkFile(ctx context.Context, src source.Source, file store.File) (problem, err error) {
+// checkFile looks at the first bytes of a file and calculates its fingerprint. problem is the fault of the book, for example a web page that was
+// saved as "Dune.epub". err is everything that went wrong on the way.
+func checkFile(ctx context.Context, src source.Source, file store.File) (problem error, quickHash string, err error) {
 	opened, err := bookfile.Open(ctx, src, file.Path, file.Tag, bookfile.DefaultLimits())
 
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 
-	if opened.Size() == 0 {
-		opened.Close()
+	defer opened.Close()
 
-		return errors.New("the file is empty"), nil
+	if opened.Size() == 0 {
+		return errors.New("the file is empty"), "", nil
 	}
 
 	head := make([]byte, min(format.HeadSize, opened.Size()))
-	_, err = opened.ReadAt(head, 0)
-	opened.Close()
+
+	if _, err := opened.ReadAt(head, 0); err != nil {
+		return nil, "", err
+	}
+
+	// The first block is already in memory. Only the block at the end may need another read.
+	quickHash, err = opened.QuickHash()
 
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 
 	// Unread gives only formats in readerVersions, which comes from the same list as Get.
 	f, _ := format.Get(file.Format)
 
 	if f.Check(head) == format.Differs {
-		return fmt.Errorf("the content is not %s", f.Name), nil
+		return fmt.Errorf("the content is not %s", f.Name), quickHash, nil
 	}
 
-	return nil, nil
+	return nil, quickHash, nil
 }

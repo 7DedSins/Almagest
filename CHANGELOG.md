@@ -24,5 +24,6 @@ page is a placeholder, and books cannot be opened yet.
   does not.
 - A scan opens each new ebook once and names the ones that are damaged. When you stop it, the next
   scan goes on from there.
+- A renamed or moved ebook keeps its book, with your place in it. A renamed folder does too.
 - A disk or cloud drive that is off never empties your library. A file is missing only after
   two scans, and when many are gone at once, you are asked first.

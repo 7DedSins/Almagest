@@ -157,9 +157,10 @@ type Result struct {
 
 // Watch is told what happens during a scan. Every function may be nil.
 type Watch struct {
-	Scanned func(Result)       // After the list of a folder was saved.
-	Opening func(OpenProgress) // Before the first book of a folder (Done is 0) and after each one.
-	Opened  func(OpenResult)   // After the books of a folder, also when it ended early.
+	Scanned   func(Result)       // After the list of a folder was saved.
+	Comparing func(OpenProgress) // Before comparing files with lost ones (Done is 0) and after each file.
+	Opening   func(OpenProgress) // Before the first book of a folder (Done is 0) and after each one.
+	Opened    func(OpenResult)   // After the books of a folder, also when it ended early.
 }
 
 // OpenProgress says how far the opening of one folder is: 120 of 512.
@@ -251,8 +252,16 @@ func (s *Service) scanFolders(ctx context.Context, folders []scanFolder, accept 
 			return err
 		}
 
+		var comparing func(done, total int)
+
+		if watch.Comparing != nil {
+			comparing = func(done, total int) {
+				watch.Comparing(OpenProgress{Library: folder.library, Folder: folder.folder, Done: done, Total: total})
+			}
+		}
+
 		report, err := scan.Run(ctx, s.catalog, folder.source, scan.Options{
-			Kind: folder.library.Kind, TextFiles: folder.library.TextFiles, Accept: accept,
+			Kind: folder.library.Kind, TextFiles: folder.library.TextFiles, Accept: accept, Comparing: comparing,
 		})
 
 		if watch.Scanned != nil {

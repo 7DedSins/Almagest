@@ -133,7 +133,8 @@ func logResult(ctx context.Context, logger *slog.Logger, result Result) {
 
 	report := result.Report
 	logger.InfoContext(ctx, "scan finished", "folder", id, "new", report.New, "changed", report.Changed,
-		"same", report.Same, "lost", report.Lost, "missing", report.Missing, "problems", len(report.Problems))
+		"same", report.Same, "lost", report.Lost, "missing", report.Missing, "problems", len(report.Problems),
+		"renamed", report.Renamed, "moved", report.Moved)
 
 	if report.Suspect && ctx.Err() == nil {
 		logger.WarnContext(ctx, "scan needs a look", "folder", id, "lost", report.Lost)

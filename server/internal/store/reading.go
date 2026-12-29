@@ -58,9 +58,10 @@ func (c *Catalog) Unread(ctx context.Context, sourceID string, versions map[stri
 
 // FileContent is what a reader found in a file.
 type FileContent struct {
-	Version int    // The number of the reader, at least 1.
-	Problem string // Why the file cannot be read, for people. "" when it is fine.
-	Book    Book   // What the reader found. Only the descriptive fields are used, and Title must not be empty.
+	Version   int    // The number of the reader, at least 1.
+	Problem   string // Why the file cannot be read, for people. "" when it is fine.
+	Book      Book   // What the reader found. Only the descriptive fields are used, and Title must not be empty.
+	QuickHash string // From bookfile.QuickHash. "" when there is none.
 }
 
 // SaveContent saves what a reader found, and that the file is done, all together or nothing. tag is the change tag that the file had when it was
@@ -85,6 +86,26 @@ func (c *Catalog) SaveContent(ctx context.Context, fileID, tag string, content F
 
 		if file.tag != tag {
 			return ErrChanged
+		}
+
+		if !file.edition.Valid {
+			// Before a new book is made: perhaps this is a file that is gone from another folder of the library.
+			old, err := bestMoveFile(ctx, tx, file, sameQuickContent+`
+				AND f.presence IN ('ABSENT_ONCE', 'MISSING') AND ef.edition_id IS NOT NULL`,
+				content.QuickHash, file.size, file.format)
+
+			if err != nil {
+				return err
+			}
+
+			if old != nil {
+				if err := moveFileTo(ctx, tx, file, old.id, ""); err != nil {
+					return err
+				}
+
+				// From here on, this is the old file at its new place. It has a book, so no new one is made.
+				file.id, file.edition = old.id, old.edition
+			}
 		}
 
 		switch {
@@ -120,8 +141,8 @@ func (c *Catalog) SaveContent(ctx context.Context, fileID, tag string, content F
 			}
 		}
 
-		_, err = tx.ExecContext(ctx, "UPDATE files SET read_version = ?, meta_error = ? WHERE id = ?",
-			content.Version, saveText(cleanText(content.Problem)), fileID)
+		_, err = tx.ExecContext(ctx, "UPDATE files SET read_version = ?, meta_error = ?, quick_hash = ? WHERE id = ?",
+			content.Version, saveText(cleanText(content.Problem)), saveText(content.QuickHash), file.id)
 
 		return err
 	})
