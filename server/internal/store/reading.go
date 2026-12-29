@@ -1,0 +1,128 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+)
+
+// This file knows which files were opened already. A file that nobody has opened yet, or that changed since then, is called unread. So a scan can stop
+// at any moment, and the next one goes on with the files that are left.
+
+// unreadFiles is the end of both questions below. ?1 is the id of the source, and ?2 is a JSON text such as {"EPUB":1,"PDF":1}.
+// json_each makes a small table from it, here with the two rows EPUB 1 and PDF 1. A format that is not in it has no reader, so its files are left out.
+// COALESCE gives 0 for a file that was never opened, and 0 is smaller than every number of a reader.
+const unreadFiles = ` FROM files f JOIN json_each(?2) AS reader ON reader.key = f.format
+	WHERE f.source_id = ?1 AND f.presence = 'PRESENT' AND COALESCE(f.read_version, 0) < reader.value`
+
+// CountUnread counts the files that wait to be opened.
+// versions gives the number of the newest reader for each format, for example {"EPUB": 1, "PDF": 1}.
+func (c *Catalog) CountUnread(ctx context.Context, sourceID string, versions map[string]int) (int, error) {
+	data, err := json.Marshal(versions)
+
+	if err != nil {
+		return 0, err
+	}
+
+	var count int
+	err = c.inTx(ctx, true, func(tx *sql.Tx) error {
+		if err := requireID(ctx, tx, "sources", "source", sourceID); err != nil {
+			return err
+		}
+
+		return tx.QueryRowContext(ctx, "SELECT COUNT(*)"+unreadFiles, sourceID, string(data)).Scan(&count)
+	})
+
+	return count, err
+}
+
+// Unread gives the next files that wait to be opened, at most limit. after is the path of the last file of the page before, and "" asks for the first page.
+func (c *Catalog) Unread(ctx context.Context, sourceID string, versions map[string]int, after string, limit int) ([]File, error) {
+	if limit < 1 {
+		return nil, errors.New("an unread file page limit must be at least 1")
+	}
+
+	data, err := json.Marshal(versions)
+
+	if err != nil {
+		return nil, err
+	}
+
+	return readFor(ctx, c, "sources", "source", sourceID,
+		"SELECT "+fileColumns+unreadFiles+" AND f.path > ?3 ORDER BY f.path LIMIT ?4",
+		func(row scanner) (File, error) {
+			return scanFile(row)
+		}, string(data), EncodePath(after), limit)
+}
+
+// FileContent is what a reader found in a file.
+type FileContent struct {
+	Version int    // The number of the reader, at least 1.
+	Problem string // Why the file cannot be read, for people. "" when it is fine.
+	Book    Book   // What the reader found. Only the descriptive fields are used, and Title must not be empty.
+}
+
+// SaveContent saves what a reader found, and that the file is done, all together or nothing. tag is the change tag that the file had when it was
+// opened. With another one in the catalog, the content belongs to an old file, and the answer is ErrChanged.
+func (c *Catalog) SaveContent(ctx context.Context, fileID, tag string, content FileContent) error {
+	if content.Version < 1 {
+		return errors.New("a reader version must be at least 1")
+	}
+
+	values, err := bookValues(content.Book)
+
+	if err != nil {
+		return err
+	}
+
+	return c.inTx(ctx, false, func(tx *sql.Tx) error {
+		file, err := readMoveFile(ctx, tx, fileID)
+
+		if err != nil {
+			return err
+		}
+
+		if file.tag != tag {
+			return ErrChanged
+		}
+
+		switch {
+		case !file.edition.Valid:
+			// One file is one book, also when the file is bad. Otherwise nobody would see that it is there.
+			book, err := addBook(ctx, tx, file.libraryID, values)
+
+			if err != nil {
+				return err
+			}
+
+			edition, err := addEdition(ctx, tx, book.ID, file.format)
+
+			if err != nil {
+				return err
+			}
+
+			if err := linkEditionFile(ctx, tx, edition.ID, fileID, 1); err != nil {
+				return err
+			}
+		case content.Problem == "":
+			// The file was replaced by another good one. The book keeps its id, so everybody keeps their place in it.
+			// After a problem there is no case: nobody learned anything new about the book.
+			var bookID string
+			err := tx.QueryRowContext(ctx, "SELECT book_id FROM editions WHERE id = ?", file.edition.String).Scan(&bookID)
+
+			if err != nil {
+				return err
+			}
+
+			if err := updateBook(ctx, tx, bookID, values); err != nil {
+				return err
+			}
+		}
+
+		_, err = tx.ExecContext(ctx, "UPDATE files SET read_version = ?, meta_error = ? WHERE id = ?",
+			content.Version, saveText(cleanText(content.Problem)), fileID)
+
+		return err
+	})
+}

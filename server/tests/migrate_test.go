@@ -3,6 +3,7 @@ package tests
 import (
 	"database/sql"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/7DedSins/Almagest/server/internal/store"
@@ -40,8 +41,8 @@ func TestMigrate0001Keeps0000(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 0000_empty was already recorded, so applied is []string{"0001_init", "0002_catalog"}.
-	if len(applied) != 2 || applied[0] != "0001_init" || applied[1] != "0002_catalog" {
+	// 0000_empty was already recorded, so applied is []string{"0001_init", "0002_catalog", "0003_reading"}.
+	if !slices.Equal(applied, []string{"0001_init", "0002_catalog", "0003_reading"}) {
 		t.Fatalf("applied = %v", applied)
 	}
 

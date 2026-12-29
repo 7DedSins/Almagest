@@ -118,14 +118,31 @@ func (c *Catalog) AddBook(ctx context.Context, b Book) (Book, error) {
 		return Book{}, err
 	}
 
+	var saved Book
+	err = c.inTx(ctx, false, func(tx *sql.Tx) error {
+		var err error
+		saved, err = addBook(ctx, tx, b.LibraryID, values)
+		return err
+	})
+
+	if err != nil {
+		return Book{}, err
+	}
+
+	return saved, nil
+}
+
+// addBook, updateBook, addEdition and linkEditionFile do their work inside a transaction of the caller, so several of them can be saved together.
+// values come from bookValues.
+func addBook(ctx context.Context, tx *sql.Tx, libraryID string, values []any) (Book, error) {
 	args := append([]any{rand.Text()}, values...)
-	args = append(args, saveTime(time.Now()), b.LibraryID)
+	args = append(args, saveTime(time.Now()), libraryID)
 	// SELECT finds no row when the library does not exist, and then nothing is added. RETURNING gives the saved row back.
-	row := c.db.QueryRowContext(ctx, `INSERT INTO books
+	row := tx.QueryRowContext(ctx, `INSERT INTO books
 		(id, library_id, title, sort_title, identifiers, subtitle, description, language, publisher, published, added_at)
 		SELECT ?, id, ?, ?, ?, ?, ?, ?, ?, ?, ? FROM libraries WHERE id = ? RETURNING `+bookColumns, args...)
 	book, err := scanBook(row)
-	return book, mustExist(err, "library", b.LibraryID)
+	return book, mustExist(err, "library", libraryID)
 }
 
 // UpdateBook brings in what a new scan read from the file. A field that the owner edited keeps the owner's value.
@@ -136,6 +153,12 @@ func (c *Catalog) UpdateBook(ctx context.Context, b Book) error {
 		return err
 	}
 
+	return c.inTx(ctx, false, func(tx *sql.Tx) error {
+		return updateBook(ctx, tx, b.ID, values)
+	})
+}
+
+func updateBook(ctx context.Context, tx *sql.Tx, bookID string, values []any) error {
 	// columns has the same order as bookValues.
 	columns := []string{"title", "sort_title", "identifiers", "subtitle", "description", "language", "publisher", "published"}
 	changes := make([]string, len(columns))
@@ -148,8 +171,8 @@ func (c *Catalog) UpdateBook(ctx context.Context, b Book) error {
 		changes[i] = fmt.Sprintf("%[1]s = CASE WHEN instr(' ' || locked_fields || ' ', ' %[1]s ') > 0 THEN %[1]s ELSE ? END", column)
 	}
 
-	result, err := c.db.ExecContext(ctx, "UPDATE books SET "+strings.Join(changes, ", ")+" WHERE id = ?", append(values, b.ID)...)
-	return mustAffect(result, err, "book", b.ID)
+	result, err := tx.ExecContext(ctx, "UPDATE books SET "+strings.Join(changes, ", ")+" WHERE id = ?", append(values, bookID)...)
+	return mustAffect(result, err, "book", bookID)
 }
 
 // AddEdition gives a book another form, for example "PDF" beside its EPUB. LinkFile then adds the files.
@@ -158,10 +181,25 @@ func (c *Catalog) AddEdition(ctx context.Context, bookID, formatName string) (Ed
 		return Edition{}, fmt.Errorf("unknown format %q", formatName)
 	}
 
+	var edition Edition
+	err := c.inTx(ctx, false, func(tx *sql.Tx) error {
+		var err error
+		edition, err = addEdition(ctx, tx, bookID, formatName)
+		return err
+	})
+
+	if err != nil {
+		return Edition{}, err
+	}
+
+	return edition, nil
+}
+
+func addEdition(ctx context.Context, tx *sql.Tx, bookID, formatName string) (Edition, error) {
 	e := Edition{ID: rand.Text(), BookID: bookID, Format: formatName,
 		AddedAt: time.Now().UTC().Truncate(time.Millisecond), Files: []EditionFile{}}
 	// As in AddSource: no book, no row.
-	result, err := c.db.ExecContext(ctx, `INSERT INTO editions (id, book_id, format, added_at)
+	result, err := tx.ExecContext(ctx, `INSERT INTO editions (id, book_id, format, added_at)
 		SELECT ?, id, ?, ? FROM books WHERE id = ?`, e.ID, e.Format, saveTime(e.AddedAt), e.BookID)
 
 	if err := mustAffect(result, err, "book", e.BookID); err != nil {
@@ -200,24 +238,28 @@ func (c *Catalog) LinkFile(ctx context.Context, editionID, fileID string, positi
 			return fmt.Errorf("edition %q and file %q belong to different libraries", editionID, fileID)
 		}
 
-		// file_id is the key, so a file that is already linked gives a conflict. Then only the position changes,
-		// and only when the edition is the same. Otherwise nothing changes and count is 0.
-		result, err := tx.ExecContext(ctx, `INSERT INTO edition_files (edition_id, file_id, position) VALUES (?, ?, ?)
-			ON CONFLICT (file_id) DO UPDATE SET position = excluded.position
-			WHERE edition_files.edition_id = excluded.edition_id`, editionID, fileID, position)
-
-		if err != nil {
-			return err
-		}
-
-		count, err := result.RowsAffected()
-
-		if err == nil && count == 0 {
-			return fmt.Errorf("file %q already belongs to another edition", fileID)
-		}
-
-		return err
+		return linkEditionFile(ctx, tx, editionID, fileID, position)
 	})
+}
+
+func linkEditionFile(ctx context.Context, tx *sql.Tx, editionID, fileID string, position int) error {
+	// file_id is the key, so a file that is already linked gives a conflict. Then only the position changes,
+	// and only when the edition is the same. Otherwise nothing changes and count is 0.
+	result, err := tx.ExecContext(ctx, `INSERT INTO edition_files (edition_id, file_id, position) VALUES (?, ?, ?)
+		ON CONFLICT (file_id) DO UPDATE SET position = excluded.position
+		WHERE edition_files.edition_id = excluded.edition_id`, editionID, fileID, position)
+
+	if err != nil {
+		return err
+	}
+
+	count, err := result.RowsAffected()
+
+	if err == nil && count == 0 {
+		return fmt.Errorf("file %q already belongs to another edition", fileID)
+	}
+
+	return err
 }
 
 // Book gives one book with its editions and their files in order. All its questions see the same state of the database.

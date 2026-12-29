@@ -133,7 +133,7 @@ func TestUpgradeFailsThenWorks(t *testing.T) {
 	snapshotExec(t, db, "DROP TABLE series")
 	applied, err := store.Migrate(db, path, logger)
 
-	if err != nil || !slices.Equal(applied, []string{"0001_init", "0002_catalog"}) {
+	if err != nil || !slices.Equal(applied, []string{"0001_init", "0002_catalog", "0003_reading"}) {
 		t.Fatalf("applied = %v, error = %v", applied, err)
 	}
 
@@ -262,7 +262,7 @@ func TestUpgradeTwoAtOnce(t *testing.T) {
 				a, b = b, a
 			}
 
-			if !slices.Equal(a.applied, []string{"0000_empty", "0001_init", "0002_catalog"}) || b.applied != nil {
+			if !slices.Equal(a.applied, []string{"0000_empty", "0001_init", "0002_catalog", "0003_reading"}) || b.applied != nil {
 				t.Fatalf("applied = %#v, %#v, want all three versions and nil", a.applied, b.applied)
 			}
 		})
@@ -456,7 +456,7 @@ func TestSnapshotNewDatabase(t *testing.T) {
 	logger, _ := snapshotLogger()
 	applied, err := store.Migrate(db, path, logger)
 
-	if err != nil || !slices.Equal(applied, []string{"0000_empty", "0001_init", "0002_catalog"}) {
+	if err != nil || !slices.Equal(applied, []string{"0000_empty", "0001_init", "0002_catalog", "0003_reading"}) {
 		t.Fatalf("applied = %v, error = %v", applied, err)
 	}
 

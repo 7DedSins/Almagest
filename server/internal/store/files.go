@@ -81,7 +81,7 @@ func (c *Catalog) SaveFiles(ctx context.Context, sourceID string, found []FoundF
 				// The content changed. What was read from the old content is wrong now and is read again later.
 				_, err = tx.ExecContext(ctx, `UPDATE files SET size = ?, mtime = ?, last_seen_at = ?,
 					presence = 'PRESENT', change_tag = ?, format = ?, sha256 = NULL, koreader_hash = NULL,
-					duration_seconds = NULL, meta_error = NULL WHERE id = ?`, f.Size, mtime, now, f.Tag, f.Format, id)
+					duration_seconds = NULL, meta_error = NULL, read_version = NULL WHERE id = ?`, f.Size, mtime, now, f.Tag, f.Format, id)
 
 				if err != nil {
 					return err

@@ -42,7 +42,7 @@ func TestRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	for _, applied := range []string{`["0000_empty","0001_init","0002_catalog"]`, "null"} {
+	for _, applied := range []string{`["0000_empty","0001_init","0002_catalog","0003_reading"]`, "null"} {
 		env := almagestEnv(addr, dataDir)
 		cmd := exec.Command(exe, "serve")
 		cmd.Dir, cmd.Env = workDir, env

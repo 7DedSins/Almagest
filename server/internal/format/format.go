@@ -117,8 +117,30 @@ func Get(name string) (Format, bool) {
 // ByName finds the format of a file by its ending. "Herbert/Dune.EPUB" gives EPUB, and "cover.jpg" gives false.
 // It reads no file, so a scan of slow storage needs only the names.
 func ByName(name string) (Format, bool) {
-	// base is "dune.epub", the last part of the path in lower case.
-	base := strings.ToLower(path.Base(name))
+	found, length := longestEnding(path.Base(name))
+
+	return found, length > 0
+}
+
+// Title makes a title from a file name, for a book that does not say its own: "Herbert/Dune.kepub.epub" gives "Dune".
+func Title(name string) string {
+	base := path.Base(name)
+	_, length := longestEnding(base)
+
+	if length > 0 {
+		// This cuts the original name and not the one in lower case. "İ" has 2 bytes and becomes 3 in lower case, but an ending always keeps its length.
+		if title := strings.TrimSpace(base[:len(base)-length]); title != "" {
+			return title
+		}
+	}
+
+	return base
+}
+
+// longestEnding finds the format of a file name, and the length of its ending: "Dune.EPUB" gives EPUB and 5. No format gives 0.
+func longestEnding(base string) (Format, int) {
+	// lower is "dune.epub".
+	lower := strings.ToLower(base)
 	var found Format
 	longest := 0
 
@@ -126,13 +148,13 @@ func ByName(name string) (Format, bool) {
 		for _, ending := range f.Endings {
 			// "x.kepub.epub" ends with ".epub" and with ".kepub.epub". The longer one is KEPUB, and it wins.
 			// A file that is only called ".epub" has no name before the ending. It is a hidden file, not a book.
-			if strings.HasSuffix(base, ending) && len(base) > len(ending) && len(ending) > longest {
+			if strings.HasSuffix(lower, ending) && len(base) > len(ending) && len(ending) > longest {
 				found, longest = f, len(ending)
 			}
 		}
 	}
 
-	return found, longest > 0
+	return found, longest
 }
 
 // Check compares the first bytes of a file with its format. The file stays in the library whatever the answer is.

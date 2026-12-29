@@ -120,7 +120,7 @@ func TestDataDirMigrateAndReopen(t *testing.T) {
 	logger, _ := snapshotLogger()
 	applied, err := store.Migrate(db, path, logger)
 
-	if err != nil || !slices.Equal(applied, []string{"0000_empty", "0001_init", "0002_catalog"}) {
+	if err != nil || !slices.Equal(applied, []string{"0000_empty", "0001_init", "0002_catalog", "0003_reading"}) {
 		t.Fatalf("first migration = %v, error = %v", applied, err)
 	}
 
