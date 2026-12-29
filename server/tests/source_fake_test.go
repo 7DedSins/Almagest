@@ -15,6 +15,8 @@ type fakeSource struct {
 	*memorySource
 	mu          sync.Mutex
 	plans       map[string]*fakePlan
+	folders     map[string]*fakePlan
+	listed      []string
 	sequences   map[string][]*fakePlan
 	calls       map[string]int
 	inside      int
@@ -37,9 +39,17 @@ func newFakeSource() *fakeSource {
 	return &fakeSource{
 		memorySource: newMemorySourceCase(nil).src.(*memorySource),
 		plans:        make(map[string]*fakePlan),
+		folders:      make(map[string]*fakePlan),
 		sequences:    make(map[string][]*fakePlan),
 		calls:        make(map[string]int),
 	}
+}
+
+// setFolder gives one folder its own plan, for example an error for "shelf" only.
+func (f *fakeSource) setFolder(dir string, plan fakePlan) {
+	f.mu.Lock()
+	f.folders[dir] = &plan
+	f.mu.Unlock()
 }
 
 // setSequence gives every call its own plan: the first plan for the first call. The last one stays for all later calls.
@@ -169,7 +179,25 @@ func (f *fakeSource) Probe(ctx context.Context) (source.ProbeResult, error) {
 }
 
 func (f *fakeSource) List(ctx context.Context, dir string, page func([]source.Entry) error) error {
-	plan := f.begin("List", 0)
+	f.mu.Lock()
+	f.listed = append(f.listed, dir)
+	plan := f.folders[dir]
+	f.mu.Unlock()
+
+	if plan == nil {
+		plan = f.begin("List", 0)
+	} else {
+		f.mu.Lock()
+		f.calls[fakePlanKey("List", 0)]++
+		f.inside++
+
+		if f.inside > f.highest {
+			f.highest = f.inside
+		}
+
+		f.mu.Unlock()
+	}
+
 	defer f.end()
 
 	if err := f.answer(plan); err != nil {
@@ -220,6 +248,12 @@ func (f *fakeSource) List(ctx context.Context, dir string, page func([]source.En
 	}
 
 	return ctx.Err()
+}
+
+func (f *fakeSource) listedDirs() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.listed...)
 }
 
 func (f *fakeSource) Open(ctx context.Context, name string) (source.File, error) {
