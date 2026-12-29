@@ -8,8 +8,8 @@ import "time"
 type Limits struct {
 	Read   int64         // Bytes that may be read from the storage for one book.
 	Time   time.Duration // From Open until the last read.
-	Block  int           // Bytes in one question to the storage.
-	Blocks int           // Blocks that are remembered. 16 blocks of 64 KB are 1 MB of memory for each open book.
+	Block  int           // Bytes in one question to the storage. The last block of a file can be almost twice as long.
+	Blocks int           // Blocks that are remembered. 16 blocks of 64 KB are about 1 MB of memory for each open book.
 
 	// These are for ZIP files. An EPUB is one.
 	Entries   int   // Parts in one ZIP, folders included.

@@ -144,11 +144,16 @@ func (f *File) ReadAt(p []byte, off int64) (int, error) {
 
 	// n is the number of bytes that are in p already.
 	n := 0
+	blockSize := int64(f.limits.Block)
+	// A file of 200,000 bytes has 3 full blocks of 65,536 and a rest of 3,392. The last block begins at 131,072 and takes the rest with it. So the end of
+	// a file, where a ZIP has its table of contents, is always one question.
+	lastStart := max(0, (f.size/blockSize-1)*blockSize)
 
 	for n < len(p) && off < f.size {
-		// Place 70,000 is in the block that starts at 65,536. There it is byte 4,464, the rest of the division.
-		within := off % int64(f.limits.Block)
-		data, err := f.readBlock(off - within)
+		// Place 70,000 is in the block that starts at 65,536, and there it is byte 4,464. Place 199,000 of that file is in the last block.
+		start := min(off-off%blockSize, lastStart)
+		within := off - start
+		data, err := f.readBlock(start)
 
 		if err != nil {
 			f.failure = err
@@ -176,8 +181,13 @@ func (f *File) readBlock(start int64) ([]byte, error) {
 		return hit.Value.(block).data, nil
 	}
 
-	// In a file of 65,546 bytes, the second block has only 10.
-	length := min(int64(f.limits.Block), f.size-start)
+	// From the start of the last block, fewer than two blocks are left. It takes everything. All others have the full length and no more.
+	length := f.size - start
+	blockSize := int64(f.limits.Block)
+
+	if length/blockSize >= 2 {
+		length = blockSize
+	}
 
 	if f.usage.Bytes+length > f.limits.Read {
 		return nil, &BookError{Kind: ErrLimit, Detail: fmt.Sprintf("more than %d bytes would have to be read", f.limits.Read)}
@@ -233,7 +243,7 @@ func (f *File) Close() error {
 	}
 
 	f.failure = fs.ErrClosed
-	// A closed File may stay in memory for a while. Its 1 MB of blocks need not.
+	// A closed File may stay in memory for a while. Its blocks, 1 MB and more, need not.
 	f.blocks = nil
 	f.recent.Init()
 	return f.src.Close()

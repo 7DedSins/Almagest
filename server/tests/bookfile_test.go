@@ -3,10 +3,14 @@ package tests
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/binary"
+	"encoding/hex"
 	"errors"
 	"io"
 	"io/fs"
 	"math/rand"
+	"strings"
 	"sync"
 	"testing"
 	"testing/synctest"
@@ -179,8 +183,19 @@ func TestBookReadAtBorders(t *testing.T) {
 	wantQuestions(t, file, 0, 0)
 	wantBook(t, file, 8, 2, "ij", nil)
 	wantBook(t, file, 8, 3, "ij", io.EOF)
-	// The last block has only 2 bytes.
-	wantQuestions(t, file, 1, 2)
+	// Blocks have 4 bytes, and the last one also takes the rest: "efghij".
+	wantQuestions(t, file, 1, 6)
+	wantBook(t, file, 4, 6, "efghij", nil)
+	wantQuestions(t, file, 1, 6)
+	wantBook(t, file, 3, 1, "d", nil)
+	wantQuestions(t, file, 2, 10)
+
+	// A file with fewer than two full blocks is one block, and one with exactly two has two.
+	for content, questions := range map[string]int{"abc": 1, "abcd": 1, "abcdefg": 1, "abcdefgh": 2, "abcdefghi": 2} {
+		file := openBook(t, t.Context(), fakeBook(content), smallLimits())
+		wantBook(t, file, 0, len(content), content, nil)
+		wantQuestions(t, file, questions, int64(len(content)))
+	}
 
 	empty := openBook(t, t.Context(), fakeBook(""), smallLimits())
 	wantBook(t, empty, 0, 1, "", io.EOF)
@@ -490,6 +505,44 @@ func TestBookCloseEndsHangingRead(t *testing.T) {
 		close(release)
 		synctest.Wait()
 	})
+}
+
+func TestBookQuickHash(t *testing.T) {
+	hash := func(content string) string {
+		t.Helper()
+		file := openBook(t, t.Context(), fakeBook(content), bookfile.DefaultLimits())
+		got, err := file.QuickHash()
+		storeOK(t, err)
+
+		// One question for a small file and two for all others, however large they are.
+		if want := 1 + len(content)/(128<<10); content != "" && file.Usage().Questions != min(want, 2) {
+			t.Errorf("%d bytes needed %d questions, want %d", len(content), file.Usage().Questions, min(want, 2))
+		}
+
+		return got
+	}
+	// The sums come from the rule in words, worked out here a second time: the size in 8 bytes, then the two ends or everything.
+	sum := func(size int, parts ...string) string {
+		all := sha256.Sum256(append(binary.BigEndian.AppendUint64(nil, uint64(size)), strings.Join(parts, "")...))
+		return hex.EncodeToString(all[:])
+	}
+	random := rand.New(rand.NewSource(1))
+	data := make([]byte, 1_000_000)
+	random.Read(data)
+	text := string(data)
+	storeWant(t, hash(""), "")
+	storeWant(t, hash("abc"), sum(3, "abc"))
+	storeWant(t, hash(text[:131_072]), sum(131_072, text[:131_072]))
+	storeWant(t, hash(text[:131_073]), sum(131_073, text[:65_536], text[131_073-65_536:131_073]))
+	storeWant(t, hash(text), sum(1_000_000, text[:65_536], text[1_000_000-65_536:]))
+	storeWant(t, hash(text[:131_071]), sum(131_071, text[:131_071]))
+
+	// The storage fails at the second end. Half a fingerprint is none.
+	fake := fakeBook(text)
+	fake.setSequence("ReadAt", fakePlan{}, fakePlan{err: errStorage, remaining: -1})
+	got, err := openBook(t, t.Context(), fake, bookfile.DefaultLimits()).QuickHash()
+	storeWant(t, got, "")
+	wantNoBlame(t, err, errStorage)
 }
 
 // TestBookParallelReads is mostly for the race detector.

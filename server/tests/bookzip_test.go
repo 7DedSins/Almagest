@@ -268,8 +268,8 @@ func TestZipMillionEntries(t *testing.T) {
 	runtime.ReadMemStats(&after)
 	wantBookError(t, err, bookfile.ErrLimit)
 
-	// 4 MB are 4,194,304 bytes. One block more may be read at the border.
-	if got := file.Usage().Bytes; got > 4<<20+64<<10 {
+	// 4 MB are 4,194,304 bytes. The last block of the file, up to 128 KB, comes on top.
+	if got := file.Usage().Bytes; got > 4<<20+128<<10 {
 		t.Errorf("read %d bytes before the refusal, want about 4 MB", got)
 	}
 
