@@ -1,0 +1,39 @@
+// Package bookfile is the safe way into a book. Strangers made these files, and they often lie on a slow cloud drive. So it asks the storage as
+// rarely as possible, and it refuses files that are broken or made to fill the memory. It never blames a book for a mistake of the storage.
+package bookfile
+
+import "time"
+
+// Limits is the only table of limits for opening books. Every format that Almagest learns to read adds its limits here.
+type Limits struct {
+	Read   int64         // Bytes that may be read from the storage for one book.
+	Time   time.Duration // From Open until the last read.
+	Block  int           // Bytes in one question to the storage.
+	Blocks int           // Blocks that are remembered. 16 blocks of 64 KB are 1 MB of memory for each open book.
+
+	// These are for ZIP files. An EPUB is one.
+	Entries   int   // Parts in one ZIP, folders included.
+	Directory int64 // Bytes for the table of contents, the search for it included.
+	Unpacked  int64 // All parts together after unpacking.
+	Part      int64 // One part after unpacking.
+	Ratio     int64 // 200 means: unpacked, a part may be 200 times as large as packed.
+	RatioFrom int64 // Smaller parts are not checked for Ratio. A short text with many spaces also packs very well.
+}
+
+// DefaultLimits gives the limits for real books. Tests use smaller ones.
+func DefaultLimits() Limits {
+	return Limits{
+		// 64 << 20 is 64 times 1,048,576 bytes, so 64 MB. << 10 stands for KB, and << 30 for GB.
+		Read:   64 << 20,
+		Time:   2 * time.Minute,
+		Block:  64 << 10,
+		Blocks: 16,
+
+		Entries:   20_000,
+		Directory: 4 << 20,
+		Unpacked:  2 << 30,
+		Part:      256 << 20,
+		Ratio:     200,
+		RatioFrom: 1 << 20,
+	}
+}
