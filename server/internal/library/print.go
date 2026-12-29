@@ -72,11 +72,13 @@ func WriteResult(w io.Writer, r Result, header bool) {
 	writeProblems(w, report.Problems)
 }
 
+// fileCount is a number paired with the words to print after it, such as 3 and "text files".
 type fileCount struct {
 	number int
 	label  string
 }
 
+// writeCounts writes counts such as "3 text files, 2 other files". A count of zero is left out.
 func writeCounts(w io.Writer, prefix string, counts []fileCount) {
 	var parts []string
 
@@ -103,6 +105,7 @@ func writeFailure(w io.Writer, err error) {
 	fmt.Fprintf(w, "  %s: %s. Nothing was marked\n", label, TerminalText(err.Error()))
 }
 
+// writeProblems writes the number of places that could not be seen, followed by their problems.
 func writeProblems(w io.Writer, problems []scan.Problem) {
 	if len(problems) == 0 {
 		return
@@ -112,6 +115,7 @@ func writeProblems(w io.Writer, problems []scan.Problem) {
 	writeProblemList(w, problems)
 }
 
+// writeProblemList writes the path and reason for each problem it shows.
 func writeProblemList(w io.Writer, problems []scan.Problem) {
 	// With 12 problems, show the first 10 and count the other 2 below.
 	for _, problem := range problems[:min(len(problems), 10)] {
@@ -208,10 +212,45 @@ func WriteFiles(w io.Writer, files []store.File) {
 	}
 }
 
-// WriteTitles writes each title with the path of its file in parentheses.
+// WriteTitles writes each title, its authors and first series, and the path of its file in parentheses.
 func WriteTitles(w io.Writer, files []store.TitledFile) {
 	for _, file := range files {
-		fmt.Fprintf(w, "    %s (%s)\n", TerminalText(file.Title), TerminalText(file.Path))
+		parts := []string{TerminalText(file.Title)}
+
+		if len(file.Authors) != 0 {
+			parts = append(parts, titleAuthors(file.Authors))
+		}
+
+		if file.Series.Name != "" {
+			series := TerminalText(file.Series.Name)
+
+			if file.Series.Number != "" {
+				series += " " + file.Series.Number
+			}
+
+			parts = append(parts, series)
+		}
+
+		fmt.Fprintf(w, "    %s (%s)\n", strings.Join(parts, ", "), TerminalText(file.Path))
+	}
+}
+
+// titleAuthors gives "A and B" or "A, B and C". When there are more than three names, it counts the rest.
+func titleAuthors(authors []string) string {
+	names := make([]string, min(len(authors), 3))
+
+	for i := range names {
+		names[i] = TerminalText(authors[i])
+	}
+
+	switch len(authors) {
+	case 1:
+		return names[0]
+	case 2, 3:
+		last := len(names) - 1
+		return strings.Join(names[:last], ", ") + " and " + names[last]
+	default:
+		return fmt.Sprintf("%s and %d more", strings.Join(names, ", "), len(authors)-3)
 	}
 }
 
