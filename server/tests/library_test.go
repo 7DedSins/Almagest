@@ -521,9 +521,10 @@ func TestTimetableLog(t *testing.T) {
 		cfg.Libraries = cfg.Libraries[:1]
 		cfg.Scan = config.Schedule{Every: time.Hour}
 		tt := startTimetable(t, dir, cfg)
-		tt.fakes["novels"].empty = true
+		novels := tt.fakes["novels"]
+		novels.change(func() { novels.empty = true })
 		time.Sleep(time.Hour + time.Minute)
-		tt.fakes["novels"].unreachable = true
+		novels.change(func() { novels.unreachable = true })
 		time.Sleep(time.Hour)
 		tt.stop()
 		log := tt.log.String()

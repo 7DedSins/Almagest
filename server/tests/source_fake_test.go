@@ -45,6 +45,13 @@ func newFakeSource() *fakeSource {
 	}
 }
 
+// change is for a test that changes the source while a scan in another goroutine may read it.
+func (f *fakeSource) change(work func()) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	work()
+}
+
 // setFolder gives one folder its own plan, for example an error for "shelf" only.
 func (f *fakeSource) setFolder(dir string, plan fakePlan) {
 	f.mu.Lock()
