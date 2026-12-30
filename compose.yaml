@@ -8,6 +8,7 @@ services:
     image: almagest
     ports:
       # Every device in your network can open http://<this computer>:5200
+      # Making the account needs a code that only you can get. See "Make your account" in the README.
       - "5200:8080"
     volumes:
       - almagest-data:/data

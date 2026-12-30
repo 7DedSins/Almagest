@@ -287,7 +287,7 @@ func TestReadingUpgrade(t *testing.T) {
 	db, c, s := contentSetup(t, "a.epub", "b.pdf")
 	b, err := c.AddBook(t.Context(), store.Book{LibraryID: s.LibraryID, Title: "By hand"})
 	storeOK(t, err)
-	// This takes the last migration back, so the database is as the version before made it.
+	// This takes the last two migrations back, so the database is as the version before made it.
 	catalogExec(t, db, "DROP INDEX files_quick_hash")
 	before := storeFiles(t, c, s.ID)
 	catalogExec(t, db, "ALTER TABLE files DROP COLUMN quick_hash")
@@ -295,13 +295,14 @@ func TestReadingUpgrade(t *testing.T) {
 	catalogExec(t, db, "ALTER TABLE books DROP COLUMN cover_ratio")
 	catalogExec(t, db, "ALTER TABLE books DROP COLUMN cover_from")
 	catalogExec(t, db, "DROP TABLE folder_covers")
-	catalogExec(t, db, "DELETE FROM schema_migrations WHERE version = '0003_reading'")
+	catalogExec(t, db, "DROP TABLE setup_code")
+	catalogExec(t, db, "DELETE FROM schema_migrations WHERE version IN ('0003_reading', '0004_accounts')")
 	var path string
 	storeOK(t, db.QueryRow("SELECT file FROM pragma_database_list WHERE name = 'main'").Scan(&path))
 	logger, _ := snapshotLogger()
 	applied, err := store.Migrate(db, path, logger)
 	storeOK(t, err)
-	storeWant(t, applied, []string{"0003_reading"})
+	storeWant(t, applied, []string{"0003_reading", "0004_accounts"})
 	expectSnapshot(t, path, "0003_reading")
 	storeWant(t, storeFiles(t, c, s.ID), before)
 	wantUnread(t, c, s.ID, firstReaders, "a.epub", "b.pdf")

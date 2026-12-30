@@ -31,5 +31,9 @@ page is a placeholder, and books cannot be opened yet.
 - Covers come from inside EPUB files, or from a picture such as `cover.jpg` in the folder of the
   book. Small copies are saved in `/data/derived`. They are not shown anywhere yet.
 - A renamed or moved ebook keeps its book, with your place in it. A renamed folder does too.
+- Your account: `almagest setup` prints a code, and with it you choose your user name and password. The
+  password is saved as an Argon2id hash. You cannot sign in yet.
+- Everything under `/api` needs an account. A reverse proxy must be named in the setting
+  `server.trusted_proxies`.
 - A disk or cloud drive that is off never empties your library. A file is missing only after
   two scans, and when many are gone at once, you are asked first.

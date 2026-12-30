@@ -10,6 +10,7 @@ services:
     user: "65532:65532"
     ports:
       # Only this computer can open it. Put a reverse proxy with HTTPS or a VPN in front.
+      # A reverse proxy must be in the settings file. See "Protect it" in the README.
       - "127.0.0.1:5200:8080"
     volumes:
       - almagest-data:/data

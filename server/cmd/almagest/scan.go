@@ -4,11 +4,8 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"os"
-	"os/signal"
 	"strconv"
 	"strings"
-	"syscall"
 
 	"github.com/7DedSins/Almagest/server/internal/config"
 	"github.com/7DedSins/Almagest/server/internal/library"
@@ -52,11 +49,8 @@ func scanCommand(args []string, out, errOut io.Writer) int {
 	}
 
 	// Ctrl+C and SIGTERM both cancel a scan in progress.
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	ctx, stop := commandContext()
 	defer stop()
-	// The first Ctrl+C cancels. The second can exit immediately.
-	stopAfterSignal := context.AfterFunc(ctx, stop)
-	defer stopAfterSignal()
 
 	db, _, err := store.Open(cfg.DataDir)
 

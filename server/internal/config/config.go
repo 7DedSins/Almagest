@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/netip"
 	"os"
 	"slices"
 	"strings"
@@ -17,6 +18,8 @@ type Config struct {
 	Listen string
 	// DataDir is "/data" by default. Load does not check it. store.Open does, when the server starts.
 	DataDir string
+	// TrustedProxies are the reverse proxies of the owner. Only they may say who the real visitor is. It is nil without a proxy.
+	TrustedProxies []netip.Prefix
 
 	// Libraries is nil without a settings file. Storages has the cloud and network drives by name.
 	Libraries []Library
@@ -28,7 +31,8 @@ type Config struct {
 // fileConfig is the shape of the YAML file. A key with no field here is refused.
 type fileConfig struct {
 	Server struct {
-		Listen string `yaml:"listen"`
+		Listen         string   `yaml:"listen"`
+		TrustedProxies []string `yaml:"trusted_proxies"`
 	} `yaml:"server"`
 	Data struct {
 		Dir string `yaml:"dir"`
@@ -39,8 +43,10 @@ type fileConfig struct {
 	Scan *string `yaml:"scan"`
 }
 
+const trustedProxiesEnv = "ALMAGEST_SERVER_TRUSTED_PROXIES"
+
 // known is every variable this program reads. The error message prints it in this order.
-var known = []string{"ALMAGEST_CONFIG", "ALMAGEST_DATA_DIR", "ALMAGEST_SERVER_LISTEN"}
+var known = []string{"ALMAGEST_CONFIG", "ALMAGEST_DATA_DIR", "ALMAGEST_SERVER_LISTEN", trustedProxiesEnv}
 
 // Load returns the settings. The default comes first, the file replaces it, the environment replaces both.
 // With listen ":9090" in the file and ALMAGEST_SERVER_LISTEN=":7070", Listen is ":7070".
@@ -68,6 +74,12 @@ func Load() (Config, error) {
 			cfg.DataDir = file.Data.Dir
 		}
 
+		cfg.TrustedProxies, err = parseTrustedProxies("server.trusted_proxies", file.Server.TrustedProxies)
+
+		if err != nil {
+			return Config{}, fmt.Errorf("%s: %w", path, err)
+		}
+
 		if err := cfg.loadLibraries(file); err != nil {
 			return Config{}, fmt.Errorf("%s: %w", path, err)
 		}
@@ -81,7 +93,51 @@ func Load() (Config, error) {
 		cfg.DataDir = v
 	}
 
+	if v := os.Getenv(trustedProxiesEnv); v != "" {
+		proxies, err := parseTrustedProxies(trustedProxiesEnv, strings.Split(v, ","))
+
+		if err != nil {
+			return Config{}, err
+		}
+
+		// The variable replaces the list of the file. It does not add to it.
+		cfg.TrustedProxies = proxies
+	}
+
 	return cfg, nil
+}
+
+// parseTrustedProxies reads "172.18.0.2" as the range 172.18.0.2/32, which has one address, and "172.18.0.5/16" as 172.18.0.0/16.
+// setting is the name for the error message.
+func parseTrustedProxies(setting string, entries []string) ([]netip.Prefix, error) {
+	var proxies []netip.Prefix
+
+	for _, entry := range entries {
+		// "10.0.0.1, 10.0.0.2" in the variable gives the entries "10.0.0.1" and " 10.0.0.2".
+		text := strings.TrimSpace(entry)
+
+		if addr, err := netip.ParseAddr(text); err == nil && addr.Zone() == "" {
+			// "::ffff:10.0.0.1" becomes "10.0.0.1", so BitLen gives 32.
+			addr = addr.Unmap()
+			proxies = append(proxies, netip.PrefixFrom(addr, addr.BitLen()))
+			continue
+		}
+
+		prefix, err := netip.ParsePrefix(text)
+
+		if err != nil || prefix.Addr().Is4In6() {
+			return nil, fmt.Errorf("%s entry %q is not an address such as 172.18.0.2 or a range such as 172.18.0.0/16", setting, entry)
+		}
+
+		// "0.0.0.0/0" means every address there is.
+		if prefix.Bits() == 0 {
+			return nil, fmt.Errorf("%s entry %q trusts everybody", setting, entry)
+		}
+
+		proxies = append(proxies, prefix.Masked())
+	}
+
+	return proxies, nil
 }
 
 // checkEnvironment refuses a variable such as ALMAGEST_DATA_DIRR.

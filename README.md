@@ -12,8 +12,8 @@ a cloud drive. A storage outage never looks like an empty library, and never
 costs you your place in a book.
 
 > **Status: early development. There is nothing to install yet.**
-> A command lists the book files in your folders. The web page is still a
-> placeholder, and books cannot be opened yet.
+> A command lists the book files in your folders, and you can make your account.
+> The web page is still a placeholder, and books cannot be opened yet.
 
 ---
 
@@ -78,6 +78,52 @@ docker compose up -d
 ```
 
 Then open <http://localhost:5200>. You will see the placeholder page.
+
+### Make your account
+
+The first account needs a code, so that no stranger can be faster than you. Only somebody who
+can run commands on your server gets one:
+
+```sh
+docker compose exec almagest /almagest setup
+```
+
+The code is valid for 1 hour and for one account. Lost it? Run the command again. Until the web
+page can do it, send the code with a user name and a password of at least 8 characters. In
+PowerShell:
+
+```powershell
+$account = @{ code = Read-Host "Code"; username = Read-Host "User name"; password = Read-Host "Password" } | ConvertTo-Json
+Invoke-RestMethod http://localhost:5200/api/v1/auth/setup -Method Post -ContentType "application/json; charset=utf-8" -Body ([Text.Encoding]::UTF8.GetBytes($account))
+```
+
+On Linux and macOS (here the password cannot have the signs `"` and `\`):
+
+```sh
+printf 'Code: '; read -r code; printf 'User name: '; read -r name; printf 'Password: '; read -rs password
+printf '{"code":"%s","username":"%s","password":"%s"}' "$code" "$name" "$password" |
+  curl http://localhost:5200/api/v1/auth/setup -H 'Content-Type: application/json' --data-binary @-
+```
+
+You cannot sign in with it yet. That comes next.
+
+### Protect it
+
+Almagest works over plain HTTP. Then everybody on the way, for example in the same Wi-Fi, can read
+your password. That is your decision at home. From outside, use a VPN such as Tailscale or
+WireGuard, or a reverse proxy with HTTPS, and do not open the port to the internet.
+
+**A reverse proxy must be in the settings.** Otherwise Almagest cannot tell your visitors apart, so it
+refuses every request to its API that comes through the proxy. The log then shows the address to enter:
+
+```yaml
+server:
+  trusted_proxies:
+    - 172.18.0.2          # one address, or a range such as 172.18.0.0/16
+```
+
+`tailscale serve` is a reverse proxy too. The normal Tailscale address of your server needs no setting.
+Enter only addresses that nobody but your proxy can use: Almagest believes what they say.
 
 ### List your books
 
@@ -222,6 +268,7 @@ YAML file named by `ALMAGEST_CONFIG`. The variable wins over the file.
 | Variable | In the file | Default | Meaning |
 |---|---|---|---|
 | `ALMAGEST_SERVER_LISTEN` | `server.listen` | `:8080` | Address and port to listen on |
+| `ALMAGEST_SERVER_TRUSTED_PROXIES` | `server.trusted_proxies` | none | Your reverse proxies: addresses or ranges. In the variable with commas between them |
 | `ALMAGEST_DATA_DIR` | `data.dir` | `/data` | Folder for everything Almagest saves. A full path to a folder that exists |
 
 Only the file can have these:

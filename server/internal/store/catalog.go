@@ -126,7 +126,12 @@ func (c *Catalog) Source(ctx context.Context, id string) (Source, error) {
 
 // inTx runs work inside a transaction: all its changes are saved together, or none are.
 func (c *Catalog) inTx(ctx context.Context, readOnly bool, work func(*sql.Tx) error) error {
-	tx, err := c.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: readOnly})
+	return inTx(ctx, c.db, readOnly, work)
+}
+
+// inTx is the same for everything that has SQL. Accounts uses it too.
+func inTx(ctx context.Context, db *sql.DB, readOnly bool, work func(*sql.Tx) error) error {
+	tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: readOnly})
 
 	if err != nil {
 		return err
