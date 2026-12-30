@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/7DedSins/Almagest/server/internal/account"
+	"github.com/7DedSins/Almagest/server/internal/library"
 	"github.com/7DedSins/Almagest/server/internal/store"
 )
 
@@ -42,6 +43,8 @@ type Options struct {
 	DB       *sql.DB
 	Accounts *account.Service
 	Catalog  *store.Catalog
+	// Libraries adds, changes and scans them.
+	Libraries *library.Service
 	// DataDir is "/data". The covers are below it, in derived/covers.
 	DataDir string
 	// Pages is the web app. It gets every address that is not in the table and not under /api.
@@ -88,6 +91,10 @@ func (s *Server) Routes() []Route {
 		{"GET", "/api/v1/home", SignedIn, s.home},
 		{"GET", "/api/v1/libraries", SignedIn, s.libraries},
 		{"GET", "/api/v1/libraries/{id}", SignedIn, s.library},
+		{"POST", "/api/v1/folders", Owner, s.folders},
+		{"POST", "/api/v1/libraries", Owner, s.addLibrary},
+		{"PATCH", "/api/v1/libraries/{id}", Owner, s.renameLibrary},
+		{"DELETE", "/api/v1/libraries/{id}", Owner, s.removeLibrary},
 		{"GET", "/api/v1/books", SignedIn, s.books},
 		{"GET", "/api/v1/books/{id}", SignedIn, s.book},
 		{"GET", "/api/v1/authors", SignedIn, s.groups((*store.Catalog).Authors)},

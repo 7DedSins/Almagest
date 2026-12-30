@@ -4,9 +4,6 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
-	"strings"
-	"unicode"
-	"unicode/utf8"
 
 	"github.com/7DedSins/Almagest/server/internal/store"
 )
@@ -31,7 +28,7 @@ func (s *Service) SignIn(ctx context.Context, username, password, kind, label st
 		label = "Browser"
 	}
 
-	if !validLabel(label) {
+	if !store.ValidName(label) {
 		return "", user, c, ErrLabel
 	}
 
@@ -62,7 +59,7 @@ func (s *Service) SignIn(ctx context.Context, username, password, kind, label st
 
 // NewScanToken makes a token that can start scans and do nothing else.
 func (s *Service) NewScanToken(ctx context.Context, user store.User, label string) (secret string, c store.Credential, err error) {
-	if !validLabel(label) {
+	if !store.ValidName(label) {
 		return "", c, ErrLabel
 	}
 
@@ -168,11 +165,4 @@ func (s *Service) ResetPassword(ctx context.Context) (username, password string,
 	}
 
 	return username, password, nil
-}
-
-// validLabel refuses what cannot be seen, for example a line end or a sign without width. It could hide in a list.
-func validLabel(label string) bool {
-	invisible := strings.ContainsFunc(label, func(char rune) bool { return !unicode.IsPrint(char) })
-
-	return !invisible && strings.TrimSpace(label) != "" && utf8.RuneCountInString(label) <= 100
 }

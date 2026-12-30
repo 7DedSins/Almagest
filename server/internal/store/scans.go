@@ -16,8 +16,8 @@ type ScanEnd struct {
 	At              time.Time // When the scan started.
 	Absent, Missing []string  // The ids of files that were not found for the first time, and of those that are missing now.
 
-	RunID, Outcome     string // The record from StartRun, and a word such as "PARTIAL" for it. An empty RunID writes no record.
-	Seen, New, Changed int    // Files, for the record.
+	RunID, Outcome           string // The record from StartRun, and a word such as "PARTIAL" for it. An empty RunID writes no record.
+	Seen, New, Changed, Lost int    // Files, for the record.
 }
 
 // FinishScan saves the state of the source, the marks of its files and the run, all together or nothing.

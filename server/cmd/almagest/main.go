@@ -128,27 +128,25 @@ func serve() (err error) {
 		logger.Info("no account yet", "next", `run "almagest setup" to get a code. In Docker: docker compose exec almagest /almagest setup`)
 	}
 
-	if len(cfg.Libraries) != 0 {
-		// A mistake in the settings stops the start. A folder that is not there does not.
-		scans, err := library.New(ctx, cfg, catalog, cfg.DataDir, nil)
+	// A mistake in the settings stops the start. A folder that is not there does not.
+	libraries, err := library.New(ctx, cfg, catalog, cfg.DataDir, library.Options{Logger: logger})
 
-		if err != nil {
-			return err
-		}
-
-		scanCtx, cancelScans := context.WithCancel(ctx)
-		scansDone := make(chan struct{})
-		// Deferred functions run in reverse order, so this one runs before db.Close above. A scan still writes to the database until then.
-		defer func() {
-			cancelScans()
-			<-scansDone
-		}()
-
-		go func() {
-			defer close(scansDone)
-			scans.RunTimetable(scanCtx, logger)
-		}()
+	if err != nil {
+		return err
 	}
+
+	scanCtx, cancelScans := context.WithCancel(ctx)
+	scansDone := make(chan struct{})
+	// Deferred functions run in reverse order, so this one runs before db.Close above. A scan still writes to the database until then.
+	defer func() {
+		cancelScans()
+		<-scansDone
+	}()
+
+	go func() {
+		defer close(scansDone)
+		libraries.RunTimetable(scanCtx, logger)
+	}()
 
 	// pages serves the embedded site: every address that is not in the table of the api package.
 	pages, err := webdist.Handler()
@@ -161,6 +159,7 @@ func serve() (err error) {
 		DB:             db,
 		Accounts:       accounts,
 		Catalog:        catalog,
+		Libraries:      libraries,
 		DataDir:        cfg.DataDir,
 		Pages:          pages,
 		TrustedProxies: cfg.TrustedProxies,

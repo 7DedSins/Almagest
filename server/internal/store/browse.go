@@ -63,8 +63,9 @@ var ErrCursor = errors.New("the last item of the previous page no longer exists"
 // ErrOrder means the requested order cannot be used with these filters.
 var ErrOrder = errors.New("the requested book order is not available")
 
-// visibleBook is the rule for every book that a reader can see. Its SQL uses b for books.
-const visibleBook = "b.hidden_at IS NULL"
+// visibleBook is the rule for every book that people can see: not hidden, and in a library that was not removed. Its SQL uses b for books.
+const visibleBook = `b.hidden_at IS NULL AND EXISTS (
+	SELECT 1 FROM libraries WHERE id = b.library_id AND removed_at IS NULL)`
 
 const summaryColumns = `b.id, b.library_id, b.title, COALESCE(b.subtitle, ''),
 	COALESCE(b.cover_key, ''), COALESCE(b.cover_palette, ''), COALESCE(b.cover_thumbhash, ''),
@@ -453,7 +454,7 @@ func (c *Catalog) Details(ctx context.Context, id string) (details Details, err 
 func (c *Catalog) CountBooks(ctx context.Context) (map[string]int, error) {
 	counts := make(map[string]int)
 	rows, err := c.db.QueryContext(ctx, `SELECT l.id, (SELECT count(*) FROM books b
-		WHERE b.library_id = l.id AND `+visibleBook+`) FROM libraries l`)
+		WHERE b.library_id = l.id AND `+visibleBook+`) FROM libraries l WHERE l.removed_at IS NULL`)
 	_, err = readRows(rows, err, func(row scanner) (struct{}, error) {
 		var id string
 		var count int
@@ -477,6 +478,6 @@ func (c *Catalog) AllSources(ctx context.Context, libraryID string) ([]Source, e
 		return readFor(ctx, c, "libraries", "library", libraryID, query+" WHERE library_id = ? ORDER BY id", scanSourceRow)
 	}
 
-	rows, err := c.db.QueryContext(ctx, query+" ORDER BY library_id, id")
+	rows, err := c.db.QueryContext(ctx, query+" WHERE library_id IN (SELECT id FROM libraries WHERE removed_at IS NULL) ORDER BY library_id, id")
 	return readRows(rows, err, scanSourceRow)
 }

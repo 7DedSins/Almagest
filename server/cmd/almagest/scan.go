@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"log/slog"
 	"strconv"
 	"strings"
 
@@ -14,7 +15,7 @@ import (
 
 const scanUsage = "usage: almagest scan [library or folder] [--files] [--books] [--accept number]"
 
-const noLibraries = `There are no libraries in the settings yet. Example of a settings file:
+const noLibraries = `There are no libraries yet. Example of a settings file:
 
 libraries:
   - id: novels
@@ -42,12 +43,6 @@ func scanCommand(args []string, out, errOut io.Writer) int {
 		return scanError(errOut, err)
 	}
 
-	if len(cfg.Libraries) == 0 {
-		fmt.Fprintln(errOut, noLibraries)
-
-		return 1
-	}
-
 	// Ctrl+C and SIGTERM both cancel a scan in progress.
 	ctx, stop := commandContext()
 	defer stop()
@@ -68,10 +63,16 @@ func scanCommand(args []string, out, errOut io.Writer) int {
 	}
 
 	catalog := store.NewCatalog(db)
-	service, err := library.New(ctx, cfg, catalog, cfg.DataDir, nil)
+	service, err := library.New(ctx, cfg, catalog, cfg.DataDir, library.Options{Logger: slog.New(slog.NewTextHandler(errOut, nil))})
 
 	if err != nil {
 		return scanError(errOut, err)
+	}
+
+	if !service.HasFolders() {
+		fmt.Fprintln(errOut, noLibraries)
+
+		return 1
 	}
 
 	return printScan(ctx, service, catalog, options, out, errOut)

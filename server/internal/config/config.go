@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/netip"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -21,9 +22,12 @@ type Config struct {
 	// TrustedProxies are the reverse proxies of the owner. Only they may say who the real visitor is. It is nil without a proxy.
 	TrustedProxies []netip.Prefix
 
-	// Libraries is nil without a settings file. Storages has the cloud and network drives by name.
+	// Libraries is nil without a settings file.
 	Libraries []Library
-	Storages  map[string]Storage
+	// Storages has the cloud and network drives by name.
+	Storages map[string]Storage
+	// LibraryRoots are the folders below which libraries can be made in the browser. "/library" by default.
+	LibraryRoots []string
 	// Scan is when folders are scanned by themselves. The zero value means never. A storage can have its own time.
 	Scan Schedule
 }
@@ -37,8 +41,9 @@ type fileConfig struct {
 	Data struct {
 		Dir string `yaml:"dir"`
 	} `yaml:"data"`
-	Libraries []fileLibrary          `yaml:"libraries"`
-	Storages  map[string]fileStorage `yaml:"storages"`
+	LibraryRoots []string               `yaml:"library_roots"`
+	Libraries    []fileLibrary          `yaml:"libraries"`
+	Storages     map[string]fileStorage `yaml:"storages"`
 	// Scan is nil when the file does not have the line. A pointer can tell that from an empty text, which is a mistake.
 	Scan *string `yaml:"scan"`
 }
@@ -55,15 +60,23 @@ func Load() (Config, error) {
 		return Config{}, err
 	}
 
-	cfg := Config{Listen: ":8080", DataDir: "/data"}
+	cfg := Config{Listen: ":8080", DataDir: "/data", LibraryRoots: []string{"/library"}}
+	path := os.Getenv("ALMAGEST_CONFIG")
+	// ownRoots is true when the file has the line library_roots. The default needs no check, and on Windows it would fail.
+	ownRoots := false
 
 	// Getenv returns "" both for a variable that is not set and for one that is set to nothing.
 	// Each != "" below therefore treats an empty variable as not set.
-	if path := os.Getenv("ALMAGEST_CONFIG"); path != "" {
+	if path != "" {
 		file, err := readFile(path)
 
 		if err != nil {
 			return Config{}, err
+		}
+
+		if file.LibraryRoots != nil {
+			cfg.LibraryRoots = file.LibraryRoots
+			ownRoots = true
 		}
 
 		if file.Server.Listen != "" {
@@ -104,7 +117,31 @@ func Load() (Config, error) {
 		cfg.TrustedProxies = proxies
 	}
 
+	// The data folder is known only now, because its variable wins over the file.
+	if ownRoots {
+		if err := checkRoots(cfg.LibraryRoots, cfg.DataDir); err != nil {
+			return Config{}, fmt.Errorf("%s: %w", path, err)
+		}
+	}
+
 	return cfg, nil
+}
+
+// checkRoots keeps the browser away from the data folder. A library there would list the database, and covers would become books.
+func checkRoots(roots []string, dataDir string) error {
+	for i, root := range roots {
+		if !filepath.IsAbs(root) {
+			return fmt.Errorf("library_roots: %q is not a full path", root)
+		}
+
+		roots[i] = filepath.Clean(root)
+
+		if FolderInside(roots[i], dataDir) || FolderInside(dataDir, roots[i]) {
+			return fmt.Errorf("library_roots: %q and the data folder %q lie in each other", root, dataDir)
+		}
+	}
+
+	return nil
 }
 
 // parseTrustedProxies reads "172.18.0.2" as the range 172.18.0.2/32, which has one address, and "172.18.0.5/16" as 172.18.0.0/16.

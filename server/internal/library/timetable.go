@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"slices"
 	"time"
 
 	"github.com/7DedSins/Almagest/server/internal/store"
@@ -15,51 +16,15 @@ type appointment struct {
 	due    time.Time
 }
 
-// RunTimetable scans folders at the times from the settings until ctx is done. It returns at once when no folder has a time.
-// A scan that hangs in a dead mount does not hold it back: scan.Run returns as soon as ctx is cancelled.
+// RunTimetable scans folders at the times from the settings until ctx is done. A scan that hangs in a dead mount does not hold it back: scan.Run returns as soon as ctx is cancelled.
 func (s *Service) RunTimetable(ctx context.Context, logger *slog.Logger) {
-	var timetable []appointment
-
-	for _, folder := range s.folders {
-		if ctx.Err() != nil {
-			return
-		}
-
-		if folder.schedule.Off() {
-			continue
-		}
-
-		var last time.Time
-		runs, err := s.catalog.Runs(ctx, folder.folder.ID, 1)
-
-		if ctx.Err() != nil {
-			return
-		}
-
-		if err != nil {
-			logger.WarnContext(ctx, "scan failed", "folder", folder.folder.ID, "error", err)
-		} else if len(runs) != 0 {
-			last = runs[0].StartedAt
-		}
-
-		// Go keeps two clocks in a time. One of them stops while a laptop sleeps. Round(0) removes it, and only the clock on the wall counts.
-		due := folder.schedule.Next(last, time.Now().Round(0))
-		timetable = append(timetable, appointment{folder: folder, due: due})
-	}
-
-	if len(timetable) == 0 {
-		return
-	}
+	timetable := s.appointments(ctx, logger, nil)
 
 	for ctx.Err() == nil {
 		for i := range timetable {
-			if ctx.Err() != nil {
-				return
-			}
-
 			item := &timetable[i]
 
-			if !item.due.After(time.Now().Round(0)) {
+			if ctx.Err() == nil && !item.due.After(time.Now().Round(0)) {
 				s.scanDue(ctx, logger, item)
 			}
 		}
@@ -76,12 +41,52 @@ func (s *Service) RunTimetable(ctx context.Context, logger *slog.Logger) {
 
 		select {
 		case <-ctx.Done():
-			timer.Stop()
-
-			return
+		case <-s.changed:
+			timetable = s.appointments(ctx, logger, timetable)
 		case <-timer.C:
 		}
+
+		timer.Stop()
 	}
+}
+
+// appointments gives every folder with a time. A folder that was in the old list keeps its time, so adding a library does not move the scans of the others.
+func (s *Service) appointments(ctx context.Context, logger *slog.Logger, old []appointment) []appointment {
+	var timetable []appointment
+	folders, _ := s.snapshot()
+
+	for _, folder := range folders {
+		if folder.schedule.Off() {
+			continue
+		}
+
+		// A library that was removed and came back has a new source, so it counts as a new one.
+		known := slices.IndexFunc(old, func(item appointment) bool { return item.folder.source == folder.source })
+
+		if known >= 0 {
+			timetable = append(timetable, appointment{folder: folder, due: old[known].due})
+			continue
+		}
+
+		var last time.Time
+		runs, err := s.catalog.Runs(ctx, folder.folder.ID, 1)
+
+		if ctx.Err() != nil {
+			return nil
+		}
+
+		if err != nil {
+			logger.WarnContext(ctx, "scan failed", "folder", folder.folder.ID, "error", err)
+		} else if len(runs) != 0 {
+			last = runs[0].StartedAt
+		}
+
+		// Go keeps two clocks in a time. One of them stops while a laptop sleeps. Round(0) removes it, and only the clock on the wall counts.
+		due := folder.schedule.Next(last, time.Now().Round(0))
+		timetable = append(timetable, appointment{folder: folder, due: due})
+	}
+
+	return timetable
 }
 
 // scanDue scans one folder and sets the time of its next scan.

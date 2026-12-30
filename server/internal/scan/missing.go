@@ -169,7 +169,7 @@ func atOrBelow(name string, paths map[string]bool) bool {
 
 // scanEnd decides which files are marked.
 func (r *Report) scanEnd(accept, total, judged int, rootEmptied, tooSoon bool, lost, gone []store.File) store.ScanEnd {
-	end := store.ScanEnd{Good: true}
+	end := store.ScanEnd{Good: true, Lost: r.Lost}
 	// The owner said yes to a number. When more is lost by now, the yes does not count.
 	accepted := accept > 0 && accept >= len(lost)
 
@@ -188,7 +188,7 @@ func (r *Report) scanEnd(accept, total, judged int, rootEmptied, tooSoon bool, l
 		}
 
 		// Not Good, so the time and the number of the last good scan stay.
-		return store.ScanEnd{State: "STALE", Outcome: outcome, Detail: fmt.Sprintf("%d of %d known files were not found", len(lost), total)}
+		return store.ScanEnd{State: "STALE", Lost: r.Lost, Outcome: outcome, Detail: fmt.Sprintf("%d of %d known files were not found", len(lost), total)}
 	default:
 		for _, file := range gone {
 			switch {
@@ -259,7 +259,7 @@ func finishScan(ctx context.Context, catalog *store.Catalog, sourceID string, re
 	end.At = report.StartedAt
 	// 2 new, 1 changed, 5 the same and 2 renamed make 10 seen.
 	end.Seen = report.New + report.Changed + report.Same + report.Renamed
-	end.New, end.Changed = report.New, report.Changed
+	end.New, end.Changed, end.Lost = report.New, report.Changed, report.Lost
 
 	if scanErr != nil {
 		end.Detail = scanErr.Error()

@@ -15,11 +15,14 @@ import (
 
 	"github.com/7DedSins/Almagest/server/internal/account"
 	"github.com/7DedSins/Almagest/server/internal/api"
+	"github.com/7DedSins/Almagest/server/internal/config"
+	"github.com/7DedSins/Almagest/server/internal/library"
 )
 
 // apiTest is the whole web side of the server, with the made-up pages of webdist_test.go.
 type apiTest struct {
 	*accountTest
+	options api.Options
 	server  *api.Server
 	handler http.Handler
 	log     *lockedBuffer
@@ -31,15 +34,29 @@ type apiTest struct {
 func newAPITest(t *testing.T, proxies ...string) *apiTest {
 	t.Helper()
 	a := &apiTest{accountTest: newAccountTest(t), log: &lockedBuffer{}, t: t, compare: true}
-	options := api.Options{DB: a.db, Catalog: a.catalog, DataDir: a.dataDir, Accounts: a.s, Pages: webHandler(t, webSite()), Logger: slog.New(slog.NewJSONHandler(a.log, nil)), Now: a.now}
+	// No library at all. Tests that need some use newManageTest.
+	libraries, err := library.New(t.Context(), config.Config{}, a.catalog, a.dataDir, library.Options{})
+	storeOK(t, err)
+	options := api.Options{DB: a.db, Libraries: libraries, Catalog: a.catalog, DataDir: a.dataDir, Accounts: a.s, Pages: webHandler(t, webSite()), Logger: slog.New(slog.NewJSONHandler(a.log, nil)), Now: a.now}
 
 	for _, proxy := range proxies {
 		options.TrustedProxies = append(options.TrustedProxies, netip.MustParsePrefix(proxy))
 	}
 
+	a.start(options)
+	return a
+}
+
+// start makes the server. Tests that change an option start it again.
+func (a *apiTest) start(options api.Options) {
+	a.options = options
 	a.server = api.New(options)
 	a.handler = a.server.Handler()
-	return a
+}
+
+func (a *apiTest) useLibraries(libraries *library.Service) {
+	a.options.Libraries = libraries
+	a.start(a.options)
 }
 
 // send makes one request from 192.0.2.1, the address that httptest uses. headers are pairs: name, value.

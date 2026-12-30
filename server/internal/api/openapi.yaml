@@ -306,7 +306,117 @@ paths:
         "401": {$ref: '#/components/responses/Unauthorized'}
         "403": {$ref: '#/components/responses/Refused'}
         "500": {$ref: '#/components/responses/Internal'}
+    post:
+      operationId: addLibrary
+      summary: Make a library from a folder
+      description: It is not scanned yet. When a removed library had the same folder, that one comes back with its books.
+      tags: [Manage]
+      x-almagest-access: Owner
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, kind, path]
+              properties:
+                name: {type: string, maxLength: 100}
+                kind: {type: string, enum: [EBOOK, AUDIOBOOK]}
+                path: {type: string, description: "A path from /api/v1/folders."}
+                textFiles: {type: boolean, default: false, description: "Also list .txt, .md and .html files."}
+            example: {name: Novels, kind: EBOOK, path: /library/Novels}
+      responses:
+        "201":
+          description: The new library.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Library'}
+        "400": {$ref: '#/components/responses/BadRequest'}
+        "401": {$ref: '#/components/responses/Unauthorized'}
+        "403": {$ref: '#/components/responses/Refused'}
+        "409": {$ref: '#/components/responses/ManageConflict'}
+        "413": {$ref: '#/components/responses/TooLarge'}
+        "415": {$ref: '#/components/responses/NotJSON'}
+        "422": {$ref: '#/components/responses/ManageUnprocessable'}
+        "500": {$ref: '#/components/responses/Internal'}
+        "503": {$ref: '#/components/responses/StorageOff'}
+  /api/v1/folders:
+    post:
+      operationId: listFolders
+      summary: List the folders in a folder, to choose one for a library
+      description: It changes nothing. It is a POST so that paths do not end up in the logs of proxies.
+      tags: [Manage]
+      x-almagest-access: Owner
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                path: {type: string, description: Empty for the list of the allowed folders.}
+            example: {path: /library}
+      responses:
+        "200":
+          description: "At most 1,000 folders."
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/FolderList'}
+        "400": {$ref: '#/components/responses/BadRequest'}
+        "401": {$ref: '#/components/responses/Unauthorized'}
+        "403": {$ref: '#/components/responses/Refused'}
+        "413": {$ref: '#/components/responses/TooLarge'}
+        "415": {$ref: '#/components/responses/NotJSON'}
+        "422": {$ref: '#/components/responses/ManageUnprocessable'}
+        "500": {$ref: '#/components/responses/Internal'}
+        "503": {$ref: '#/components/responses/StorageOff'}
   /api/v1/libraries/{id}:
+    patch:
+      operationId: renameLibrary
+      summary: Give a library another name
+      tags: [Manage]
+      x-almagest-access: Owner
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: {type: string, maxLength: 100}
+      responses:
+        "200":
+          description: The library with its new name.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Library'}
+        "400": {$ref: '#/components/responses/BadRequest'}
+        "401": {$ref: '#/components/responses/Unauthorized'}
+        "403": {$ref: '#/components/responses/Refused'}
+        "404": {$ref: '#/components/responses/NotFound'}
+        "409": {$ref: '#/components/responses/ManageConflict'}
+        "413": {$ref: '#/components/responses/TooLarge'}
+        "415": {$ref: '#/components/responses/NotJSON'}
+        "422": {$ref: '#/components/responses/ManageUnprocessable'}
+        "500": {$ref: '#/components/responses/Internal'}
+    delete:
+      operationId: removeLibrary
+      summary: Hide a library and end its scans
+      description: No file and no reading place is deleted. Making a library from the same folder brings everything back.
+      tags: [Manage]
+      x-almagest-access: Owner
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      responses:
+        "204": {description: The library is hidden.}
+        "401": {$ref: '#/components/responses/Unauthorized'}
+        "403": {$ref: '#/components/responses/Refused'}
+        "404": {$ref: '#/components/responses/NotFound'}
+        "409": {$ref: '#/components/responses/ManageConflict'}
+        "500": {$ref: '#/components/responses/Internal'}
     get:
       operationId: getLibrary
       summary: Get one library
@@ -546,6 +656,21 @@ components:
       content:
         application/problem+json:
           schema: {$ref: '#/components/schemas/Problem'}
+    ManageConflict:
+      description: "folder-used: a library of the same kind has this folder, one in it or one around it. from-file: the library is in the settings file and can only be changed there."
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+    ManageUnprocessable:
+      description: "bad-name, bad-kind, folder-place (not below an allowed folder) or folder-missing."
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+    StorageOff:
+      description: "storage-off: the storage of this folder does not answer."
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
     TooLarge:
       description: "too-large: the body has more than 16 KB."
       content:
@@ -601,6 +726,12 @@ components:
             - urn:almagest:problem:not-found
             - urn:almagest:problem:bad-label
             - urn:almagest:problem:bad-kind
+            - urn:almagest:problem:bad-name
+            - urn:almagest:problem:folder-place
+            - urn:almagest:problem:folder-missing
+            - urn:almagest:problem:folder-used
+            - urn:almagest:problem:from-file
+            - urn:almagest:problem:storage-off
             - urn:almagest:problem:internal
         title: {type: string}
         status: {type: integer}
@@ -711,13 +842,29 @@ components:
         detail: {type: string, description: Why the state is not OK. Only there for the owner.}
     Library:
       type: object
-      required: [id, name, kind, books, sources]
+      required: [id, name, kind, books, editable, sources]
       properties:
         id: {type: string}
         name: {type: string}
         kind: {type: string, enum: [EBOOK, AUDIOBOOK]}
         books: {type: integer}
+        editable: {type: boolean, description: "Whether you may rename and remove it here. False when the library is in the settings file of the server, and for everybody but the owner."}
         sources: {type: array, items: {$ref: '#/components/schemas/Source'}}
+    FolderList:
+      type: object
+      required: [path, parent, folders, more]
+      properties:
+        path: {type: string, description: The folder that was asked for.}
+        parent: {type: string, description: "The folder around it. Empty when that one is not allowed."}
+        folders:
+          type: array
+          items:
+            type: object
+            required: [name, path]
+            properties:
+              name: {type: string}
+              path: {type: string}
+        more: {type: boolean, description: "There are more than 1,000 folders."}
     BookPage:
       type: object
       required: [items, next, sources]

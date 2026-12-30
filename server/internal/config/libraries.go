@@ -225,11 +225,11 @@ func (l *Library) addFolder(folder Folder, seen map[string]bool, storages map[st
 	folder.Path = filepath.Clean(folder.Path)
 
 	for _, other := range l.Folders {
-		if folderInside(folder.Path, other.Path) {
+		if FolderInside(folder.Path, other.Path) {
 			return folderOverlap(l.ID, folder.Path, other.Path)
 		}
 
-		if folderInside(other.Path, folder.Path) {
+		if FolderInside(other.Path, folder.Path) {
 			return folderOverlap(l.ID, other.Path, folder.Path)
 		}
 	}
@@ -250,8 +250,8 @@ func (l *Library) addFolder(folder Folder, seen map[string]bool, storages map[st
 	return nil
 }
 
-// folderInside tells whether path is parent itself or lies below it.
-func folderInside(path, parent string) bool {
+// FolderInside tells whether path is parent itself or lies below it.
+func FolderInside(path, parent string) bool {
 	// From "/a/b" to "/a/bc", Rel gives "../bc". From "/a/b" to itself, Rel gives ".".
 	relative, err := filepath.Rel(parent, path)
 

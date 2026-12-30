@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -56,7 +57,7 @@ func newLibraryTest(t *testing.T, dataDir string, cfg config.Config) *libraryTes
 	db, c := storeTestDB(t, dataDir)
 	t.Cleanup(func() { db.Close() })
 	l := &libraryTest{dataDir: dataDir, db: db, c: c, cfg: cfg, fakes: map[string]*fakeSource{}, opened: map[string]config.Storage{}}
-	service, err := library.New(t.Context(), cfg, c, dataDir, func(folder config.Folder, storage config.Storage) (source.Source, error) {
+	service, err := library.New(t.Context(), cfg, c, dataDir, library.Options{Open: func(folder config.Folder, storage config.Storage) (source.Source, error) {
 		l.opened[folder.ID] = storage
 		fake := newFakeSource()
 		fake.write("a.epub", "x", sourceStamp)
@@ -64,7 +65,7 @@ func newLibraryTest(t *testing.T, dataDir string, cfg config.Config) *libraryTes
 		fake.write("a.txt", "x", sourceStamp)
 		l.fakes[folder.ID] = fake
 		return namedSource{fake, folder.ID}, nil
-	})
+	}})
 	storeOK(t, err)
 	l.service = service
 	return l
@@ -114,7 +115,7 @@ func TestLibraryScanAll(t *testing.T) {
 
 func TestLibraryScanRequest(t *testing.T) {
 	l := newLibraryTest(t, testDir(t), twoLibraries())
-	const all = `there is no library or folder "x" in the settings. There are: novels, listening, listening/one, listening/two`
+	const all = `there is no library or folder "x" to scan. There are: novels, listening, listening/one, listening/two`
 
 	for _, row := range []struct {
 		request library.Request
@@ -476,9 +477,9 @@ func TestLibrarySharedDoor(t *testing.T) {
 
 func TestLibraryNewFails(t *testing.T) {
 	_, c := storeTestDB(t, testDir(t))
-	_, err := library.New(t.Context(), twoLibraries(), c, testDir(t), func(folder config.Folder, _ config.Storage) (source.Source, error) {
+	_, err := library.New(t.Context(), twoLibraries(), c, testDir(t), library.Options{Open: func(folder config.Folder, _ config.Storage) (source.Source, error) {
 		return nil, errStorage
-	})
+	}})
 
 	if !errors.Is(err, errStorage) || !strings.HasPrefix(err.Error(), `folder "novels": `) {
 		t.Errorf("New = %v, want the reason with the folder", err)
@@ -703,9 +704,44 @@ func TestTimetableOff(t *testing.T) {
 
 	synctest.Test(t, func(t *testing.T) {
 		l := newLibraryTest(t, dir, twoLibraries())
-		// It returns at once. Otherwise this test would never end.
-		l.service.RunTimetable(t.Context(), slog.New(slog.DiscardHandler))
+		ctx, cancel := context.WithTimeout(t.Context(), 30*24*time.Hour)
+		defer cancel()
+		// Nothing has a time, so a month goes by without a scan. It keeps running, because a library with a time could be added.
+		l.service.RunTimetable(ctx, slog.New(slog.DiscardHandler))
 		storeWant(t, l.fakes["novels"].callCount("Probe", 0), 0)
+	})
+}
+
+// TestTimetableNewLibrary adds a library while the timetable runs. It gets its own time, and the others keep theirs.
+func TestTimetableNewLibrary(t *testing.T) {
+	dir, root := testDir(t), testDir(t)
+	storeOK(t, os.WriteFile(filepath.Join(root, "dune.epub"), []byte(goodBook), 0o644))
+
+	synctest.Test(t, func(t *testing.T) {
+		cfg := twoLibraries()
+		cfg.Libraries = cfg.Libraries[:1]
+		cfg.LibraryRoots = []string{root}
+		cfg.Scan = config.Schedule{Every: 6 * time.Hour}
+		l := newLibraryTest(t, dir, cfg)
+		tt := &timetableTest{libraryTest: l, log: &lockedBuffer{}}
+		tt.start(t)
+		time.Sleep(2 * time.Hour)
+		id, err := l.service.Add(t.Context(), "New", format.Ebook, root, false)
+		storeOK(t, err)
+		var folder string
+		storeOK(t, l.db.QueryRow("SELECT id FROM sources WHERE library_id = ?", id).Scan(&folder))
+		time.Sleep(time.Second)
+		storeWant(t, tt.scans(t, "novels"), "1 00:00")
+		storeWant(t, tt.scans(t, folder), "1 02:00")
+		time.Sleep(6*time.Hour + time.Minute)
+		storeWant(t, tt.scans(t, "novels"), "1 00:00, 1 06:00")
+		storeWant(t, tt.scans(t, folder), "1 02:00, 1 08:00")
+		// A removed library is not scanned any more, and a new name changes no time.
+		storeOK(t, l.service.Remove(t.Context(), id))
+		time.Sleep(12 * time.Hour)
+		storeWant(t, tt.scans(t, "novels"), "1 00:00, 1 06:00, 1 12:00, 1 18:00")
+		storeWant(t, tt.scans(t, folder), "1 02:00, 1 08:00")
+		tt.stop()
 	})
 }
 

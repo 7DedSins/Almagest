@@ -127,11 +127,11 @@ func TestBooksAnswer(t *testing.T) {
 
 func TestLibrariesAnswer(t *testing.T) {
 	b := newBrowseTest(t)
-	empty := `{"id":"empty","name":"Empty","kind":"EBOOK","books":0,"sources":[` + emptyOwner + `]}`
-	novels := `{"id":"l","name":"Novels","kind":"EBOOK","books":2,"sources":[` + novelsOwner + `]}`
+	empty := `{"id":"empty","name":"Empty","kind":"EBOOK","books":0,"editable":true,"sources":[` + emptyOwner + `]}`
+	novels := `{"id":"l","name":"Novels","kind":"EBOOK","books":2,"editable":true,"sources":[` + novelsOwner + `]}`
 	wantJSON(t, b.get(t, b.anna, "/api/v1/libraries"), `{"items":[`+empty+`,`+novels+`]}`)
 	wantJSON(t, b.get(t, b.anna, "/api/v1/libraries/l"), novels)
-	wantJSON(t, b.get(t, b.bob, "/api/v1/libraries/l"), strings.Replace(novels, novelsOwner, novelsReader, 1))
+	wantJSON(t, b.get(t, b.bob, "/api/v1/libraries/l"), strings.NewReplacer(novelsOwner, novelsReader, `"editable":true`, `"editable":false`).Replace(novels))
 	wantProblem(t, b.send("GET", "/api/v1/libraries/x", "", "Authorization", b.anna), 404, "not-found")
 	wantJSON(t, b.get(t, b.anna, "/api/v1/home"), `{"newest":[{`+omensSummary+`},{`+duneSummary+`}],"libraries":[`+empty+`,`+novels+`]}`)
 

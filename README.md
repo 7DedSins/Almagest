@@ -298,10 +298,15 @@ Only the file can have these:
 | In the file | Meaning |
 |---|---|
 | `libraries` | Your libraries, each with `id`, `kind` and `folders`. `name` is what people see. `text_files: true` also lists `.txt`, `.md` and `.html` |
+| `library_roots` | Folders below which you can make libraries over the API, without this file. Default `/library` |
 | `storages` | Cloud and network drives, by name, with `speed` (`slow` or `fast`), `type` and `scan` |
 | `scan` | When to scan by itself: `off`, `every 6h` or `daily 02:00`. Default `off` |
 
 A library that you remove from the file is not scanned any more. Nothing about it is deleted.
+
+Libraries can also be made over the API while Almagest runs. The file wins: what is in it can only be
+changed there. A library that you remove over the API is only hidden. The same folder brings it back,
+with all its books.
 
 Almagest does not start with a setting it does not know, so a typing mistake is
 not missed.

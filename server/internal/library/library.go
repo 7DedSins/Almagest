@@ -1,11 +1,15 @@
-// Package library scans the libraries from the settings file, when somebody asks or at a set time.
+// Package library scans libraries from the settings file and the browser, when somebody asks or at a set time.
 package library
 
 import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
+	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 
 	"github.com/7DedSins/Almagest/server/internal/config"
 	"github.com/7DedSins/Almagest/server/internal/cover"
@@ -49,36 +53,76 @@ func openFS(folder config.Folder, storage config.Storage) (source.Source, error)
 	return src, nil
 }
 
-// Service knows all folders from the settings, in the order of the file.
+// Service knows all libraries and their folders. The ones from the settings file come first and stay. The browser can add and remove others while the program runs.
 type Service struct {
-	catalog *store.Catalog
-	dataDir string
+	catalog  *store.Catalog
+	dataDir  string
+	fileIDs  map[string]bool // The libraries of the settings file. They cannot be changed here.
+	roots    []browserRoot
+	schedule config.Schedule // For libraries from the browser.
+
+	// editMu lets one change after the other happen, from its checks to its end. doors is only used by New and by such a change.
+	editMu sync.Mutex
+	doors  map[string]*mountio.Door // One for each storage by name, for example "cloud". All folders on ordinary disks share the one under "".
+
+	// mu guards the two lists below. It is held only for a moment, never while a storage or the database is asked.
+	mu      sync.RWMutex
 	folders []scanFolder
 	ids     []string // Everything that people can name in the command: "novels", "listening", "listening/cloud".
+	// changed wakes the timetable after a change of the folders.
+	changed chan struct{}
 }
 
 // scanFolder is one folder with all that a scan of it needs. source is already behind its door.
 type scanFolder struct {
 	library  config.Library
 	folder   config.Folder
-	source   source.Source
+	source   *mountio.Gate
 	schedule config.Schedule
 }
 
+// Options are the parts of a Service that can be left out.
+type Options struct {
+	Open   Opener       // OpenFolder when it is nil. Tests pass another one.
+	Logger *slog.Logger // Without it, nothing is written.
+}
+
 // New makes a door for each storage and a source for each folder, and brings the libraries into the catalog. It scans nothing.
-// open is OpenFolder when it is nil.
-func New(ctx context.Context, cfg config.Config, catalog *store.Catalog, dataDir string, open Opener) (*Service, error) {
+func New(ctx context.Context, cfg config.Config, catalog *store.Catalog, dataDir string, options Options) (*Service, error) {
+	open, logger := options.Open, options.Logger
+
 	if open == nil {
 		// Use the same opener as OpenFolder and add the folder name below, once.
 		open = openFS
 	}
 
-	s := &Service{catalog: catalog, dataDir: dataDir}
-	// doors has one door for each storage by name, for example "cloud". All folders on ordinary disks share the one under "".
-	doors := make(map[string]*mountio.Door)
+	if logger == nil {
+		logger = slog.New(slog.DiscardHandler)
+	}
+
+	s := &Service{
+		catalog: catalog, dataDir: dataDir, schedule: cfg.Scan, fileIDs: make(map[string]bool),
+		doors: make(map[string]*mountio.Door), changed: make(chan struct{}, 1),
+	}
+
+	for _, path := range cfg.LibraryRoots {
+		// The default "/library" is no full path on Windows. Nothing can be there, so it is left out.
+		if !filepath.IsAbs(path) {
+			continue
+		}
+
+		root, err := newBrowserRoot(path)
+
+		if err != nil {
+			return nil, fmt.Errorf("library_roots: %w", err)
+		}
+
+		s.roots = append(s.roots, root)
+	}
 
 	for _, library := range cfg.Libraries {
 		s.ids = append(s.ids, library.ID)
+		s.fileIDs[library.ID] = true
 
 		for _, folder := range library.Folders {
 			storage := config.Storage{Profile: source.ProfileLocal}
@@ -87,17 +131,10 @@ func New(ctx context.Context, cfg config.Config, catalog *store.Catalog, dataDir
 				storage = cfg.Storages[folder.Storage]
 			}
 
-			door := doors[folder.Storage]
+			door, err := s.door(folder.Storage, storage.Profile)
 
-			if door == nil {
-				var err error
-				door, err = mountio.NewDoor(mountio.LimitsFor(storage.Profile))
-
-				if err != nil {
-					return nil, fmt.Errorf("folder %q: %w", folder.ID, err)
-				}
-
-				doors[folder.Storage] = door
+			if err != nil {
+				return nil, fmt.Errorf("folder %q: %w", folder.ID, err)
 			}
 
 			src, err := open(folder, storage)
@@ -117,12 +154,47 @@ func New(ctx context.Context, cfg config.Config, catalog *store.Catalog, dataDir
 		}
 	}
 
-	// This comes last. Settings with a mistake must not change the catalog.
+	// This comes after the loop. Settings with a mistake must not change the catalog.
 	if err := catalog.ApplySettings(ctx, catalogSettings(cfg.Libraries)); err != nil {
 		return nil, err
 	}
 
+	browser, err := catalog.BrowserLibraries(ctx)
+
+	if err != nil {
+		return nil, err
+	}
+
+	for _, saved := range browser {
+		folder, err := s.browserFolder(saved)
+
+		// The settings file can be repaired before the next try, but this comes from the database. Perhaps it moved here from another system. The other
+		// libraries must work all the same.
+		if err != nil {
+			logger.WarnContext(ctx, "a library from the browser cannot be scanned", "library", saved.ID, "error", err)
+			continue
+		}
+
+		s.folders = append(s.folders, folder)
+		s.ids = append(s.ids, saved.ID)
+	}
+
 	return s, nil
+}
+
+// HasFolders is false when there is nothing to scan.
+func (s *Service) HasFolders() bool {
+	folders, _ := s.snapshot()
+
+	return len(folders) != 0
+}
+
+// snapshot copies the two lists. Whoever works with a copy is not disturbed when a library is added at the same moment. A scan keeps the folders it began with.
+func (s *Service) snapshot() ([]scanFolder, []string) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	return slices.Clone(s.folders), slices.Clone(s.ids)
 }
 
 // catalogSettings gives the part of the settings that the catalog keeps.
@@ -187,11 +259,12 @@ func (s *Service) Scan(ctx context.Context, request Request, watch Watch) error 
 		return errors.New("a scan cannot accept a negative number of lost files")
 	}
 
-	folders := s.matchFolders(request)
+	all, ids := s.snapshot()
+	folders := matchFolders(all, request)
 
 	if request.ID != "" && len(folders) == 0 {
-		return fmt.Errorf("there is no library or folder %q in the settings. There are: %s",
-			request.ID, strings.Join(s.ids, ", "))
+		return fmt.Errorf("there is no library or folder %q to scan. There are: %s",
+			request.ID, strings.Join(ids, ", "))
 	}
 
 	if request.Accept > 0 && len(folders) != 1 {
@@ -208,14 +281,14 @@ func (s *Service) Scan(ctx context.Context, request Request, watch Watch) error 
 }
 
 // matchFolders gives the folders that the request means.
-func (s *Service) matchFolders(request Request) []scanFolder {
+func matchFolders(all []scanFolder, request Request) []scanFolder {
 	if request.ID == "" {
-		return s.folders
+		return all
 	}
 
 	var folders []scanFolder
 
-	for _, folder := range s.folders {
+	for _, folder := range all {
 		// "listening" can be a library and also its folder without an own id. A number of lost files belongs to one folder, so here it is the folder.
 		if request.Accept > 0 && request.ID == folder.folder.ID {
 			return []scanFolder{folder}

@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	"github.com/7DedSins/Almagest/server/internal/account"
+	"github.com/7DedSins/Almagest/server/internal/library"
 )
 
 // problem is the one form of every mistake, from the internet standard RFC 9457. Apps compare Type, which never changes.
@@ -40,7 +41,13 @@ var (
 	tooManyTries     = newProblem(429, "too-many-tries", "Too many wrong tries", "The Retry-After header has the number of seconds to wait.")
 	notFound         = newProblem(404, "not-found", "There is nothing here", "This address or this item does not exist.")
 	badLabel         = newProblem(422, "bad-label", "This name is not possible", account.ErrLabel.Error()+".")
-	badKind          = newProblem(422, "bad-kind", "This kind is not possible", "Only scan_token can be made here. An app gets its token from /api/v1/auth/token.")
+	badKind          = newProblem(422, "bad-kind", "This kind is not possible", "A library is EBOOK or AUDIOBOOK. A sign-in made here is scan_token, and an app gets its token from /api/v1/auth/token.")
+	badName          = newProblem(422, "bad-name", "This name is not possible", library.ErrName.Error()+".")
+	folderPlace      = newProblem(422, "folder-place", "This folder is not allowed", "It must be a full path below /library, or below a folder from the setting library_roots, and away from the data folder. Links count with the place they lead to.")
+	folderMissing    = newProblem(422, "folder-missing", "This folder does not exist", "Perhaps its disk is not connected.")
+	folderUsed       = newProblem(409, "folder-used", "This folder is used already", "A library of the same kind has this folder, a folder in it, or one around it.")
+	fromFile         = newProblem(409, "from-file", "This library is in the settings file", "It can only be changed there.")
+	storageOff       = newProblem(503, "storage-off", "The storage does not answer", "Try again when it is connected.")
 	internalProblem  = newProblem(500, "internal", "Something went wrong on the server", "The log of the server has the reason.")
 )
 

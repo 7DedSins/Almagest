@@ -35,11 +35,12 @@ func describeSources(r *http.Request, sources []store.Source) []sourceJSON {
 }
 
 type libraryJSON struct {
-	ID      string       `json:"id"`
-	Name    string       `json:"name"`
-	Kind    string       `json:"kind"`
-	Books   int          `json:"books"`
-	Sources []sourceJSON `json:"sources"`
+	ID       string       `json:"id"`
+	Name     string       `json:"name"`
+	Kind     string       `json:"kind"`
+	Books    int          `json:"books"`
+	Editable bool         `json:"editable"`
+	Sources  []sourceJSON `json:"sources"`
 }
 
 // libraryItems gives all libraries, or the one with this id, with the number of books and the state of the storage.
@@ -74,7 +75,10 @@ func (s *Server) libraryItems(r *http.Request, id string) ([]libraryJSON, error)
 
 	for _, l := range libraries {
 		if id == "" || id == l.ID {
-			items = append(items, libraryJSON{l.ID, l.Name, string(l.Kind), counts[l.ID], describeSources(r, byLibrary[l.ID])})
+			items = append(items, libraryJSON{
+				ID: l.ID, Name: l.Name, Kind: string(l.Kind), Books: counts[l.ID],
+				Editable: callerOf(r).may(Owner) && s.options.Libraries.Editable(l.ID), Sources: describeSources(r, byLibrary[l.ID]),
+			})
 		}
 	}
 
@@ -123,7 +127,12 @@ func (s *Server) library(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	items, err := s.libraryItems(r, r.PathValue("id"))
+	s.writeLibrary(w, r, r.PathValue("id"), http.StatusOK)
+}
+
+// writeLibrary answers with one library.
+func (s *Server) writeLibrary(w http.ResponseWriter, r *http.Request, id string, status int) {
+	items, err := s.libraryItems(r, id)
 
 	if !s.catalogOK(w, r, err) {
 		return
@@ -134,5 +143,5 @@ func (s *Server) library(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeJSON(w, http.StatusOK, "application/json", items[0])
+	writeJSON(w, status, "application/json", items[0])
 }

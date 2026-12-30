@@ -81,8 +81,8 @@ func TestStoreLibrariesAndSources(t *testing.T) {
 	a, err := c.AddLibrary(ctx, "Audio", format.Audiobook)
 	storeOK(t, err)
 	end := time.Now().Add(time.Second)
-	storeWant(t, z, store.Library{ID: z.ID, Name: "Zebra", Kind: format.Ebook, CreatedAt: z.CreatedAt})
-	storeWant(t, a, store.Library{ID: a.ID, Name: "Audio", Kind: format.Audiobook, CreatedAt: a.CreatedAt})
+	storeWant(t, z, store.Library{ID: z.ID, Name: "Zebra", ManagedBy: "FILE", Kind: format.Ebook, CreatedAt: z.CreatedAt})
+	storeWant(t, a, store.Library{ID: a.ID, Name: "Audio", ManagedBy: "FILE", Kind: format.Audiobook, CreatedAt: a.CreatedAt})
 
 	if z.ID == a.ID || z.ID == "" || a.ID == "" {
 		t.Fatalf("library IDs = %q, %q", z.ID, a.ID)
