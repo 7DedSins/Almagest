@@ -31,13 +31,15 @@ func newAccountTest(t *testing.T) *accountTest {
 	db, _ := storeTestDB(t, testDir(t))
 	t.Cleanup(func() { db.Close() })
 	a := &accountTest{db: db, at: time.Date(2026, 12, 30, 23, 30, 0, 0, time.UTC)}
-	a.s = account.New(store.NewAccounts(db), func() time.Time {
-		a.mu.Lock()
-		defer a.mu.Unlock()
-
-		return a.at
-	})
+	a.s = account.New(store.NewAccounts(db), a.now)
 	return a
+}
+
+func (a *accountTest) now() time.Time {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+
+	return a.at
 }
 
 func (a *accountTest) wait(d time.Duration) {

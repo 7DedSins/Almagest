@@ -46,7 +46,7 @@ func (s *Server) setup(w http.ResponseWriter, r *http.Request) {
 	case err == nil:
 		// The log does not say who. The name of an account is half of what a stranger needs.
 		s.options.Logger.Info("owner account created")
-		writeJSON(w, http.StatusCreated, "application/json", map[string]string{"id": user.ID, "username": user.Username, "role": user.Role})
+		writeJSON(w, http.StatusCreated, "application/json", describeUser(user))
 	case errors.Is(err, store.ErrOwnerExists):
 		// Somebody else was faster in the last second.
 		writeProblem(w, setupDone)
@@ -81,7 +81,8 @@ func readJSON(w http.ResponseWriter, r *http.Request, target any) bool {
 
 	// Go replaces bytes that are not UTF-8 by a question mark sign. Two different passwords would then be the same.
 	// Decode reads one object and ignores what follows. Valid looks at everything.
-	if err != nil || !utf8.Valid(data) || !json.Valid(data) {
+	// The word null is good JSON for "nothing", and Decode would take it.
+	if err != nil || !utf8.Valid(data) || !json.Valid(data) || string(bytes.TrimSpace(data)) == "null" {
 		writeProblem(w, badRequest)
 		return false
 	}

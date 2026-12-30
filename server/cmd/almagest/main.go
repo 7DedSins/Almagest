@@ -45,6 +45,9 @@ func main() {
 	case "setup":
 		os.Exit(setupCommand(os.Args[2:], os.Stdout, os.Stderr))
 
+	case "reset-password":
+		os.Exit(resetCommand(os.Args[2:], os.Stdout, os.Stderr))
+
 	case "healthcheck":
 		if err := healthcheck(); err != nil {
 			fmt.Fprintf(os.Stderr, "healthcheck: %v\n", err)
@@ -197,6 +200,7 @@ func usage() {
 	fmt.Fprintf(os.Stderr, "usage: almagest serve\n")
 	fmt.Fprintln(os.Stderr, scanUsage)
 	fmt.Fprintln(os.Stderr, setupUsage)
+	fmt.Fprintln(os.Stderr, resetUsage)
 	fmt.Fprintf(os.Stderr, "usage: almagest healthcheck\n")
 	fmt.Fprintf(os.Stderr, "usage: almagest version\n")
 }

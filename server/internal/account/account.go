@@ -68,9 +68,7 @@ func (s *Service) CreateOwner(ctx context.Context, code, username, password stri
 		return store.User{}, ErrUsername
 	}
 
-	// len counts bytes and RuneCountInString counts characters. For the letter a with two dots, they give 2 and 1.
-	// EqualFold treats "Anna" and "anna" as equal.
-	if len(password) > 1024 || utf8.RuneCountInString(password) < 8 || strings.EqualFold(password, username) {
+	if !validPassword(username, password) {
 		return store.User{}, ErrPassword
 	}
 
@@ -82,6 +80,22 @@ func (s *Service) CreateOwner(ctx context.Context, code, username, password stri
 
 	// The clock is read again: the code can end while the password waits for its turn.
 	return s.accounts.CreateOwner(ctx, codeHash, s.now(), username, passwordHash)
+}
+
+// validPassword is the rule for new passwords. Old ones are never checked against it.
+func validPassword(username, password string) bool {
+	// len counts bytes and RuneCountInString counts characters. For the letter a with two dots, they give 2 and 1.
+	// EqualFold treats "Anna" and "anna" as equal.
+	return len(password) <= 1024 && utf8.RuneCountInString(password) >= 8 && !strings.EqualFold(password, username)
+}
+
+// UsernameKey gives "anna" for "Anna" and "" for every invalid name.
+func UsernameKey(username string) string {
+	if !validUsername(username) {
+		return ""
+	}
+
+	return strings.ToLower(username)
 }
 
 func validUsername(username string) bool {

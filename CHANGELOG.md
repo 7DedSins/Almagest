@@ -32,7 +32,10 @@ page is a placeholder, and books cannot be opened yet.
   book. Small copies are saved in `/data/derived`. They are not shown anywhere yet.
 - A renamed or moved ebook keeps its book, with your place in it. A renamed folder does too.
 - Your account: `almagest setup` prints a code, and with it you choose your user name and password. The
-  password is saved as an Argon2id hash. You cannot sign in yet.
+  password is saved as an Argon2id hash.
+- Browsers and apps can sign in, and you can end each device. A scan token lets a program start scans and
+  do nothing else. After 10 wrong passwords in 15 minutes, an address has to wait.
+- `almagest reset-password` gives you a new password when you forgot yours.
 - Everything under `/api` needs an account. A reverse proxy must be named in the setting
   `server.trusted_proxies`.
 - A disk or cloud drive that is off never empties your library. A file is missing only after

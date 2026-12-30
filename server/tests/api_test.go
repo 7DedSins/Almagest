@@ -28,7 +28,7 @@ type apiTest struct {
 func newAPITest(t *testing.T, proxies ...string) *apiTest {
 	t.Helper()
 	a := &apiTest{accountTest: newAccountTest(t), log: &lockedBuffer{}}
-	options := api.Options{DB: a.db, Accounts: a.s, Pages: webHandler(t, webSite()), Logger: slog.New(slog.NewJSONHandler(a.log, nil))}
+	options := api.Options{DB: a.db, Accounts: a.s, Pages: webHandler(t, webSite()), Logger: slog.New(slog.NewJSONHandler(a.log, nil)), Now: a.now}
 
 	for _, proxy := range proxies {
 		options.TrustedProxies = append(options.TrustedProxies, netip.MustParsePrefix(proxy))
@@ -96,7 +96,7 @@ func wantProblem(t *testing.T, w *httptest.ResponseRecorder, status int, name st
 
 // publicAddresses is the whole list of what is open without sign-in, besides the page and its files.
 // A new line in the server needs a new line here, so nothing becomes public by accident.
-var publicAddresses = []string{"GET /healthz", "GET /readyz", "POST /api/v1/auth/setup"}
+var publicAddresses = []string{"GET /healthz", "GET /readyz", "POST /api/v1/auth/login", "POST /api/v1/auth/setup", "POST /api/v1/auth/token"}
 
 func TestPublicAddresses(t *testing.T) {
 	a := newAPITest(t)

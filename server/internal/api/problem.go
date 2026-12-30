@@ -32,6 +32,13 @@ var (
 	notJSON          = newProblem(415, "not-json", "The request is not JSON", "Send JSON with the header Content-Type: application/json.")
 	badUsername      = newProblem(422, "bad-username", "This user name is not possible", account.ErrUsername.Error()+".")
 	badPassword      = newProblem(422, "bad-password", "This password is not possible", account.ErrPassword.Error()+".")
+	csrfNeeded       = newProblem(403, "csrf-needed", "The header X-Almagest-CSRF is missing", "Changes from a browser need this header with any value. It shows that the request comes from the page of Almagest.")
+	notAllowed       = newProblem(403, "not-allowed", "This sign-in may not do that", "It needs the owner, and not a scan token.")
+	wrongPassword    = newProblem(403, "wrong-password", "The user name or password is wrong", "After a few wrong tries, you have to wait.")
+	tooManyTries     = newProblem(429, "too-many-tries", "Too many wrong tries", "The Retry-After header has the number of seconds to wait.")
+	notFound         = newProblem(404, "not-found", "There is nothing here", "This address or this item does not exist.")
+	badLabel         = newProblem(422, "bad-label", "This name is not possible", account.ErrLabel.Error()+".")
+	badKind          = newProblem(422, "bad-kind", "This kind is not possible", "Only scan_token can be made here. An app gets its token from /api/v1/auth/token.")
 	internalProblem  = newProblem(500, "internal", "Something went wrong on the server", "The log of the server has the reason.")
 )
 

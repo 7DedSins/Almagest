@@ -21,6 +21,12 @@ const (
 	Refused Access = iota
 	// Public is open to everybody without sign-in. Keep this list short.
 	Public
+	// SignedIn is for every person with an account, in a browser or an app.
+	SignedIn
+	// Owner is for the owner of the server.
+	Owner
+	// Scan is for the owner, and for programs with a scan token.
+	Scan
 )
 
 // Route is one line in the table of addresses, for example POST /api/v1/auth/setup.
@@ -30,7 +36,7 @@ type Route struct {
 	Handler      http.HandlerFunc
 }
 
-// Options is what the server needs. All fields but TrustedProxies must be set.
+// Options is what the server needs. TrustedProxies and Now may be left empty.
 type Options struct {
 	DB       *sql.DB
 	Accounts *account.Service
@@ -38,18 +44,26 @@ type Options struct {
 	Pages          http.Handler
 	TrustedProxies []netip.Prefix
 	Logger         *slog.Logger
+	// Now is nil, except in tests that need their own clock for the limits.
+	Now func() time.Time
 }
 
 // Server holds what the handlers share.
 type Server struct {
 	options Options
+	limiter *limiter
 	// lastProxyWarn is the time of the last warning about a proxy. Requests run side by side, so the mutex guards it.
 	proxyWarnMu   sync.Mutex
 	lastProxyWarn time.Time
 }
 
+// New makes the server. It answers nothing until its Handler gets requests.
 func New(options Options) *Server {
-	return &Server{options: options}
+	if options.Now == nil {
+		options.Now = time.Now
+	}
+
+	return &Server{options: options, limiter: newLimiter()}
 }
 
 // Routes is the whole table. Everything that is not in it is closed, except the pages of the web app.
@@ -59,6 +73,14 @@ func (s *Server) Routes() []Route {
 		{"GET", "/healthz", Public, healthz},
 		{"GET", "/readyz", Public, readyz(s.options.DB)},
 		{"POST", "/api/v1/auth/setup", Public, s.setup},
+		{"POST", "/api/v1/auth/login", Public, s.login},
+		{"POST", "/api/v1/auth/token", Public, s.newToken},
+		{"POST", "/api/v1/auth/logout", SignedIn, s.logout},
+		{"GET", "/api/v1/auth/me", SignedIn, s.me},
+		{"POST", "/api/v1/auth/password", SignedIn, s.changePassword},
+		{"GET", "/api/v1/credentials", SignedIn, s.listCredentials},
+		{"POST", "/api/v1/credentials", Owner, s.createCredential},
+		{"DELETE", "/api/v1/credentials/{id}", SignedIn, s.deleteCredential},
 	}
 }
 
@@ -72,39 +94,51 @@ func (s *Server) HandlerFor(routes []Route) http.Handler {
 	// The addresses go on our own mux so it serves only our routes.
 	// Importing net/http/pprof adds /debug/pprof/ to the shared mux.
 	mux := http.NewServeMux()
-	// methods has the methods of each path, for example "/healthz": ["GET", "HEAD"]. It is only for paths with a public line.
+	// methods has the methods of each path, for example "/healthz": ["GET", "HEAD"].
 	methods := make(map[string][]string)
+	public := make(map[string]bool)
 
 	for _, route := range routes {
-		handler := s.noSignIn
+		mux.HandleFunc(route.Method+" "+route.Path, s.guard(route))
 
 		if route.Access == Public {
-			handler = route.Handler
-			methods[route.Path] = append(methods[route.Path], route.Method)
-
-			// The mux sends HEAD to the handler for GET.
-			if route.Method == "GET" {
-				methods[route.Path] = append(methods[route.Path], "HEAD")
-			}
+			public[route.Path] = true
 		}
 
-		mux.HandleFunc(route.Method+" "+route.Path, handler)
+		// A line that is closed for everybody must not show up in the Allow header.
+		if route.Access < Public || route.Access > Scan {
+			continue
+		}
+
+		methods[route.Path] = append(methods[route.Path], route.Method)
+
+		// The mux sends HEAD to the handler for GET.
+		if route.Method == "GET" {
+			methods[route.Path] = append(methods[route.Path], "HEAD")
+		}
 	}
 
 	for path, allowed := range methods {
 		slices.Sort(allowed)
 		allow := strings.Join(allowed, ", ")
 		// A pattern without a method gets what is left. For GET /api/v1/auth/setup, the answer has "Allow: POST".
-		mux.HandleFunc(path, func(w http.ResponseWriter, r *http.Request) {
+		wrongMethod := func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Allow", allow)
 			writeProblem(w, methodNotAllowed)
-		})
+		}
+
+		// A stranger must not find out that the address exists.
+		if !public[path] {
+			wrongMethod = s.signedIn(wrongMethod)
+		}
+
+		mux.HandleFunc(path, wrongMethod)
 	}
 
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-		// Everything else under /api comes here. A stranger cannot find out which addresses exist, because all give the same answer.
+		// Everything else under /api comes here.
 		if isAPI(r) {
-			s.noSignIn(w, r)
+			s.signedIn(unknownAddress)(w, r)
 			return
 		}
 

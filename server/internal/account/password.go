@@ -39,8 +39,13 @@ func HashPassword(ctx context.Context, password string) (string, error) {
 		return "", err
 	}
 
+	return passwordText(salt, hash), nil
+}
+
+// passwordText writes a hash with today's numbers in front.
+func passwordText(salt, hash []byte) string {
 	return fmt.Sprintf("$argon2id$v=19$m=%d,t=%d,p=%d$%s$%s", passwordMemory, passwordRounds, passwordThreads,
-		base64.RawStdEncoding.EncodeToString(salt), base64.RawStdEncoding.EncodeToString(hash)), nil
+		base64.RawStdEncoding.EncodeToString(salt), base64.RawStdEncoding.EncodeToString(hash))
 }
 
 // CheckPassword says whether this is the password behind a saved text. A damaged text is an error and not a wrong password.

@@ -3,6 +3,7 @@ package api
 import (
 	"net/http"
 	"net/netip"
+	"strings"
 	"time"
 )
 
@@ -16,22 +17,82 @@ func (s *Server) proxyAllowed(r *http.Request) bool {
 		return true
 	}
 
-	// RemoteAddr is "172.18.0.5:41234", the computer on the other end of the line. Nobody can invent it, unlike a header.
-	// An address that cannot be read gives the zero value, which is in no range.
-	peer, _ := netip.ParseAddrPort(r.RemoteAddr)
-	// "::ffff:172.18.0.5" is an IPv4 address in the clothes of IPv6. Unmap gives "172.18.0.5".
-	// In "fe80::1%eth0", the zone "eth0" is a network card. Contains is always false with a zone.
-	address := peer.Addr().Unmap().WithZone("")
+	address := peerAddress(r)
 
+	if s.trustedProxy(address) {
+		return true
+	}
+
+	s.warnProxy(address)
+
+	return false
+}
+
+// peerAddress is the address on the other end of the line, for example "172.18.0.5".
+func peerAddress(r *http.Request) netip.Addr {
+	return readAddress(r.RemoteAddr)
+}
+
+// readAddress accepts an address with or without a port. IPv4 in IPv6 and zones are removed before any comparison.
+func readAddress(text string) netip.Addr {
+	address, err := netip.ParseAddr(text)
+
+	if err != nil {
+		peer, _ := netip.ParseAddrPort(text)
+		address = peer.Addr()
+	}
+
+	return address.Unmap().WithZone("")
+}
+
+// trustedProxy says whether this is a proxy that the owner named.
+func (s *Server) trustedProxy(address netip.Addr) bool {
 	for _, proxy := range s.options.TrustedProxies {
 		if proxy.Contains(address) {
 			return true
 		}
 	}
 
-	s.warnProxy(address)
-
 	return false
+}
+
+// visitor gives the address of the person, also behind a proxy. A proxy adds the address it sees at the right end of X-Forwarded-For. With
+// "203.0.113.7, 192.0.2.1, 172.18.0.9", 172.18.0.9 is our own second proxy, so 192.0.2.1 is the visitor. Everything further left was written by the visitor and can be a lie.
+func (s *Server) visitor(r *http.Request) netip.Addr {
+	address := peerAddress(r)
+
+	if !s.trustedProxy(address) {
+		return address
+	}
+
+	// A header can be there twice. Then the second line continues the first one.
+	entries := strings.Split(strings.Join(r.Header.Values("X-Forwarded-For"), ","), ",")
+
+	for i := len(entries) - 1; i >= 0; i-- {
+		next := readAddress(strings.TrimSpace(entries[i]))
+
+		if !next.IsValid() {
+			break
+		}
+
+		address = next
+
+		if !s.trustedProxy(address) {
+			break
+		}
+	}
+
+	return address
+}
+
+// isHTTPS says whether the browser talks HTTPS, to us or to our proxy.
+func (s *Server) isHTTPS(r *http.Request) bool {
+	if r.TLS != nil {
+		return true
+	}
+
+	first, _, _ := strings.Cut(r.Header.Get("X-Forwarded-Proto"), ",")
+	return s.trustedProxy(peerAddress(r)) && strings.EqualFold(strings.TrimSpace(first), "https")
 }
 
 func hasProxyHeader(headers http.Header) bool {

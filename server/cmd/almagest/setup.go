@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -22,10 +23,33 @@ func setupCommand(args []string, out, errOut io.Writer) int {
 		return 2
 	}
 
+	return accountCommand("setup", errOut, func(ctx context.Context, accounts *account.Service) error {
+		code, err := accounts.NewSetupCode(ctx)
+
+		if errors.Is(err, store.ErrOwnerExists) {
+			return errors.New("this server already has an account")
+		}
+
+		if err != nil {
+			return err
+		}
+
+		fmt.Fprintf(out, "Setup code: %s\n\nIt is valid for 1 hour and makes one account. Running this command again ends it.\n", code)
+		return nil
+	})
+}
+
+// accountCommand opens a ready database for setup or reset-password. Only serve can upgrade it.
+func accountCommand(name string, errOut io.Writer, run func(context.Context, *account.Service) error) int {
+	report := func(err error) int {
+		fmt.Fprintf(errOut, "%s: %s\n", name, library.TerminalText(err.Error()))
+		return 1
+	}
+
 	cfg, err := config.Load()
 
 	if err != nil {
-		return setupError(errOut, err)
+		return report(err)
 	}
 
 	ctx, stop := commandContext()
@@ -33,38 +57,19 @@ func setupCommand(args []string, out, errOut io.Writer) int {
 	db, _, err := store.Open(cfg.DataDir)
 
 	if err != nil {
-		return setupError(errOut, err)
+		return report(err)
 	}
 
 	defer db.Close()
 
 	// Only the server upgrades the database. Two programs doing it at the same moment could disturb each other.
 	if err := store.Ready(db); err != nil {
-		fmt.Fprintln(errOut, "setup: the database is not ready for this version. Start the server once with \"almagest serve\", then try again")
-
-		return 1
+		return report(errors.New("the database is not ready for this version. Start the server once with \"almagest serve\", then try again"))
 	}
 
-	code, err := account.New(store.NewAccounts(db), nil).NewSetupCode(ctx)
-
-	if errors.Is(err, store.ErrOwnerExists) {
-		fmt.Fprintln(errOut, "setup: this server already has an account")
-
-		return 1
+	if err := run(ctx, account.New(store.NewAccounts(db), nil)); err != nil {
+		return report(err)
 	}
-
-	if err != nil {
-		return setupError(errOut, err)
-	}
-
-	fmt.Fprintf(out, "Setup code: %s\n\nIt is valid for 1 hour and makes one account. Running this command again ends it.\n", code)
 
 	return 0
-}
-
-// setupError prints an error and gives the exit code for it.
-func setupError(w io.Writer, err error) int {
-	fmt.Fprintf(w, "setup: %s\n", library.TerminalText(err.Error()))
-
-	return 1
 }

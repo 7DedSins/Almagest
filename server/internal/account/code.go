@@ -19,9 +19,13 @@ func newCode() string {
 }
 
 // hashCode gives the SHA-256 of a code. " k7qmx 2rvta-pln4c-wz3hd" has the same one as the code above.
-// A plain hash is enough here. The slow Argon2 is for passwords, because people choose words that can be guessed.
 func hashCode(typed string) string {
-	sum := sha256.Sum256([]byte(strings.ToUpper(typedCode.Replace(typed))))
+	return hashText(strings.ToUpper(typedCode.Replace(typed)))
+}
+
+// hashText gives the SHA-256 of a random secret as text. A plain hash is enough for those. The slow Argon2 is for passwords, because people choose words that can be guessed.
+func hashText(text string) string {
+	sum := sha256.Sum256([]byte(text))
 
 	return hex.EncodeToString(sum[:])
 }

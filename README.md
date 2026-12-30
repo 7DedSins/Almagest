@@ -12,7 +12,7 @@ a cloud drive. A storage outage never looks like an empty library, and never
 costs you your place in a book.
 
 > **Status: early development. There is nothing to install yet.**
-> A command lists the book files in your folders, and you can make your account.
+> A command lists the book files in your folders, and programs can sign in.
 > The web page is still a placeholder, and books cannot be opened yet.
 
 ---
@@ -105,7 +105,24 @@ printf '{"code":"%s","username":"%s","password":"%s"}' "$code" "$name" "$passwor
   curl http://localhost:5200/api/v1/auth/setup -H 'Content-Type: application/json' --data-binary @-
 ```
 
-You cannot sign in with it yet. That comes next.
+There is no page to sign in yet, but programs can. This gives a token for an app, and then asks who
+it belongs to:
+
+```powershell
+$signIn = @{ username = Read-Host "User name"; password = Read-Host "Password"; label = "My phone" } | ConvertTo-Json
+$token = (Invoke-RestMethod http://localhost:5200/api/v1/auth/token -Method Post -ContentType "application/json; charset=utf-8" -Body ([Text.Encoding]::UTF8.GetBytes($signIn))).token
+Invoke-RestMethod http://localhost:5200/api/v1/auth/me -Headers @{ Authorization = "Bearer $token" }
+```
+
+| | |
+|---|---|
+| A browser | is signed out after 30 days without a visit, and after one year in any case |
+| An app | stays signed in until you end it |
+| A lost phone | end it with `DELETE /api/v1/credentials/{id}`. `GET /api/v1/credentials` lists your devices |
+| A forgotten password | `docker compose exec almagest /almagest reset-password` prints a new one and signs all devices out |
+| Wrong passwords | after 10 in 15 minutes, that address has to wait. Devices that are signed in do not notice |
+
+Docker on Windows and Mac can show all visitors as one address. Then they share the 10 tries.
 
 ### Protect it
 
@@ -122,6 +139,7 @@ server:
     - 172.18.0.2          # one address, or a range such as 172.18.0.0/16
 ```
 
+The proxy must send the headers `X-Forwarded-For` and `X-Forwarded-Proto`, as most do by themselves.
 `tailscale serve` is a reverse proxy too. The normal Tailscale address of your server needs no setting.
 Enter only addresses that nobody but your proxy can use: Almagest believes what they say.
 

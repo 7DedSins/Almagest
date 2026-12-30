@@ -112,11 +112,64 @@ func TestSetupCommand(t *testing.T) {
 		t.Errorf("log = %s\nwant no hint, because there is an account", secondLog)
 	}
 
-	secrets := []string{old[1], code[1], strings.ReplaceAll(code[1], "-", ""), testPassword}
+	// The new owner signs in as an app and as a browser, uses both, and then forgets the password.
+	address, stop = c.startServe(t)
+	send := func(method, path, body string, headers ...string) (int, *http.Response, string) {
+		t.Helper()
+		r, err := http.NewRequestWithContext(t.Context(), method, address+path, strings.NewReader(body))
+		storeOK(t, err)
+		r.Header.Set("Content-Type", "application/json")
 
-	for _, secret := range append([]string{name}, secrets...) {
+		for i := 0; i < len(headers); i += 2 {
+			r.Header.Set(headers[i], headers[i+1])
+		}
+
+		resp, err := client.Do(r)
+		storeOK(t, err)
+		defer resp.Body.Close()
+		text, err := io.ReadAll(resp.Body)
+		storeOK(t, err)
+		return resp.StatusCode, resp, string(text)
+	}
+	var app signedIn
+	status, _, text = send("POST", tokenPath, loginBody(t, name, testPassword, "My phone"))
+	storeWant(t, status, http.StatusCreated)
+	storeOK(t, json.Unmarshal([]byte(text), &app))
+	status, resp, _ := send("POST", loginPath, loginBody(t, name, testPassword, ""))
+	storeWant(t, status, http.StatusOK)
+	cookie := resp.Cookies()[0]
+	status, _, _ = send("POST", loginPath, loginBody(t, name, "wrong password", ""))
+	storeWant(t, status, http.StatusForbidden)
+	thirdLog := stop()
+
+	// Both still work after a restart. The command to reset the password ends them while the server runs.
+	address, stop = c.startServe(t)
+
+	for _, header := range [][2]string{{"Authorization", "Bearer " + app.Token}, {"Cookie", pair(cookie)}} {
+		status, _, _ = send("GET", mePath, "", header[0], header[1])
+		storeWant(t, status, http.StatusOK)
+	}
+
+	printed, _ := c.run(t, 0, "reset-password")
+	newPassword := regexp.MustCompile(`(?m)^New password: ([A-Z2-7]{5}(?:-[A-Z2-7]{5}){3})$`).FindStringSubmatch(printed)
+
+	if newPassword == nil || !strings.Contains(printed, "The user name is: "+name+"\n") {
+		t.Fatalf("reset-password printed\n%s", printed)
+	}
+
+	for _, header := range [][2]string{{"Authorization", "Bearer " + app.Token}, {"Cookie", pair(cookie)}} {
+		status, _, _ = send("GET", mePath, "", header[0], header[1])
+		storeWant(t, status, http.StatusUnauthorized)
+	}
+
+	status, _, _ = send("POST", loginPath, loginBody(t, name, newPassword[1], ""))
+	storeWant(t, status, http.StatusOK)
+	secondLog += thirdLog + stop()
+	secrets := []string{old[1], code[1], strings.ReplaceAll(code[1], "-", ""), testPassword, newPassword[1], app.Token, cookie.Value, app.Token[8:], cookie.Value[8:]}
+
+	for _, secret := range append([]string{name, "My phone", app.Credential.ID}, secrets...) {
 		if strings.Contains(strings.ToLower(log+secondLog), strings.ToLower(secret)) {
-			t.Error("the log has a code, the password or the user name")
+			t.Error("the log has a secret or a name")
 		}
 	}
 
@@ -130,7 +183,7 @@ func TestSetupCommand(t *testing.T) {
 
 		for _, secret := range secrets {
 			if bytes.Contains(content, []byte(secret)) {
-				t.Errorf("%s has a code or the password", entry.Name())
+				t.Errorf("%s has a secret", entry.Name())
 			}
 		}
 
@@ -165,14 +218,18 @@ func TestSetupCommandArguments(t *testing.T) {
 	c := newCommandTest(t, "")
 	c.migrate(t)
 
-	for _, args := range [][]string{{"setup", "now"}, {"setup", "--help"}, {"setup", ""}} {
-		if out, errOut := c.run(t, 2, args...); out != "" || !strings.Contains(errOut, "usage: almagest setup") {
+	for _, args := range [][]string{{"setup", "now"}, {"setup", "--help"}, {"setup", ""}, {"reset-password", "anna"}} {
+		if out, errOut := c.run(t, 2, args...); out != "" || !strings.Contains(errOut, "usage: almagest "+args[0]) {
 			t.Errorf("%q printed %q and %q, want the usage", args, out, errOut)
 		}
 	}
 
-	if _, errOut := c.run(t, 2); !strings.Contains(errOut, "usage: almagest setup") {
-		t.Errorf("the usage does not have the setup command: %q", errOut)
+	if _, errOut := c.run(t, 2); !strings.Contains(errOut, "usage: almagest setup") || !strings.Contains(errOut, "usage: almagest reset-password") {
+		t.Errorf("the usage does not have both commands: %q", errOut)
+	}
+
+	if out, errOut := c.run(t, 1, "reset-password"); out != "" || !strings.Contains(errOut, "almagest setup") {
+		t.Errorf("reset-password without an account printed %q and %q", out, errOut)
 	}
 }
 
