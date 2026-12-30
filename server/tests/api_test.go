@@ -23,11 +23,14 @@ type apiTest struct {
 	server  *api.Server
 	handler http.Handler
 	log     *lockedBuffer
+	// t and compare are for the comparison of every answer with the API reference. A test with its own table of addresses sets compare to false.
+	t       *testing.T
+	compare bool
 }
 
 func newAPITest(t *testing.T, proxies ...string) *apiTest {
 	t.Helper()
-	a := &apiTest{accountTest: newAccountTest(t), log: &lockedBuffer{}}
+	a := &apiTest{accountTest: newAccountTest(t), log: &lockedBuffer{}, t: t, compare: true}
 	options := api.Options{DB: a.db, Catalog: a.catalog, DataDir: a.dataDir, Accounts: a.s, Pages: webHandler(t, webSite()), Logger: slog.New(slog.NewJSONHandler(a.log, nil)), Now: a.now}
 
 	for _, proxy := range proxies {
@@ -54,7 +57,17 @@ func (a *apiTest) send(method, path, body string, headers ...string) *httptest.R
 
 	w := httptest.NewRecorder()
 	a.handler.ServeHTTP(w, r)
+
+	if a.compare {
+		checkReference(a.t, r, body, w)
+	}
+
 	return w
+}
+
+// table replaces the addresses of the server by those of a test.
+func (a *apiTest) table(routes ...api.Route) {
+	a.handler, a.compare = a.server.HandlerFor(routes), false
 }
 
 const setupPath = "/api/v1/auth/setup"
@@ -119,11 +132,11 @@ func TestAddressWithoutAccess(t *testing.T) {
 	a := newAPITest(t)
 	called := false
 	handler := func(w http.ResponseWriter, _ *http.Request) { called = true }
-	a.handler = a.server.HandlerFor([]api.Route{
-		{Method: "GET", Path: "/api/v1/forgotten", Handler: handler},
-		{Method: "GET", Path: "/api/v1/strange", Access: 99, Handler: handler},
-		{Method: "GET", Path: "/outside", Handler: handler},
-	})
+	a.table(
+		api.Route{Method: "GET", Path: "/api/v1/forgotten", Handler: handler},
+		api.Route{Method: "GET", Path: "/api/v1/strange", Access: 99, Handler: handler},
+		api.Route{Method: "GET", Path: "/outside", Handler: handler},
+	)
 
 	for _, path := range []string{"/api/v1/forgotten", "/api/v1/strange", "/outside"} {
 		wantProblem(t, a.send("GET", path, ""), 401, "setup-needed")

@@ -343,15 +343,15 @@ func TestAccessTable(t *testing.T) {
 	reader, _ := a.token(t, "Bob", "phone")
 	scan := "Bearer " + decodeAnswer[signedIn](t, a.send("POST", credentialsPath, `{"kind":"scan_token","label":"x"}`, "Authorization", owner), 201).Token
 	ok := func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) }
-	a.handler = a.server.HandlerFor([]api.Route{
-		{Method: "GET", Path: "/api/public", Access: api.Public, Handler: ok},
-		{Method: "GET", Path: "/api/signedin", Access: api.SignedIn, Handler: ok},
-		{Method: "GET", Path: "/api/owner", Access: api.Owner, Handler: ok},
-		{Method: "DELETE", Path: "/api/owner", Access: api.Owner, Handler: ok},
-		{Method: "GET", Path: "/api/scan", Access: api.Scan, Handler: ok},
-		{Method: "GET", Path: "/api/closed", Handler: ok},
-		{Method: "GET", Path: "/api/strange", Access: 99, Handler: ok},
-	})
+	a.table(
+		api.Route{Method: "GET", Path: "/api/public", Access: api.Public, Handler: ok},
+		api.Route{Method: "GET", Path: "/api/signedin", Access: api.SignedIn, Handler: ok},
+		api.Route{Method: "GET", Path: "/api/owner", Access: api.Owner, Handler: ok},
+		api.Route{Method: "DELETE", Path: "/api/owner", Access: api.Owner, Handler: ok},
+		api.Route{Method: "GET", Path: "/api/scan", Access: api.Scan, Handler: ok},
+		api.Route{Method: "GET", Path: "/api/closed", Handler: ok},
+		api.Route{Method: "GET", Path: "/api/strange", Access: 99, Handler: ok},
+	)
 
 	for path, want := range map[string][4]int{
 		// stranger, owner, reader, scan token

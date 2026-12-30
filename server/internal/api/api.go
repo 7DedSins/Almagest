@@ -94,6 +94,7 @@ func (s *Server) Routes() []Route {
 		{"GET", "/api/v1/series", SignedIn, s.groups((*store.Catalog).SeriesList)},
 		{"POST", "/api/v1/search", SignedIn, s.search},
 		{"GET", "/api/v1/covers/{key}/{file}", SignedIn, s.cover},
+		{"GET", "/api/v1/openapi.yaml", SignedIn, s.openapi},
 	}
 }
 

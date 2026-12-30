@@ -114,6 +114,10 @@ $token = (Invoke-RestMethod http://localhost:5200/api/v1/auth/token -Method Post
 Invoke-RestMethod http://localhost:5200/api/v1/auth/me -Headers @{ Authorization = "Bearer $token" }
 ```
 
+**For app developers:** [openapi.yaml](server/internal/api/openapi.yaml) describes every address, field and mistake. Your
+own server has the file that fits its version at `/api/v1/openapi.yaml`. A test compares it with the
+real answers.
+
 | | |
 |---|---|
 | A browser | is signed out after 30 days without a visit, and after one year in any case |

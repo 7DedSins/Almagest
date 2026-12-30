@@ -38,6 +38,7 @@ page is a placeholder, and books cannot be opened yet.
 - `almagest reset-password` gives you a new password when you forgot yours.
 - Apps can ask for your libraries, books, authors, series and covers, and search in them. Every list says
   whether its storage can be reached, so a drive that is off never looks like an empty shelf.
+- An API reference (OpenAPI) for people who build apps, at `/api/v1/openapi.yaml`.
 - Everything under `/api` needs an account. A reverse proxy must be named in the setting
   `server.trusted_proxies`.
 - A disk or cloud drive that is off never empties your library. A file is missing only after

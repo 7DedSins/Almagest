@@ -107,7 +107,7 @@ func (s *shelf) pages(t *testing.T, q store.BookQuery) string {
 func TestBrowseOrder(t *testing.T) {
 	s := newShelf(t)
 
-	for _, title := range []string{"emma", "Dune", "dune", "Zorba", "apple"} {
+	for _, title := range []string{"emma", "Dune", "dune", "Sagas", "apple"} {
 		s.add(t, store.Book{Title: title})
 	}
 
@@ -115,12 +115,12 @@ func TestBrowseOrder(t *testing.T) {
 	storeWant(t, s.pages(t, store.BookQuery{Limit: 6}), strings.ReplaceAll(s.pages(t, store.BookQuery{Limit: 2}), " | ", ", "))
 	got := s.pages(t, store.BookQuery{Limit: 2, Order: "title"})
 
-	if got != "apple, Dune | dune, emma | The Hobbit, Zorba" && got != "apple, dune | Dune, emma | The Hobbit, Zorba" {
+	if got != "apple, Dune | dune, emma | The Hobbit, Sagas" && got != "apple, dune | Dune, emma | The Hobbit, Sagas" {
 		t.Errorf("by title = %s", got)
 	}
 
-	storeWant(t, s.pages(t, store.BookQuery{Limit: 4, Order: "added"}), "The Hobbit, apple, Zorba, dune | Dune, emma")
-	storeWant(t, s.pages(t, store.BookQuery{Limit: 1, Order: "added"}), "The Hobbit | apple | Zorba | dune | Dune | emma")
+	storeWant(t, s.pages(t, store.BookQuery{Limit: 4, Order: "added"}), "The Hobbit, apple, Sagas, dune | Dune, emma")
+	storeWant(t, s.pages(t, store.BookQuery{Limit: 1, Order: "added"}), "The Hobbit | apple | Sagas | dune | Dune | emma")
 
 	for _, order := range []string{"series", "TITLE", "sort_title; DROP TABLE books"} {
 		if _, _, err := s.c.Browse(t.Context(), store.BookQuery{Limit: 1, Order: order}); !errors.Is(err, store.ErrOrder) {
@@ -136,7 +136,7 @@ func TestBrowseOrder(t *testing.T) {
 	rest, _, err := s.c.Browse(t.Context(), store.BookQuery{Limit: 9, After: next})
 	storeOK(t, err)
 	storeWant(t, len(rest), 4)
-	storeWant(t, titles(rest[1:]), "emma, The Hobbit, Zorba")
+	storeWant(t, titles(rest[1:]), "emma, The Hobbit, Sagas")
 
 	for _, after := range []string{"unknown", first[0].ID + "x"} {
 		if _, _, err := s.c.Browse(t.Context(), store.BookQuery{Limit: 2, After: after}); !errors.Is(err, store.ErrCursor) {
@@ -193,6 +193,8 @@ func TestBrowseFilters(t *testing.T) {
 	storeWant(t, s.pages(t, store.BookQuery{Limit: 9, SeriesID: seriesIDs["Dune"], Order: "added", LibraryID: "l"}), "Dune First, Dune Unknown, Dune Half, Dune Second, Dune Tenth")
 	storeWant(t, s.pages(t, store.BookQuery{Limit: 9, AuthorID: ids["Neil Gaiman"]}), "Omens")
 	storeWant(t, s.pages(t, store.BookQuery{Limit: 1, AuthorID: ids["Frank Herbert"], LibraryID: other.ID}), "Elsewhere")
+	// He also translated Omens, but that does not make him its author.
+	storeWant(t, s.pages(t, store.BookQuery{Limit: 9, AuthorID: ids["Frank Herbert"], LibraryID: "l"}), "Dune First, Dune Half, Dune Second, Dune Tenth, Dune Unknown")
 	storeWant(t, s.pages(t, store.BookQuery{Limit: 9, LibraryID: "l"}), "Dune First, Dune Half, Dune Second, Dune Tenth, Dune Unknown, Omens")
 
 	for _, q := range []store.BookQuery{{LibraryID: "x"}, {AuthorID: "x"}, {SeriesID: "x"}, {SeriesID: ids["Neil Gaiman"]}} {
@@ -239,6 +241,9 @@ func TestSummaryAndDetails(t *testing.T) {
 		People: append(by("Terry Pratchett", "Neil Gaiman"), store.Person{Name: "Rufus Beck", Role: "narrator"}), Series: []store.Series{{Name: "Good", Number: "1"}, {Name: "Bad"}},
 		Subjects: []string{"Humour"}, Cover: store.Cover{Key: strings.Repeat("a", 32), Ratio: 0.5}})
 	pdf := s.file(t, id, "PDF")
+	// Two PDF files of one book are still one form.
+	second := s.file(t, id, "PDF")
+	catalogExec(t, s.db, "UPDATE files SET presence = 'MISSING' WHERE id = ?", second)
 	s.add(t, store.Book{Title: "Plain"})
 	books, _, err := s.c.Browse(t.Context(), store.BookQuery{Limit: 9})
 	storeOK(t, err)
@@ -264,7 +269,7 @@ func TestSummaryAndDetails(t *testing.T) {
 	storeOK(t, err)
 	storeWant(t, []string{d.Title, d.Description, d.Language, d.Publisher, d.Published, d.Identifiers["isbn"], d.Subjects[0], d.People[2].Name, d.People[2].Role},
 		[]string{"Omens", "Funny.", "en", "Gollancz", "1990", "1", "Humour", "Rufus Beck", "narrator"})
-	storeWant(t, len(d.Editions), 2)
+	storeWant(t, len(d.Editions), 3)
 	storeWant(t, d.Editions[1].Files[0].ID, pdf)
 
 	// One copy that is there is enough. Only when all are gone, the book is missing, and it stays in the list.
@@ -279,7 +284,7 @@ func TestSummaryAndDetails(t *testing.T) {
 	missing(false)
 	catalogExec(t, s.db, "UPDATE files SET presence = 'MISSING' WHERE id = ?", pdf)
 	missing(false)
-	catalogExec(t, s.db, "UPDATE files SET presence = 'MISSING' WHERE id <> 'file3' AND id IN (SELECT file_id FROM edition_files ef JOIN editions e ON e.id = ef.edition_id WHERE e.book_id = ?)", id)
+	catalogExec(t, s.db, "UPDATE files SET presence = 'MISSING' WHERE id IN (SELECT file_id FROM edition_files ef JOIN editions e ON e.id = ef.edition_id WHERE e.book_id = ?)", id)
 	missing(true)
 	catalogExec(t, s.db, "UPDATE files SET presence = 'ABSENT_ONCE' WHERE id = ?", pdf)
 	missing(false)
@@ -336,7 +341,7 @@ func TestSearch(t *testing.T) {
 		// Nothing of this is a command for the search.
 		"c++": "C++ \"in\" 21 Days: AND/OR, Dune /  / Dune Chronicles 1", "\"in\" 21": "C++ \"in\" 21 Days: AND/OR", "and/or": "C++ \"in\" 21 Days: AND/OR", "o'brien": "C++ \"in\" 21 Days: AND/OR / O'Brien 1",
 		"title:dune": "", "dune*": "Dune, Emma /  / Dune Chronicles 1", "NOT dune": "", "dune OR emma": "", "NEAR(dune emma)": "", "\"": "", "*": "", "-": "", "": "", "  \t\n": "", "(": "", "dune (": "Dune, Emma /  / Dune Chronicles 1",
-		"dune\x00herbert": "Dune", "^dune": "Dune, Emma /  / Dune Chronicles 1", "%": "", "_": "", "dune' --": "Dune, Emma /  / Dune Chronicles 1",
+		"du\"ne": "", "\"dune": "Dune, Emma /  / Dune Chronicles 1", "dune\x00herbert": "Dune", "^dune": "Dune, Emma /  / Dune Chronicles 1", "%": "", "_": "", "dune' --": "Dune, Emma /  / Dune Chronicles 1",
 	} {
 		if got := s.search(t, text); got != want {
 			t.Errorf("Search(%q) = %q, want %q", text, got, want)
@@ -372,6 +377,26 @@ func TestSearchFollows(t *testing.T) {
 		storeWant(t, s.search(t, text), want)
 	}
 
+	// One changed field is enough.
+	b := store.Book{ID: id, Title: "New", Subtitle: "Sub", People: by("Cleo Neu"), Series: []store.Series{{Name: "Second"}}}
+
+	for _, text := range []string{"cleo", "newer", "subber", "third"} {
+		switch text {
+		case "newer":
+			b.Title = "New Newer"
+		case "subber":
+			b.Subtitle = "Subber"
+		case "third":
+			b.Series[0].Name = "Third"
+		}
+
+		storeOK(t, s.c.UpdateBook(t.Context(), b))
+		found, err := s.c.Search(t.Context(), text, "", 9)
+		storeOK(t, err)
+		storeWant(t, len(found.Books), 1)
+	}
+
+	storeOK(t, s.c.UpdateBook(t.Context(), store.Book{ID: id, Title: "New", People: by("Bea Neu")}))
 	// A title that the owner locked stays, also in the search.
 	catalogExec(t, s.db, "UPDATE books SET locked_fields = 'title people' WHERE id = ?", id)
 	storeOK(t, s.c.UpdateBook(t.Context(), store.Book{ID: id, Title: "Scan", People: by("Scan Person")}))
@@ -416,7 +441,8 @@ func TestBrowseUpgrade(t *testing.T) {
 	storeWant(t, s.search(t, "sec"), "Dune / Anna Second 1")
 }
 
-// TestBrowseManyBooks keeps every list fast with 20,000 books. The limit is ten times what a laptop needs, because GitHub is slower.
+// TestBrowseManyBooks keeps every list fast with 20,000 books. A laptop needs 3 ms for a list and 100 ms for a search that finds half of all books. The limits are much
+// higher, because the race detector on GitHub makes the search 40 times slower.
 func TestBrowseManyBooks(t *testing.T) {
 	s := newShelf(t)
 	// SQLite makes the numbers itself, which is much faster than 20,000 calls.
@@ -429,8 +455,6 @@ func TestBrowseManyBooks(t *testing.T) {
 		INSERT INTO editions (id, book_id, format, added_at) SELECT 'e' || i, 'b' || i, 'EPUB', '2026-12-01T00:00:00.000Z' FROM n;
 		INSERT INTO search_docs (kind, item_id, title, people, series) SELECT 'BOOK', b.id, b.title, p.name, s.name FROM books b
 			JOIN book_people bp ON bp.book_id = b.id JOIN people p ON p.id = bp.person_id JOIN book_series bs ON bs.book_id = b.id JOIN series s ON s.id = bs.series_id`)
-	const limit = 1500 * time.Millisecond
-
 	for name, work := range map[string]func() (int, error){
 		"first page": func() (int, error) {
 			b, _, err := s.c.Browse(t.Context(), store.BookQuery{Limit: 50})
@@ -458,6 +482,12 @@ func TestBrowseManyBooks(t *testing.T) {
 		begin := time.Now()
 		count, err := work()
 		took := time.Since(begin)
+		limit := 1500 * time.Millisecond
+
+		if strings.HasPrefix(name, "search") {
+			limit = 15 * time.Second
+		}
+
 		t.Logf("%s: %s", name, took)
 
 		if err != nil || count != 50 || took > limit {

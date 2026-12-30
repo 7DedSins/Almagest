@@ -112,6 +112,13 @@ func TestBooksAnswer(t *testing.T) {
 		`"editions":[{"id":"editions1","format":"EPUB","pages":412,"files":[{"id":"file2","position":1,"size":10,"missing":true,"problem":"locked by a shop"}]}],"sources":[`+novelsReader+`]}`)
 	wantProblem(t, b.send("GET", "/api/v1/books/unknown", "", "Authorization", b.anna), 404, "not-found")
 
+	// A file that one scan did not find is not missing yet.
+	catalogExec(t, b.db, "UPDATE files SET presence = 'ABSENT_ONCE'")
+
+	if text := b.get(t, b.bob, "/api/v1/books/"+b.dune); strings.Contains(text, `"missing":true`) {
+		t.Errorf("after one scan without the file = %s", text)
+	}
+
 	// A book without anything has empty lists and never null.
 	if text := b.get(t, b.bob, "/api/v1/books/"+b.omens); !strings.Contains(text, `"people":[]`) || !strings.Contains(text, `"subjects":[]`) || !strings.Contains(text, `"identifiers":{}`) {
 		t.Errorf("an empty book = %s", text)
@@ -223,6 +230,14 @@ func TestCoverAnswer(t *testing.T) {
 	for _, bad := range []string{key + "/160.jpg", key + "/640.jpg", key + "/321.jpg", key + "/320", key + "/320.JPG", key + "/0320.jpg", key + "/+320.jpg", strings.ToUpper(key) + "/320.jpg", key[:31] + "/320.jpg", key + "a/320.jpg", key[:30] + "zz/320.jpg",
 		"ab%2f" + key + "/320.jpg", key + "/320.jpg/x", "a/320.jpg"} {
 		wantProblem(t, b.send("GET", "/api/v1/covers/"+bad, "", "Authorization", b.bob), 404, "not-found")
+	}
+
+	// These files are really there, but their names cannot be keys.
+	for _, bad := range []string{strings.Repeat("zz", 16), key + "a", strings.Repeat("g", 32), strings.Repeat("@", 32)} {
+		dir := filepath.Join(b.dataDir, "derived", "covers", bad[:2])
+		storeOK(t, os.MkdirAll(dir, 0o755))
+		storeOK(t, os.WriteFile(filepath.Join(dir, bad+"-320.jpg"), []byte("x"), 0o644))
+		wantProblem(t, b.send("GET", "/api/v1/covers/"+bad+"/320.jpg", "", "Authorization", b.bob), 404, "not-found")
 	}
 
 	// Go answers these with the shorter address before anybody looks at them. That one does not exist either.
