@@ -122,6 +122,8 @@ func walk(ctx context.Context, catalog *store.Catalog, src source.Source, option
 	// waiting is a pile: the next folder is taken from its end, and the subfolders found there are put on top.
 	// So "a", "a/x" and "a/y" come before "b", and the pile stays small.
 	waiting := []folder{{path: "."}}
+	var listed []string
+	var covers []store.FolderCover
 
 	// visited also counts folders that could not be listed.
 	for visited := 0; len(waiting) > 0; visited++ {
@@ -164,10 +166,19 @@ func walk(ctx context.Context, catalog *store.Catalog, src source.Source, option
 		}
 
 		report.Folders++
+		listed = append(listed, current.path)
+
+		if found := pickFolderCover(current.path, entries); found.Name != "" {
+			covers = append(covers, found)
+		}
 
 		// folders is a, b, c. Turned around, a lies on top of the pile and is visited first.
 		slices.Reverse(folders)
 		waiting = append(waiting, folders...)
+	}
+
+	if err := catalog.SaveFolderCovers(ctx, src.ID(), listed, covers); err != nil {
+		return "", fmt.Errorf("save the folder covers: %w", err)
 	}
 
 	return "", nil

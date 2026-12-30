@@ -17,6 +17,8 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	picture "image" // The name image belongs to the variable below.
+	"image/png"
 	"io"
 	"net/http"
 	"os"
@@ -80,15 +82,22 @@ func TestContainerEasyStart(t *testing.T) {
 	healthyURL(t, name)
 }
 
-// smallEPUB builds an EPUB that has only a title and an author.
+// smallEPUB builds an EPUB that has only a title, an author and a cover.
 func smallEPUB(t *testing.T, title string) string {
 	t.Helper()
 	var archive bytes.Buffer
 	w := zip.NewWriter(&archive)
+	var cover bytes.Buffer
+
+	if err := png.Encode(&cover, picture.NewGray(picture.Rect(0, 0, 20, 30))); err != nil {
+		t.Fatal(err)
+	}
 
 	for name, text := range map[string]string{
 		"META-INF/container.xml": `<container><rootfiles><rootfile full-path="content.opf"/></rootfiles></container>`,
-		"content.opf":            "<package><metadata><title>" + title + "</title><creator>Frank Herbert</creator></metadata></package>",
+		"content.opf": "<package><metadata><title>" + title + "</title><creator>Frank Herbert</creator></metadata>" +
+			`<manifest><item id="c" href="c.png" media-type="image/png" properties="cover-image"/></manifest></package>`,
+		"c.png": cover.String(),
 	} {
 		out, err := w.Create(name)
 
@@ -138,7 +147,7 @@ func TestContainerScan(t *testing.T) {
     Emma.pdf
     Herbert/dune_v2.epub
   opening 2 new or changed books in /library/Novels
-  2 books opened
+  2 books opened, 1 with a cover
     Dune, Frank Herbert (Herbert/dune_v2.epub)
     Emma (Emma.pdf)`
 

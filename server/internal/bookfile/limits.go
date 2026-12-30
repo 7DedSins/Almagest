@@ -27,6 +27,12 @@ type Limits struct {
 	Line   int   // Runes in a title or a name.
 	Text   int   // Runes in a description.
 
+	// These are for pictures.
+	Picture int64 // Bytes in one picture file.
+	// Some pictures need 12 bytes of memory per pixel while they are read, and the strict compose file gives Almagest 512 MB.
+	Pixels      int           // Width times height.
+	PictureTime time.Duration // Time to read a picture. A file of a few MB can ask for hours of work.
+
 	// These are for PDF files.
 	Steps     int   // Pieces that are looked up in one PDF. A piece can lead to another one, and in a hostile file they lead in a circle.
 	Nesting   int   // Lists inside each other in one piece.
@@ -58,6 +64,10 @@ func DefaultLimits() Limits {
 		Items:  100,
 		Line:   1000,
 		Text:   20_000,
+
+		Picture:     16 << 20,
+		Pixels:      16_000_000,
+		PictureTime: 20 * time.Second,
 
 		Steps:     100,
 		Nesting:   50,

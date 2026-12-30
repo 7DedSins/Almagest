@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/7DedSins/Almagest/server/internal/bookfile"
+	"github.com/7DedSins/Almagest/server/internal/cover"
 	"github.com/7DedSins/Almagest/server/internal/format"
 	"github.com/7DedSins/Almagest/server/internal/mountio"
 	"github.com/7DedSins/Almagest/server/internal/scan"
@@ -63,6 +64,8 @@ type readTest struct {
 	fake *fakeSource
 	gate source.Source
 	kind format.Kind
+	// covers is beside the database.
+	covers *cover.Folder
 }
 
 // newReadTest makes the source "memory" with these files. dir comes from outside, because a test with a pretended clock cannot make it.
@@ -78,7 +81,10 @@ func newReadTest(t *testing.T, dir string, kind format.Kind, limits mountio.Limi
 		fake.write(name, goodBook, sourceStamp)
 	}
 
-	return &readTest{db: db, c: c, fake: fake, gate: mustDoor(t, limits).Source(fake), kind: kind}
+	covers, err := cover.Open(dir)
+	storeOK(t, err)
+
+	return &readTest{db: db, c: c, fake: fake, gate: mustDoor(t, limits).Source(fake), kind: kind, covers: covers}
 }
 
 // fiveBooks gives a.epub to e.epub, already listed by a scan.
@@ -143,7 +149,7 @@ func TestReadMakesBooks(t *testing.T) {
 	r := newReadTest(t, testDir(t), format.Ebook, slowDoor(), names...)
 	r.list(t)
 	var steps []int
-	report, err := scan.Read(t.Context(), r.c, r.gate, func(done, total int) {
+	report, err := scan.Read(t.Context(), r.c, r.gate, r.covers, func(done, total int) {
 		steps = append(steps, done)
 
 		if total != 250 {
@@ -167,7 +173,7 @@ func TestReadMakesBooks(t *testing.T) {
 
 	// Nothing is new. The storage is not asked, and nobody is told about progress.
 	probes := r.fake.callCount("Probe", 0)
-	report, err = scan.Read(t.Context(), r.c, r.gate, func(int, int) { t.Error("progress without a book") })
+	report, err = scan.Read(t.Context(), r.c, r.gate, r.covers, func(int, int) { t.Error("progress without a book") })
 	storeOK(t, err)
 	wantRead(t, report, 0, 0, "", "")
 
@@ -179,7 +185,7 @@ func TestReadMakesBooks(t *testing.T) {
 	r.fake.write(names[3], goodBook+"!", sourceStamp)
 	r.fake.write("new.pdf", "%PDF-1.7", sourceStamp)
 	r.list(t)
-	report, err = scan.Read(t.Context(), r.c, r.gate, nil)
+	report, err = scan.Read(t.Context(), r.c, r.gate, r.covers, nil)
 	storeOK(t, err)
 	wantRead(t, report, 2, 2, "", "")
 	snapshotValue(t, r.db.QueryRow("SELECT COUNT(*) FROM books"), 251)
@@ -197,7 +203,7 @@ func TestReadBadBooks(t *testing.T) {
 
 	_, err := scan.Run(t.Context(), r.c, r.gate, scan.Options{Kind: format.Ebook, TextFiles: true})
 	storeOK(t, err)
-	report, err := scan.Read(t.Context(), r.c, r.gate, nil)
+	report, err := scan.Read(t.Context(), r.c, r.gate, r.covers, nil)
 	storeOK(t, err)
 	wantRead(t, report, 7, 7, "empty.epub empty.txt page.epub page.mobi zeros.pdf", "")
 	want := map[string]string{
@@ -219,12 +225,12 @@ func TestReadBadBooks(t *testing.T) {
 
 	// All seven are listed as books, and the bad ones are left alone until they change.
 	snapshotValue(t, r.db.QueryRow("SELECT COUNT(*) FROM books"), 7)
-	report, err = scan.Read(t.Context(), r.c, r.gate, nil)
+	report, err = scan.Read(t.Context(), r.c, r.gate, r.covers, nil)
 	storeOK(t, err)
 	wantRead(t, report, 0, 0, "", "")
 	r.fake.write("page.epub", goodBook, sourceStamp)
 	r.list(t)
-	report, err = scan.Read(t.Context(), r.c, r.gate, nil)
+	report, err = scan.Read(t.Context(), r.c, r.gate, r.covers, nil)
 	storeOK(t, err)
 	wantRead(t, report, 1, 1, "", "")
 	storeWant(t, fileAt(t, r.c, "memory", "page.epub").MetaError, "")
@@ -233,7 +239,7 @@ func TestReadBadBooks(t *testing.T) {
 func TestReadAudiobooksWait(t *testing.T) {
 	r := newReadTest(t, testDir(t), format.Audiobook, slowDoor(), "Dune/01.mp3", "Dune/02.mp3", "Emma.m4b")
 	r.list(t)
-	report, err := scan.Read(t.Context(), r.c, r.gate, nil)
+	report, err := scan.Read(t.Context(), r.c, r.gate, r.covers, nil)
 	storeOK(t, err)
 	wantRead(t, report, 0, 0, "", "")
 	r.wantBooks(t)
@@ -247,7 +253,7 @@ func TestReadStopAnywhere(t *testing.T) {
 			r := fiveBooks(t, testDir(t), slowDoor())
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
-			report, err := scan.Read(ctx, r.c, r.gate, func(done, _ int) {
+			report, err := scan.Read(ctx, r.c, r.gate, r.covers, func(done, _ int) {
 				if done == stop {
 					cancel()
 				}
@@ -260,7 +266,7 @@ func TestReadStopAnywhere(t *testing.T) {
 
 			wantRead(t, report, 5, stop, "", "")
 			storeWant(t, r.fake.callCount("Open", 0), stop)
-			report, err = scan.Read(t.Context(), r.c, r.gate, nil)
+			report, err = scan.Read(t.Context(), r.c, r.gate, r.covers, nil)
 			storeOK(t, err)
 			wantRead(t, report, 5-stop, 5-stop, "", "")
 			storeWant(t, r.fake.callCount("Open", 0), 5)
@@ -279,7 +285,7 @@ func TestReadStopInsideBook(t *testing.T) {
 		r.fake.setSequence("ReadAt", fakePlan{}, fakePlan{hang: release})
 		ctx, cancel := context.WithCancel(t.Context())
 		time.AfterFunc(5*time.Second, cancel)
-		report, err := scan.Read(ctx, r.c, r.gate, nil)
+		report, err := scan.Read(ctx, r.c, r.gate, r.covers, nil)
 
 		if !errors.Is(err, context.Canceled) {
 			t.Errorf("error = %v, want context.Canceled", err)
@@ -297,7 +303,7 @@ func TestReadStorageFails(t *testing.T) {
 	for _, op := range []string{"Open", "ReadAt"} {
 		r := fiveBooks(t, testDir(t), slowDoor())
 		r.fake.setSequence(op, fakePlan{}, fakePlan{err: errStorage, remaining: 1}, fakePlan{})
-		report, err := scan.Read(t.Context(), r.c, r.gate, nil)
+		report, err := scan.Read(t.Context(), r.c, r.gate, r.covers, nil)
 		storeOK(t, err)
 		wantRead(t, report, 5, 4, "", "b.epub")
 
@@ -307,7 +313,7 @@ func TestReadStorageFails(t *testing.T) {
 
 		r.wantBooks(t, "a.epub", "c.epub", "d.epub", "e.epub")
 		storeWant(t, fileAt(t, r.c, "memory", "b.epub").MetaError, "")
-		report, err = scan.Read(t.Context(), r.c, r.gate, nil)
+		report, err = scan.Read(t.Context(), r.c, r.gate, r.covers, nil)
 		storeOK(t, err)
 		wantRead(t, report, 1, 1, "", "")
 	}
@@ -324,7 +330,7 @@ func TestReadTriesEachFileOnce(t *testing.T) {
 	r := newReadTest(t, testDir(t), format.Ebook, slowDoor(), names...)
 	r.list(t)
 	r.fake.setSequence("Open", fakePlan{}, fakePlan{err: errStorage, remaining: 1}, fakePlan{})
-	report, err := scan.Read(t.Context(), r.c, r.gate, nil)
+	report, err := scan.Read(t.Context(), r.c, r.gate, r.covers, nil)
 	storeOK(t, err)
 	wantRead(t, report, 150, 149, "", "001.epub")
 	storeWant(t, r.fake.callCount("Open", 0), 150)
@@ -341,7 +347,7 @@ func TestReadStorageGoesAway(t *testing.T) {
 	r := newReadTest(t, testDir(t), format.Ebook, slowDoor(), names...)
 	r.list(t)
 	r.fake.setSequence("Open", fakePlan{}, fakePlan{}, fakePlan{err: errStorage, remaining: -1})
-	report, err := scan.Read(t.Context(), r.c, r.gate, nil)
+	report, err := scan.Read(t.Context(), r.c, r.gate, r.covers, nil)
 
 	if !errors.Is(err, mountio.ErrUnreachable) {
 		t.Errorf("error = %v, want ErrUnreachable", err)
@@ -369,13 +375,13 @@ func (s *goneSource) Open(ctx context.Context, name string) (source.File, error)
 func TestReadFileVanishes(t *testing.T) {
 	r := fiveBooks(t, testDir(t), slowDoor())
 	gone := &goneSource{fakeSource: r.fake, missing: func(name string) bool { return name == "b.epub" }, err: fmt.Errorf("open: %w", fs.ErrNotExist)}
-	report, err := scan.Read(t.Context(), r.c, gone, nil)
+	report, err := scan.Read(t.Context(), r.c, gone, r.covers, nil)
 	storeOK(t, err)
 	wantRead(t, report, 5, 4, "", "b.epub")
 
 	// A fault of the book itself is saved, also when it shows only while the file is opened.
 	gone.err = &bookfile.BookError{Kind: bookfile.ErrBroken, Detail: "no end"}
-	report, err = scan.Read(t.Context(), r.c, gone, nil)
+	report, err = scan.Read(t.Context(), r.c, gone, r.covers, nil)
 	storeOK(t, err)
 	wantRead(t, report, 1, 1, "b.epub", "")
 	storeWant(t, fileAt(t, r.c, "memory", "b.epub").MetaError, "damaged: no end")
@@ -391,7 +397,7 @@ func TestReadFileVanishes(t *testing.T) {
 		return tried > 2
 	}
 
-	report, err = scan.Read(t.Context(), r.c, gone, nil)
+	report, err = scan.Read(t.Context(), r.c, gone, r.covers, nil)
 
 	if !errors.Is(err, scan.ErrNoFolder) || tried != 3 {
 		t.Errorf("error = %v after %d files, want ErrNoFolder after 3", err, tried)
@@ -404,7 +410,7 @@ func TestReadFileVanishes(t *testing.T) {
 	// The mount is gone, and only an ordinary folder is left in its place.
 	r = fiveBooks(t, testDir(t), slowDoor())
 	gone.fakeSource, gone.missing, gone.err = r.fake, func(string) bool { return true }, fmt.Errorf("open: %w", source.ErrNotMounted)
-	report, err = scan.Read(t.Context(), r.c, gone, nil)
+	report, err = scan.Read(t.Context(), r.c, gone, r.covers, nil)
 
 	if !errors.Is(err, source.ErrNotMounted) || report.Opened != 0 {
 		t.Errorf("report = %+v, error = %v, want ErrNotMounted", report, err)
@@ -415,7 +421,7 @@ func TestReadFileVanishes(t *testing.T) {
 func TestReadFileReplaced(t *testing.T) {
 	r := fiveBooks(t, testDir(t), slowDoor())
 	r.fake.write("c.epub", "%PDF-1.7", sourceStamp)
-	report, err := scan.Read(t.Context(), r.c, r.gate, nil)
+	report, err := scan.Read(t.Context(), r.c, r.gate, r.covers, nil)
 	storeOK(t, err)
 	wantRead(t, report, 5, 4, "", "c.epub")
 
@@ -438,7 +444,7 @@ func TestReadTagChangesInCatalog(t *testing.T) {
 
 		return false
 	}}
-	report, err := scan.Read(t.Context(), r.c, change, nil)
+	report, err := scan.Read(t.Context(), r.c, change, r.covers, nil)
 	storeOK(t, err)
 	wantRead(t, report, 5, 3, "", "b.epub d.epub")
 	r.wantBooks(t, "a.epub", "c.epub", "e.epub")
@@ -467,7 +473,7 @@ func TestReadSlowStorage(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			r := fiveBooks(t, dir, patient)
 			r.fake.setSequence("Open", row.plans...)
-			report, err := scan.Read(t.Context(), r.c, r.gate, nil)
+			report, err := scan.Read(t.Context(), r.c, r.gate, r.covers, nil)
 
 			if row.stops != errors.Is(err, scan.ErrSlowStorage) || !row.stops && err != nil {
 				t.Errorf("%s: error = %v, want ErrSlowStorage: %v", name, err, row.stops)
@@ -488,7 +494,7 @@ func TestReadHangingStorage(t *testing.T) {
 		release := make(chan struct{})
 		r.fake.setPlan("Open", 0, fakePlan{hang: release})
 		start := time.Now()
-		report, err := scan.Read(t.Context(), r.c, r.gate, nil)
+		report, err := scan.Read(t.Context(), r.c, r.gate, r.covers, nil)
 
 		if !errors.Is(err, mountio.ErrUnreachable) || time.Since(start) != 3*time.Minute {
 			t.Errorf("error = %v after %v, want ErrUnreachable after 3m0s", err, time.Since(start))
@@ -504,7 +510,7 @@ func TestReadHangingStorage(t *testing.T) {
 func TestReadDatabaseFails(t *testing.T) {
 	r := fiveBooks(t, testDir(t), slowDoor())
 	catalogExec(t, r.db, "CREATE TRIGGER stop BEFORE UPDATE OF read_version ON files WHEN old.path = 'b.epub' BEGIN SELECT RAISE(ABORT, 'disk full'); END")
-	report, err := scan.Read(t.Context(), r.c, r.gate, nil)
+	report, err := scan.Read(t.Context(), r.c, r.gate, r.covers, nil)
 
 	if err == nil || !strings.Contains(err.Error(), "disk full") {
 		t.Errorf("error = %v, want the one of the database", err)
@@ -528,7 +534,7 @@ func TestReadRealFolder(t *testing.T) {
 	src := namedSource{folder.src, "memory"}
 	_, err := scan.Run(t.Context(), r.c, src, scan.Options{Kind: format.Ebook})
 	storeOK(t, err)
-	report, err := scan.Read(t.Context(), r.c, src, nil)
+	report, err := scan.Read(t.Context(), r.c, src, r.covers, nil)
 	storeOK(t, err)
 	wantRead(t, report, 3, 3, "", "")
 	slices.Sort(names)
@@ -553,7 +559,7 @@ func TestReadTitles(t *testing.T) {
 	}
 
 	r.list(t)
-	report, err := scan.Read(t.Context(), r.c, r.gate, nil)
+	report, err := scan.Read(t.Context(), r.c, r.gate, r.covers, nil)
 	storeOK(t, err)
 	wantRead(t, report, 6, 6, "broken.epub locked.epub", "")
 	titles, err := r.c.Titles(t.Context(), "memory")
@@ -566,12 +572,12 @@ func TestReadTitles(t *testing.T) {
 	snapshotValue(t, r.db.QueryRow("SELECT json_array(sort_title, language, publisher, published, description, identifiers) FROM books WHERE title = 'Dune'"),
 		`["Dune","en","Ace","1965","Sand","{\"isbn\":\"9780441172719\"}"]`)
 	storeWant(t, fileAt(t, r.c, "memory", "locked.epub").MetaError, "protected: only an app of the shop can open it")
-	storeWant(t, []int{fileAt(t, r.c, "memory", "x.kepub.epub").ReadVersion, fileAt(t, r.c, "memory", "dune_v2.epub").ReadVersion, fileAt(t, r.c, "memory", "Not Inside.pdf").ReadVersion}, []int{3, 3, 4})
+	storeWant(t, []int{fileAt(t, r.c, "memory", "x.kepub.epub").ReadVersion, fileAt(t, r.c, "memory", "dune_v2.epub").ReadVersion, fileAt(t, r.c, "memory", "Not Inside.pdf").ReadVersion}, []int{4, 4, 4})
 
 	// Files that the reader before this one has seen are opened once more. The protected book learns its title then, too.
 	catalogExec(t, r.db, "UPDATE files SET read_version = 1")
 	catalogExec(t, r.db, "UPDATE books SET title = 'old', sort_title = 'old'")
-	report, err = scan.Read(t.Context(), r.c, r.gate, nil)
+	report, err = scan.Read(t.Context(), r.c, r.gate, r.covers, nil)
 	storeOK(t, err)
 	wantRead(t, report, 6, 6, "broken.epub locked.epub", "")
 	snapshotValue(t, r.db.QueryRow("SELECT group_concat(title, '; ') FROM (SELECT b.title FROM books b JOIN editions e ON e.book_id = b.id JOIN edition_files ef ON ef.edition_id = e.id JOIN files f ON f.id = ef.file_id ORDER BY f.path)"),
@@ -589,12 +595,12 @@ func TestReadStorageFailsInsideBook(t *testing.T) {
 	r.list(t)
 	// The start, the end, and then the package document in the middle.
 	r.fake.setSequence("ReadAt", fakePlan{}, fakePlan{}, fakePlan{err: errStorage, remaining: 1}, fakePlan{})
-	report, err := scan.Read(t.Context(), r.c, r.gate, nil)
+	report, err := scan.Read(t.Context(), r.c, r.gate, r.covers, nil)
 	storeOK(t, err)
 	wantRead(t, report, 1, 0, "", "large.epub")
 	r.wantBooks(t)
 	before := r.fake.callCount("ReadAt", 0)
-	report, err = scan.Read(t.Context(), r.c, r.gate, nil)
+	report, err = scan.Read(t.Context(), r.c, r.gate, r.covers, nil)
 	storeOK(t, err)
 	wantRead(t, report, 1, 1, "", "")
 	snapshotValue(t, r.db.QueryRow("SELECT title FROM books"), "Large")

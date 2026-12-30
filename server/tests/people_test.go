@@ -170,7 +170,7 @@ func TestReadPeople(t *testing.T) {
 	var id string
 	storeOK(t, r.db.QueryRow("SELECT id FROM books").Scan(&id))
 	wantLists(t, r.c, id, []store.Person{terry, neil, lator}, []store.Series{{Name: "Omens", Number: "1.5"}}, []string{"Angels"})
-	storeWant(t, fileAt(t, r.c, "memory", "omens.epub").ReadVersion, 3)
+	storeWant(t, fileAt(t, r.c, "memory", "omens.epub").ReadVersion, 4)
 
 	change("omens.epub", smallBook("<dc:title>Good Omens</dc:title><dc:creator>Neil Gaiman</dc:creator>", ""))
 	wantLists(t, r.c, id, []store.Person{neil}, []store.Series{}, []string{})
@@ -203,7 +203,7 @@ func TestReadManyPeople(t *testing.T) {
 	r := newReadTest(t, testDir(t), format.Ebook, slowDoor())
 	r.fake.write("a.epub", smallBook(metadata.String(), ""), sourceStamp)
 	r.list(t)
-	_, err := scan.Read(t.Context(), r.c, r.gate, nil)
+	_, err := scan.Read(t.Context(), r.c, r.gate, r.covers, nil)
 	storeOK(t, err)
 	titles, err := r.c.Titles(t.Context(), "memory")
 	storeOK(t, err)

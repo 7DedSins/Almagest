@@ -102,7 +102,7 @@ func TestBookDefaultLimits(t *testing.T) {
 	want := bookfile.Limits{
 		Read: 64 << 20, Time: 2 * time.Minute, Block: 64 << 10, Blocks: 16, Entries: 20_000,
 		Directory: 4 << 20, Unpacked: 2 << 30, Part: 256 << 20, Ratio: 200, RatioFrom: 1 << 20,
-		XML: 2 << 20, Depth: 100, Tokens: 100_000, Items: 100, Line: 1000, Text: 20_000,
+		XML: 2 << 20, Depth: 100, Tokens: 100_000, Items: 100, Line: 1000, Text: 20_000, Picture: 16 << 20, Pixels: 16_000_000, PictureTime: 20 * time.Second,
 		Steps: 100, Nesting: 50, Piece: 64 << 10, Tables: 50, TableSize: 16 << 20, PackSize: 8 << 20,
 	}
 

@@ -77,7 +77,7 @@ func (r *renameTest) readers(t *testing.T) map[string]string {
 
 func (r *renameTest) read(t *testing.T) scan.ReadReport {
 	t.Helper()
-	report, err := scan.Read(t.Context(), r.c, r.gate, nil)
+	report, err := scan.Read(t.Context(), r.c, r.gate, r.covers, nil)
 	storeOK(t, err)
 
 	return report
@@ -501,7 +501,7 @@ func TestRenameOtherLibrary(t *testing.T) {
 	r.scan(t)
 	_, err = scan.Run(t.Context(), r.c, src, scan.Options{Kind: format.Ebook})
 	storeOK(t, err)
-	_, err = scan.Read(t.Context(), r.c, src, nil)
+	_, err = scan.Read(t.Context(), r.c, src, r.covers, nil)
 	storeOK(t, err)
 	wantScan(t, r.scan(t), 0, 0, 1, 0, 0, 1)
 	storeWant(t, r.readers(t), r.before)
@@ -531,7 +531,7 @@ func TestRenameFailsAnywhere(t *testing.T) {
 				_, scanErr := scan.Run(t.Context(), r.c, r.gate, scan.Options{Kind: format.Ebook})
 
 				if scanErr == nil {
-					_, scanErr = scan.Read(t.Context(), r.c, r.gate, nil)
+					_, scanErr = scan.Read(t.Context(), r.c, r.gate, r.covers, nil)
 				}
 
 				// Nothing of a reader is lost or there twice in the meantime.
@@ -682,7 +682,7 @@ func TestReadTwoQuestions(t *testing.T) {
 	r.fake.write("bad.epub", strings.Repeat("y", 1_000_000), sourceStamp)
 	r.fake.write("empty.epub", "", sourceStamp)
 	r.list(t)
-	report, err := scan.Read(t.Context(), r.c, r.gate, nil)
+	report, err := scan.Read(t.Context(), r.c, r.gate, r.covers, nil)
 	storeOK(t, err)
 	wantRead(t, report, 3, 3, "bad.epub empty.epub", "")
 	storeWant(t, r.fake.callCount("ReadAt", 0), 4)

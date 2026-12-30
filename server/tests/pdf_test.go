@@ -351,7 +351,7 @@ func TestReadPDF(t *testing.T) {
 	r.fake.write("Odd.pdf", "%PDF-1.7 nothing else", sourceStamp)
 	r.fake.write("Emma.epub", goodBook, sourceStamp)
 	r.list(t)
-	report, err := scan.Read(t.Context(), r.c, r.gate, nil)
+	report, err := scan.Read(t.Context(), r.c, r.gate, r.covers, nil)
 	storeOK(t, err)
 	// The odd file is no bad book. Another program may well read it.
 	wantRead(t, report, 3, 3, "", "")
@@ -368,7 +368,7 @@ func TestReadPDF(t *testing.T) {
 	}{{pagesPDF("12"), 12, ""}, {"<html>no pdf</html>", 12, "Maths.pdf"}, {"%PDF-1.7", 0, ""}} {
 		r.fake.write("Maths.pdf", step.content, sourceStamp)
 		r.list(t)
-		report, err := scan.Read(t.Context(), r.c, r.gate, nil)
+		report, err := scan.Read(t.Context(), r.c, r.gate, r.covers, nil)
 		storeOK(t, err)
 		wantRead(t, report, 1, 1, step.bad, "")
 		titles, err := r.c.Titles(t.Context(), "memory")

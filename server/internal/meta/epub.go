@@ -20,7 +20,8 @@ type Info struct {
 	People                     []Person
 	Series                     []Series
 	Subjects                   []string
-	Pages                      int // The number of pages of a PDF. 0 when it is not known.
+	Pages                      int    // The number of pages of a PDF. 0 when it is not known.
+	Cover                      []byte // The picture file of the cover as it is in the book. nil when there is none.
 }
 
 // Person is a name and its role: author, translator, editor, illustrator, narrator or contributor.
@@ -66,6 +67,15 @@ func EPUB(file *bookfile.File) (Info, error) {
 	if err != nil && !errors.As(err, &bad) {
 		return Info{}, err
 	}
+
+	// err may say that a shop has locked the book, so the cover needs its own error. Some of these shops leave the cover readable.
+	picture, coverErr := epubCover(z, data, part, limits)
+
+	if coverErr != nil {
+		return Info{}, coverErr
+	}
+
+	info.Cover = picture
 
 	return info, err
 }

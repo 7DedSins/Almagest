@@ -292,6 +292,9 @@ func TestReadingUpgrade(t *testing.T) {
 	before := storeFiles(t, c, s.ID)
 	catalogExec(t, db, "ALTER TABLE files DROP COLUMN quick_hash")
 	catalogExec(t, db, "ALTER TABLE files DROP COLUMN read_version")
+	catalogExec(t, db, "ALTER TABLE books DROP COLUMN cover_ratio")
+	catalogExec(t, db, "ALTER TABLE books DROP COLUMN cover_from")
+	catalogExec(t, db, "DROP TABLE folder_covers")
 	catalogExec(t, db, "DELETE FROM schema_migrations WHERE version = '0003_reading'")
 	var path string
 	storeOK(t, db.QueryRow("SELECT file FROM pragma_database_list WHERE name = 'main'").Scan(&path))

@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/7DedSins/Almagest/server/internal/config"
+	"github.com/7DedSins/Almagest/server/internal/cover"
 	"github.com/7DedSins/Almagest/server/internal/mountio"
 	"github.com/7DedSins/Almagest/server/internal/scan"
 	"github.com/7DedSins/Almagest/server/internal/source"
@@ -274,6 +275,16 @@ func (s *Service) scanFolders(ctx context.Context, folders []scanFolder, accept 
 		}
 	}
 
+	if len(ready) == 0 {
+		return ctx.Err()
+	}
+
+	covers, err := s.openCovers(ctx)
+
+	if err != nil {
+		return err
+	}
+
 	for _, folder := range ready {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -287,7 +298,7 @@ func (s *Service) scanFolders(ctx context.Context, folders []scanFolder, accept 
 			}
 		}
 
-		report, err := scan.Read(ctx, s.catalog, folder.source, progress)
+		report, err := scan.Read(ctx, s.catalog, folder.source, covers, progress)
 
 		if watch.Opened != nil {
 			watch.Opened(OpenResult{Library: folder.library, Folder: folder.folder, Report: report, Err: err})
@@ -295,4 +306,23 @@ func (s *Service) scanFolders(ctx context.Context, folders []scanFolder, accept 
 	}
 
 	return ctx.Err()
+}
+
+// openCovers gives the folder /data/derived/covers. Everything in it can be made again, so the owner may delete it at any time. Then the catalog forgets
+// all covers first, and the scan opens those books again. When the program ends between the two steps, the folder is still missing, and the next scan
+// begins with the same.
+func (s *Service) openCovers(ctx context.Context) (*cover.Folder, error) {
+	exists, err := cover.Exists(s.dataDir)
+
+	if err != nil {
+		return nil, err
+	}
+
+	if !exists {
+		if err := s.catalog.ForgetCovers(ctx); err != nil {
+			return nil, err
+		}
+	}
+
+	return cover.Open(s.dataDir)
 }

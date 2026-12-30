@@ -28,6 +28,8 @@ page is a placeholder, and books cannot be opened yet.
   book that a shop has locked is listed with its title and the reason why it cannot be opened.
 - The number of pages, the title and the author come from inside PDF files. Titles such as
   "Microsoft Word - final3.doc" are left out, and the file name stays.
+- Covers come from inside EPUB files, or from a picture such as `cover.jpg` in the folder of the
+  book. Small copies are saved in `/data/derived`. They are not shown anywhere yet.
 - A renamed or moved ebook keeps its book, with your place in it. A renamed folder does too.
 - A disk or cloud drive that is off never empties your library. A file is missing only after
   two scans, and when many are gone at once, you are asked first.

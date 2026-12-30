@@ -167,7 +167,7 @@ func timedProgress(start, update func(OpenProgress)) func(OpenProgress) {
 	}
 }
 
-// WriteOpened writes for people how the opening of one folder ended. When there was nothing to open, it writes nothing.
+// WriteOpened writes for people how the opening of the books and cover images of one folder ended. When there was nothing to open, it writes nothing.
 func WriteOpened(w io.Writer, r OpenResult) {
 	report := r.Report
 
@@ -181,6 +181,10 @@ func WriteOpened(w io.Writer, r OpenResult) {
 
 		fmt.Fprint(w, " books opened")
 
+		if report.Covers != 0 {
+			fmt.Fprintf(w, ", %d with a cover", report.Covers)
+		}
+
 		if len(report.Bad) != 0 {
 			fmt.Fprintf(w, ", %d with a problem", len(report.Bad))
 		}
@@ -192,6 +196,18 @@ func WriteOpened(w io.Writer, r OpenResult) {
 			fmt.Fprintf(w, "  %d books could not be opened now. The next scan tries again\n", len(report.Later))
 			writeProblemList(w, report.Later)
 		}
+	}
+
+	switch {
+	case report.FolderCovers == 1:
+		fmt.Fprintln(w, "  1 cover image from a folder")
+	case report.FolderCovers > 1:
+		fmt.Fprintf(w, "  %d cover images from folders\n", report.FolderCovers)
+	}
+
+	if len(report.FolderLater) != 0 {
+		fmt.Fprintf(w, "  %d cover images could not be opened now. The next scan tries again\n", len(report.FolderLater))
+		writeProblemList(w, report.FolderLater)
 	}
 
 	switch {

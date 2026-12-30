@@ -7,6 +7,7 @@ import (
 	"io/fs"
 
 	"github.com/7DedSins/Almagest/server/internal/bookfile"
+	"github.com/7DedSins/Almagest/server/internal/cover"
 	"github.com/7DedSins/Almagest/server/internal/format"
 	"github.com/7DedSins/Almagest/server/internal/meta"
 	"github.com/7DedSins/Almagest/server/internal/mountio"
@@ -16,16 +17,19 @@ import (
 
 // ReadReport says what opening the books of one source gave.
 type ReadReport struct {
-	Total  int       // Files that waited at the start.
-	Opened int       // Files that are done now, the bad ones included.
-	Bad    []Problem // Books that cannot be read. The reason stays until the file changes or a newer reader tries it.
-	Later  []Problem // Files that nobody could judge now. The next scan tries them again.
+	Total        int       // Files that waited at the start.
+	Opened       int       // Files that are done now, the bad ones included.
+	Bad          []Problem // Books that cannot be read. The reason stays until the file changes or a newer reader tries it.
+	Later        []Problem // Files that nobody could judge now. The next scan tries them again.
+	Covers       int       // Books of this scan whose own cover was saved.
+	FolderCovers int       // Images in folders that were read, the unusable ones not included.
+	FolderLater  []Problem // Folder images that the next scan will try again.
 }
 
 // ErrSlowStorage says that three books in a row took too long. All others would take just as long now.
 var ErrSlowStorage = errors.New("the storage is too slow now")
 
-// readerVersions gives the number of the reader for each format, for example 3 for EPUB. When a reader learns something new, it gets a higher number, and
+// readerVersions gives the number of the reader for each format, for example 4 for EPUB. When a reader learns something new, it gets a higher number, and
 // the next scan opens all files of that format again. Audiobooks are not in the list yet: 300 MP3 files are one book and not 300.
 func readerVersions() map[string]int {
 	versions := make(map[string]int)
@@ -36,8 +40,8 @@ func readerVersions() map[string]int {
 		}
 	}
 
-	versions["EPUB"] = 3
-	versions["KEPUB"] = 3
+	versions["EPUB"] = 4
+	versions["KEPUB"] = 4
 	versions["PDF"] = 4
 	return versions
 }
@@ -45,26 +49,27 @@ func readerVersions() map[string]int {
 // Read opens the new and changed books of a source, and those that a newer reader wants to see again, one by one, and makes a book in the catalog for
 // each. Run must have saved the files before.
 // Every book is saved at once. After a stop or an error, the next call goes on with the files that are left.
+// Small copies of the covers go into the folder covers.
 // progress may be nil. It is told how many of the files are done, first 0 and then after each file.
-func Read(ctx context.Context, catalog *store.Catalog, src source.Source, progress func(done, total int)) (ReadReport, error) {
+func Read(ctx context.Context, catalog *store.Catalog, src source.Source, covers *cover.Folder, progress func(done, total int)) (ReadReport, error) {
 	const pageSize = 100
 	versions := readerVersions()
 	sourceID := src.ID()
 	total, err := catalog.CountUnread(ctx, sourceID, versions)
 	report := ReadReport{Total: total}
 
-	if err != nil || total == 0 {
+	if err != nil {
 		return report, err
 	}
 
-	if progress != nil {
+	if total != 0 && progress != nil {
 		progress(0, total)
 	}
 
 	var after string
 	var slowInARow int
 
-	for {
+	for total != 0 {
 		files, err := catalog.Unread(ctx, sourceID, versions, after, pageSize)
 
 		if err != nil {
@@ -72,7 +77,7 @@ func Read(ctx context.Context, catalog *store.Catalog, src source.Source, progre
 		}
 
 		for _, file := range files {
-			slow, err := report.readOne(ctx, catalog, src, file, versions[file.Format])
+			slow, err := report.readOne(ctx, catalog, src, covers, file, versions[file.Format])
 
 			if err != nil {
 				return report, err
@@ -96,16 +101,22 @@ func Read(ctx context.Context, catalog *store.Catalog, src source.Source, progre
 
 		// 250 files come as 100, 100 and 50. The page with 50 is the last one.
 		if len(files) < pageSize {
-			return report, ctx.Err()
+			break
 		}
 
 		// The next page begins after this path. So a file that could not be opened now does not come again in this scan.
 		after = files[len(files)-1].Path
 	}
+
+	if err := ctx.Err(); err != nil {
+		return report, err
+	}
+
+	return report, report.readFolderCovers(ctx, catalog, src, covers)
 }
 
 // readOne opens one book and saves it. An error means that no other book can be opened now either. slow is true when the time for this book was over.
-func (r *ReadReport) readOne(ctx context.Context, catalog *store.Catalog, src source.Source, file store.File, version int) (slow bool, err error) {
+func (r *ReadReport) readOne(ctx context.Context, catalog *store.Catalog, src source.Source, covers *cover.Folder, file store.File, version int) (slow bool, err error) {
 	problem, quickHash, info, err := checkFile(ctx, src, file)
 	var bookErr *bookfile.BookError
 
@@ -136,6 +147,21 @@ func (r *ReadReport) readOne(ctx context.Context, catalog *store.Catalog, src so
 		Title: info.Title, SortTitle: info.SortTitle, Subtitle: info.Subtitle,
 		Description: info.Description, Language: info.Language, Publisher: info.Publisher,
 		Published: info.Published, Identifiers: info.Identifiers, Subjects: info.Subjects,
+	}
+
+	// The cover of a bad book is only used when the reader learned something about the book. Otherwise the old one stays.
+	if len(info.Cover) != 0 && (problem == nil || info.Title != "") {
+		saved, err := covers.Save(ctx, info.Cover, bookfile.DefaultLimits())
+
+		if ctx.Err() != nil {
+			return false, ctx.Err()
+		}
+
+		if err != nil && !errors.Is(err, cover.ErrPicture) {
+			return false, fmt.Errorf("save the cover of %q: %w", file.Path, err)
+		}
+
+		book.Cover = store.Cover(saved)
 	}
 
 	// meta.Person and store.Person have the same fields, so Go can turn one into the other. The packages do not know each other.
@@ -173,6 +199,10 @@ func (r *ReadReport) readOne(ctx context.Context, catalog *store.Catalog, src so
 	}
 
 	r.Opened++
+
+	if book.Cover.Key != "" {
+		r.Covers++
+	}
 
 	if problem != nil {
 		r.Bad = append(r.Bad, Problem{Path: file.Path, Err: problem})

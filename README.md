@@ -101,8 +101,12 @@ docker compose exec almagest /almagest scan
 ```
 
 It prints how many files are new, changed or gone. `--files` prints their names too.
-Almagest only looks at names, sizes and dates. It never changes, moves or deletes
-your files.
+Then Almagest opens each new or changed ebook once and reads its title, author and cover.
+`--books` prints the titles. It never changes, moves or deletes your files.
+
+A book without its own cover gets the picture `cover.jpg` from its folder, if there is one
+(`.jpeg`, `.png`, `.webp` and `.gif` work too). Small copies of all covers are in
+`/data/derived`. You may delete that folder: the next scan makes them again.
 
 **A file is missing only when two scans did not find it**, at least 10 minutes apart. When many
 files are gone at once, for example because a disk is off, nothing is marked. The command

@@ -30,6 +30,7 @@ type Book struct {
 	People           []Person  // Filled by AddBook and Book. Books leaves it nil.
 	Series           []Series  // Filled by AddBook and Book. Books leaves it nil.
 	Subjects         []string  // Filled by AddBook and Book. Books leaves it nil.
+	Cover            Cover     // Zero when the book has no cover.
 }
 
 // Edition is one readable form of a book: its EPUB, its PDF, or an audiobook made of many files.
@@ -52,14 +53,16 @@ type BookCursor struct{ SortTitle, ID string }
 
 const bookColumns = `id, library_id, title, sort_title, COALESCE(subtitle, ''), COALESCE(description, ''),
 	COALESCE(language, ''), COALESCE(publisher, ''), COALESCE(published, ''), COALESCE(identifiers, ''),
-	added_at, locked_fields, hidden_at`
+	added_at, locked_fields, hidden_at, COALESCE(cover_key, ''), COALESCE(cover_palette, ''),
+	COALESCE(cover_thumbhash, ''), COALESCE(cover_ratio, 0)`
 
 // scanBook reads the columns above, in the same order.
 func scanBook(row scanner) (Book, error) {
 	var b Book
 	var identifiers, locked string
 	err := row.Scan(&b.ID, &b.LibraryID, &b.Title, &b.SortTitle, &b.Subtitle, &b.Description, &b.Language,
-		&b.Publisher, &b.Published, &identifiers, (*catalogTime)(&b.AddedAt), &locked, (*catalogTime)(&b.HiddenAt))
+		&b.Publisher, &b.Published, &identifiers, (*catalogTime)(&b.AddedAt), &locked, (*catalogTime)(&b.HiddenAt),
+		&b.Cover.Key, &b.Cover.Palette, &b.Cover.ThumbHash, &b.Cover.Ratio)
 
 	if err != nil {
 		return Book{}, err
@@ -155,6 +158,14 @@ func addBook(ctx context.Context, tx *sql.Tx, libraryID string, values []any, li
 		return Book{}, mustExist(err, "library", libraryID)
 	}
 
+	if lists.Cover.Key != "" {
+		if err := saveBookCover(ctx, tx, book.ID, lists.Cover); err != nil {
+			return Book{}, err
+		}
+
+		book.Cover = lists.Cover
+	}
+
 	return book, saveBookLists(ctx, tx, book.ID, lists)
 }
 
@@ -188,6 +199,10 @@ func updateBook(ctx context.Context, tx *sql.Tx, bookID string, values []any, li
 	result, err := tx.ExecContext(ctx, "UPDATE books SET "+strings.Join(changes, ", ")+" WHERE id = ?", append(values, bookID)...)
 
 	if err := mustAffect(result, err, "book", bookID); err != nil {
+		return err
+	}
+
+	if err := saveBookCover(ctx, tx, bookID, lists.Cover); err != nil {
 		return err
 	}
 

@@ -244,7 +244,7 @@ func TestReadPDFTitles(t *testing.T) {
 	}
 
 	r.list(t)
-	report, err := scan.Read(t.Context(), r.c, r.gate, nil)
+	report, err := scan.Read(t.Context(), r.c, r.gate, r.covers, nil)
 	storeOK(t, err)
 	wantRead(t, report, 3, 3, "", "")
 	titles, err := r.c.Titles(t.Context(), "memory")
