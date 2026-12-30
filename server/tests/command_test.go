@@ -215,7 +215,7 @@ func TestScanCommandArguments(t *testing.T) {
 		t.Errorf("the example gave %s", out)
 	}
 
-	if _, errOut := c.run(t, 1, "scan", "x"); errOut != "scan: there is no library or folder \"x\" in the settings. There are: novels\n" {
+	if _, errOut := c.run(t, 1, "scan", "x"); errOut != "scan: there is no library or folder \"x\" to scan. There are: novels\n" {
 		t.Errorf("unknown library: %q", errOut)
 	}
 
