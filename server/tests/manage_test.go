@@ -108,9 +108,15 @@ func (m *manageTest) names(t *testing.T) string {
 	return strings.Join(names, ", ")
 }
 
-func (m *manageTest) scan(t *testing.T) {
+// scan scans everything and gives the names of the libraries, one for each folder.
+func (m *manageTest) scan(t *testing.T) string {
 	t.Helper()
-	storeOK(t, m.service.Scan(t.Context(), library.Request{}, library.Watch{}))
+	var names []string
+	storeOK(t, m.service.Scan(t.Context(), library.Request{}, library.Watch{Scanned: func(r library.Result) {
+		storeOK(t, r.Err)
+		names = append(names, r.Library.Name)
+	}}))
+	return strings.Join(names, ", ")
 }
 
 func TestAddLibrary(t *testing.T) {
@@ -180,6 +186,11 @@ func TestAddLibraryRefused(t *testing.T) {
 		wantProblem(t, try("X", kind, m.in("A")), 422, "bad-kind")
 	}
 
+	// These were mistakes of a person. The door of the storage must not close because of them, and it does after three failures.
+	for range 5 {
+		wantProblem(t, try("X", "EBOOK", m.in("gone")), 422, "folder-missing")
+	}
+
 	// Audiobooks may lie in the same folder as ebooks. That is another kind of library.
 	m.add(t, "Listening", "AUDIOBOOK", m.in("Novels"))
 	storeWant(t, m.names(t), "From the file, Listening*, Novels*")
@@ -207,8 +218,12 @@ func TestAddLibraryLinks(t *testing.T) {
 		wantProblem(t, m.ask("POST", "/api/v1/folders", text(map[string]any{"path": path})), 422, "folder-place")
 	}
 
-	if list := m.ask("POST", "/api/v1/folders", text(map[string]any{"path": m.root})).Body.String(); strings.Contains(list, `"out"`) || strings.Contains(list, `"data"`) {
-		t.Errorf("the list shows links that lead out: %s", list)
+	for range 5 {
+		wantProblem(t, m.ask("POST", "/api/v1/folders", text(map[string]any{"path": m.in("out")})), 422, "folder-place")
+	}
+
+	if list := m.ask("POST", "/api/v1/folders", text(map[string]any{"path": m.root})).Body.String(); strings.Contains(list, `"out"`) || strings.Contains(list, `"data"`) || !strings.Contains(list, `"inside"`) {
+		t.Errorf("want only the link that stays inside: %s", list)
 	}
 
 	m.add(t, "Inside", "EBOOK", m.in("inside"))
@@ -264,6 +279,7 @@ func TestRenameAndRemoveLibrary(t *testing.T) {
 		t.Errorf("rename = %d %s", w.Code, w.Body)
 	}
 
+	storeWant(t, m.scan(t), "From the file, Better")
 	wantProblem(t, m.ask("PATCH", "/api/v1/libraries/"+id, `{"name":""}`), 422, "bad-name")
 
 	for _, method := range []string{"PATCH", "DELETE"} {
@@ -281,6 +297,10 @@ func TestRenameAndRemoveLibrary(t *testing.T) {
 	}
 
 	wantProblem(t, m.ask("DELETE", "/api/v1/libraries/"+id, ""), 404, "not-found")
+	wantProblem(t, m.ask("PATCH", "/api/v1/libraries/"+id, `{"name":"x"}`), 404, "not-found")
+	counts, err := m.catalog.CountBooks(t.Context())
+	storeOK(t, err)
+	storeWant(t, counts, map[string]int{"file": 0})
 	wantProblem(t, m.ask("POST", "/api/v1/search", `{"text":"x","library":"`+id+`"}`), 404, "not-found")
 
 	for _, path := range []string{"/api/v1/books", "/api/v1/home"} {
@@ -307,8 +327,20 @@ func TestRenameAndRemoveLibrary(t *testing.T) {
 
 	storeWant(t, m.names(t), "Back*, From the file, Listening*")
 	storeWant(t, m.ask("GET", "/api/v1/books/"+bookID, "").Code, 200)
-	m.scan(t)
+	m.start(t)
+	storeWant(t, m.scan(t), "From the file, Back, Listening")
 	snapshotValue(t, m.db.QueryRow("SELECT COUNT(*) FROM books WHERE library_id = ?", id), 2)
+}
+
+func TestAddLibraryTextFiles(t *testing.T) {
+	m := newManageTest(t)
+	storeOK(t, os.WriteFile(m.in("A", "poem.txt"), []byte("a poem"), 0o644))
+	storeOK(t, os.WriteFile(m.in("b", "poem.txt"), []byte("a poem"), 0o644))
+	storeWant(t, m.ask("POST", "/api/v1/libraries", text(map[string]any{"name": "With", "kind": "EBOOK", "path": m.in("A"), "textFiles": true})).Code, 201)
+	m.add(t, "Without", "EBOOK", m.in("b"))
+	m.start(t)
+	m.scan(t)
+	snapshotValue(t, m.db.QueryRow("SELECT group_concat(l.name) FROM files f JOIN sources s ON s.id = f.source_id JOIN libraries l ON l.id = s.library_id"), "With")
 }
 
 // TestLibraryLeavesTheFile: what was in the file once can be removed here, and the file brings it back.
@@ -320,9 +352,16 @@ func TestLibraryLeavesTheFile(t *testing.T) {
 	storeWant(t, m.names(t), "From the file*")
 	storeWant(t, m.ask("DELETE", "/api/v1/libraries/file", "").Code, 204)
 	storeWant(t, m.names(t), "")
+	// The browser can bring it back too. Then the file has it again. It must not be scanned twice.
+	storeWant(t, m.add(t, "Now mine", "EBOOK", m.in("filed")), "file")
+	m.start(t)
+	storeWant(t, m.names(t), "Now mine*")
+	storeWant(t, m.scan(t), "Now mine")
 	m.cfg.Libraries = file
 	m.start(t)
 	storeWant(t, m.names(t), "From the file")
+	storeWant(t, m.scan(t), "From the file")
+	storeWant(t, m.service.Editable("file"), false)
 }
 
 // TestBrowserLibraryOfAnotherSystem: a database that moved to another computer must not stop the start.
@@ -332,7 +371,7 @@ func TestBrowserLibraryOfAnotherSystem(t *testing.T) {
 	catalogExec(t, m.db, `UPDATE sources SET settings = '{"root":"not a full path"}' WHERE library_id = ?`, id)
 	m.start(t)
 	storeWant(t, m.names(t), "From the file, Novels*")
-	m.scan(t)
+	storeWant(t, m.scan(t), "From the file")
 
 	if log := m.log.String(); !strings.Contains(log, `"level":"WARN"`) {
 		t.Errorf("log = %s, want a warning", log)

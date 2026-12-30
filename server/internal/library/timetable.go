@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"log/slog"
-	"slices"
 	"time"
 
 	"github.com/7DedSins/Almagest/server/internal/store"
@@ -18,7 +17,7 @@ type appointment struct {
 
 // RunTimetable scans folders at the times from the settings until ctx is done. A scan that hangs in a dead mount does not hold it back: scan.Run returns as soon as ctx is cancelled.
 func (s *Service) RunTimetable(ctx context.Context, logger *slog.Logger) {
-	timetable := s.appointments(ctx, logger, nil)
+	timetable := s.appointments(ctx, logger)
 
 	for ctx.Err() == nil {
 		for i := range timetable {
@@ -42,7 +41,7 @@ func (s *Service) RunTimetable(ctx context.Context, logger *slog.Logger) {
 		select {
 		case <-ctx.Done():
 		case <-s.changed:
-			timetable = s.appointments(ctx, logger, timetable)
+			timetable = s.appointments(ctx, logger)
 		case <-timer.C:
 		}
 
@@ -50,21 +49,13 @@ func (s *Service) RunTimetable(ctx context.Context, logger *slog.Logger) {
 	}
 }
 
-// appointments gives every folder with a time. A folder that was in the old list keeps its time, so adding a library does not move the scans of the others.
-func (s *Service) appointments(ctx context.Context, logger *slog.Logger, old []appointment) []appointment {
+// appointments gives every folder with a time. The time comes from the last scan in the catalog, so asking again after a change does not move the scans of the others.
+func (s *Service) appointments(ctx context.Context, logger *slog.Logger) []appointment {
 	var timetable []appointment
 	folders, _ := s.snapshot()
 
 	for _, folder := range folders {
 		if folder.schedule.Off() {
-			continue
-		}
-
-		// A library that was removed and came back has a new source, so it counts as a new one.
-		known := slices.IndexFunc(old, func(item appointment) bool { return item.folder.source == folder.source })
-
-		if known >= 0 {
-			timetable = append(timetable, appointment{folder: folder, due: old[known].due})
 			continue
 		}
 
