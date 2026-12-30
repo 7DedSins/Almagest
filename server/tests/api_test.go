@@ -235,7 +235,7 @@ func TestSetupBodies(t *testing.T) {
 	good := setupBody(t, a.code(t), "anna", testPassword)
 
 	for name, body := range map[string]string{
-		"empty": "", "cut off": good[:len(good)-1], "a list": "[" + good + "]", "text": `"x"`, "a number as name": `{"username": 5}`,
+		"empty": "", "nothing": " null ", "cut off": good[:len(good)-1], "a list": "[" + good + "]", "text": `"x"`, "a number as name": `{"username": 5}`,
 		"an unknown field": `{"kode": "x"}`, "two objects": good + good, "rubbish after it": good + "x", "not UTF-8": strings.Replace(good, "anna", "ann\xff", 1),
 	} {
 		if w := a.send("POST", setupPath, body); w.Code != 400 {

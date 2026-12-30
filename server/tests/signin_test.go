@@ -218,22 +218,28 @@ func TestSessionEnds(t *testing.T) {
 
 	// The next sign-in removes what can no longer be used, and nothing else.
 	bearer, _ := a.token(t, "Anna", "phone")
+	// Bob is only disabled. His phone works again when he comes back.
+	a.addUser(t, "u2", "Bob", "reader")
+	a.token(t, "Bob", "phone")
+	catalogExec(t, a.db, "UPDATE users SET disabled_at = ? WHERE id = 'u2'", catalogTime)
 	a.login(t, "Anna")
 	var kinds string
 	storeOK(t, a.db.QueryRow("SELECT group_concat(kind, ' ') FROM (SELECT kind FROM credentials ORDER BY kind)").Scan(&kinds))
-	storeWant(t, kinds, "app_token session")
+	storeWant(t, kinds, "app_token app_token session")
 	storeWant(t, a.send("GET", mePath, "", "Authorization", bearer).Code, 200)
 }
 
 // TestLastUsed: a page with 50 covers must not write to the database 50 times.
 func TestLastUsed(t *testing.T) {
 	a := newSignInTest(t)
-	bearer, _ := a.token(t, "Anna", "phone")
+	bearer, id := a.token(t, "Anna", "phone")
+	a.token(t, "Anna", "never used")
 	used := func() string {
 		t.Helper()
 		storeWant(t, a.send("GET", mePath, "", "Authorization", bearer).Code, 200)
 		var at string
-		storeOK(t, a.db.QueryRow("SELECT last_used_at FROM credentials").Scan(&at))
+		storeOK(t, a.db.QueryRow("SELECT last_used_at FROM credentials WHERE id = ?", id).Scan(&at))
+		snapshotValue(t, a.db.QueryRow("SELECT COUNT(*) FROM credentials WHERE last_used_at IS NULL"), 1)
 		return at
 	}
 	storeWant(t, used(), "2026-12-30T23:30:00.000Z")
@@ -296,6 +302,8 @@ func TestCredentialList(t *testing.T) {
 	storeWant(t, a.send("DELETE", credentialsPath+"/"+sessionID, "", "Cookie", pair(cookie), csrf, "1").Code, 204)
 	wantProblem(t, a.send("GET", mePath, "", "Cookie", pair(cookie)), 401, "sign-in-needed")
 	storeWant(t, a.send("GET", mePath, "", "Authorization", bob).Code, 200)
+	storeWant(t, a.send("POST", logoutPath, "", "Authorization", bob).Code, 204)
+	wantProblem(t, a.send("GET", mePath, "", "Authorization", bob), 401, "sign-in-needed")
 }
 
 func TestScanToken(t *testing.T) {
