@@ -15,7 +15,7 @@ import (
 )
 
 func TestSourceLinuxLegalNames(t *testing.T) {
-	root := t.TempDir()
+	root := testDir(t)
 
 	if err := os.Mkdir(filepath.Join(root, "a:b"), 0o755); err != nil {
 		t.Fatal(err)
@@ -88,7 +88,7 @@ func TestSourceLinuxLegalNames(t *testing.T) {
 }
 
 func TestSourceLinuxPipeOpenReturns(t *testing.T) {
-	root := t.TempDir()
+	root := testDir(t)
 	pipe := filepath.Join(root, "waiting.pipe")
 
 	if err := syscall.Mkfifo(pipe, 0o600); err != nil {
@@ -149,7 +149,7 @@ func TestSourceLinuxPipeOpenReturns(t *testing.T) {
 // TestSourceLinuxInvalidUTF8CatalogPath follows a real file with a name that is not valid UTF-8:
 // listed, saved in the database, read back and opened.
 func TestSourceLinuxInvalidUTF8CatalogPath(t *testing.T) {
-	root := t.TempDir()
+	root := testDir(t)
 	const name = "caf\xe9.epub"
 	const content = "ebook bytes"
 
@@ -200,7 +200,7 @@ func TestSourceLinuxInvalidUTF8CatalogPath(t *testing.T) {
 // TestSourceLinuxFolderDisappearsWhileListing deletes a folder while its first page is handed over, as when a disk is
 // unplugged. List must give an error. Without one, the books that were not listed yet would look deleted.
 func TestSourceLinuxFolderDisappearsWhileListing(t *testing.T) {
-	root := t.TempDir()
+	root := testDir(t)
 
 	for i := range 1000 {
 		if err := os.WriteFile(filepath.Join(root, fmt.Sprintf("book-%04d", i)), nil, 0o644); err != nil {

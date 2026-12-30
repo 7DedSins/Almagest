@@ -18,7 +18,7 @@ import (
 // scanSetup gives an empty library of one kind, with one source called "memory".
 func scanSetup(t *testing.T, kind format.Kind) (*store.Catalog, *fakeSource) {
 	t.Helper()
-	db, catalog := storeTestDB(t, t.TempDir())
+	db, catalog := storeTestDB(t, testDir(t))
 	t.Cleanup(func() { db.Close() })
 	library, err := catalog.AddLibrary(t.Context(), "Library", kind)
 

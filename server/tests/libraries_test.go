@@ -17,7 +17,7 @@ import (
 func loadLibraries(t *testing.T, text string) (config.Config, string, error) {
 	t.Helper()
 	cleanAlmagestEnv(t)
-	root := filepath.Join(t.TempDir(), "library")
+	root := filepath.Join(testDir(t), "library")
 	path := writeConfig(t, strings.ReplaceAll(text, "ROOT", root))
 	t.Setenv("ALMAGEST_CONFIG", path)
 	cfg, err := config.Load()
@@ -262,7 +262,7 @@ func novelsSetting(id, name, path string) store.LibrarySetting {
 }
 
 func TestApplySettings(t *testing.T) {
-	db, c := storeTestDB(t, t.TempDir())
+	db, c := storeTestDB(t, testDir(t))
 	defer db.Close()
 	ctx := t.Context()
 	storeOK(t, c.ApplySettings(ctx, []store.LibrarySetting{novelsSetting("novels", "Novels", `/a "b"\c`), novelsSetting("old", "Old", "/old")}))
@@ -301,7 +301,7 @@ func TestApplySettings(t *testing.T) {
 }
 
 func TestApplySettingsRefusals(t *testing.T) {
-	db, c := storeTestDB(t, t.TempDir())
+	db, c := storeTestDB(t, testDir(t))
 	defer db.Close()
 	ctx := t.Context()
 	storeOK(t, c.ApplySettings(ctx, []store.LibrarySetting{novelsSetting("novels", "Novels", "/a"), novelsSetting("empty", "Empty", "/b")}))

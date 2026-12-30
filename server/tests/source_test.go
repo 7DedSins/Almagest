@@ -13,7 +13,7 @@ import (
 )
 
 func TestNewFSRejectsBadInputs(t *testing.T) {
-	root := t.TempDir()
+	root := testDir(t)
 
 	if _, err := source.NewFS("", root, source.ProfileLocal); err == nil {
 		t.Fatal("empty id")
@@ -31,7 +31,7 @@ func TestNewFSRejectsBadInputs(t *testing.T) {
 func TestFSProbeListAndOpen(t *testing.T) {
 	for _, profile := range []string{source.ProfileLocal, source.ProfileSlow} {
 		t.Run(profile, func(t *testing.T) {
-			root := t.TempDir()
+			root := testDir(t)
 
 			if err := os.WriteFile(filepath.Join(root, "b.txt"), []byte("bb"), 0o644); err != nil {
 				t.Fatal(err)
@@ -136,7 +136,7 @@ func TestFSProbeListAndOpen(t *testing.T) {
 }
 
 func TestFSProbeMissingEmptyAndFile(t *testing.T) {
-	parent := t.TempDir()
+	parent := testDir(t)
 	missing, err := source.NewFS("books", filepath.Join(parent, "missing"), source.ProfileLocal)
 
 	if err != nil {
@@ -154,7 +154,7 @@ func TestFSProbeMissingEmptyAndFile(t *testing.T) {
 		t.Fatalf("missing = %+v", probed)
 	}
 
-	emptyRoot := t.TempDir()
+	emptyRoot := testDir(t)
 	empty, err := source.NewFS("books", emptyRoot, source.ProfileSlow)
 
 	if err != nil {
@@ -189,7 +189,7 @@ func TestFSProbeMissingEmptyAndFile(t *testing.T) {
 }
 
 func TestFSCancelledContext(t *testing.T) {
-	root := t.TempDir()
+	root := testDir(t)
 	fs, err := source.NewFS("books", root, source.ProfileLocal)
 
 	if err != nil {

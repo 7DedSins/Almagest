@@ -95,7 +95,7 @@ func TestReleaseNotes(t *testing.T) {
 
 // TestReleaseCommand checks that "0.1.0" writes notes and tags, and "1.2" exits 1 without either.
 func TestReleaseCommand(t *testing.T) {
-	dir := t.TempDir()
+	dir := testDir(t)
 	exe := filepath.Join(dir, "release")
 
 	if runtime.GOOS == "windows" {

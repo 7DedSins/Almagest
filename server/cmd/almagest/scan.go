@@ -15,7 +15,7 @@ import (
 	"github.com/7DedSins/Almagest/server/internal/store"
 )
 
-const scanUsage = "usage: almagest scan [library or folder] [--files] [--accept number]"
+const scanUsage = "usage: almagest scan [library or folder] [--files] [--books] [--accept number]"
 
 const noLibraries = `There are no libraries in the settings yet. Example of a settings file:
 
@@ -30,7 +30,7 @@ Save it, set ALMAGEST_CONFIG to its full path, restart the server, and run this 
 // scanCommand is "almagest scan". It is a second program beside the server and uses the same database. The result is the exit code:
 // 0 is fine, 1 failed, 2 is a mistake in the words after "scan", and 3 means that a result is suspect and somebody should look.
 func scanCommand(args []string, out, errOut io.Writer) int {
-	request, showFiles, err := scanArguments(args)
+	options, err := scanArguments(args)
 
 	if err != nil {
 		scanError(errOut, err)
@@ -80,13 +80,18 @@ func scanCommand(args []string, out, errOut io.Writer) int {
 		return scanError(errOut, err)
 	}
 
-	return printScan(ctx, service, catalog, request, showFiles, out, errOut)
+	return printScan(ctx, service, catalog, options, out, errOut)
 }
 
-// scanArguments reads the words after "scan" in any order. It gives the request and whether to print the file names.
-func scanArguments(args []string) (library.Request, bool, error) {
-	var request library.Request
-	var showFiles bool
+// scanOptions holds the request and the two lists that the command can print.
+type scanOptions struct {
+	request              library.Request
+	showFiles, showBooks bool
+}
+
+// scanArguments reads the words after "scan" in any order. It gives the request and which lists to print.
+func scanArguments(args []string) (scanOptions, error) {
+	var options scanOptions
 
 	for len(args) > 0 {
 		arg := args[0]
@@ -96,14 +101,20 @@ func scanArguments(args []string) (library.Request, bool, error) {
 
 		switch {
 		case arg == "--files":
-			if showFiles {
-				return request, false, fmt.Errorf("--files can only be given once")
+			if options.showFiles {
+				return scanOptions{}, fmt.Errorf("--files can only be given once")
 			}
 
-			showFiles = true
+			options.showFiles = true
+		case arg == "--books":
+			if options.showBooks {
+				return scanOptions{}, fmt.Errorf("--books can only be given once")
+			}
+
+			options.showBooks = true
 		case flag == "--accept":
-			if request.Accept != 0 {
-				return request, false, fmt.Errorf("--accept can only be given once")
+			if options.request.Accept != 0 {
+				return scanOptions{}, fmt.Errorf("--accept can only be given once")
 			}
 
 			if !hasValue && len(args) > 0 {
@@ -115,52 +126,76 @@ func scanArguments(args []string) (library.Request, bool, error) {
 			number, err := strconv.Atoi(value)
 
 			if err != nil || number < 1 {
-				return request, false, fmt.Errorf("--accept needs a whole number of at least 1")
+				return scanOptions{}, fmt.Errorf("--accept needs a whole number of at least 1")
 			}
 
-			request.Accept = number
+			options.request.Accept = number
 		case arg == "" || strings.HasPrefix(arg, "-"):
-			return request, false, fmt.Errorf("unknown argument %q", arg)
+			return scanOptions{}, fmt.Errorf("unknown argument %q", arg)
 		default:
-			if request.ID != "" {
-				return request, false, fmt.Errorf("only one library or folder can be given")
+			if options.request.ID != "" {
+				return scanOptions{}, fmt.Errorf("only one library or folder can be given")
 			}
 
-			request.ID = arg
+			options.request.ID = arg
 		}
 	}
 
-	return request, showFiles, nil
+	return options, nil
 }
 
 // printScan scans and prints each result as soon as it is there, because a slow storage can take minutes.
-func printScan(ctx context.Context, service *library.Service, catalog *store.Catalog, request library.Request, showFiles bool, out, errOut io.Writer) int {
+func printScan(ctx context.Context, service *library.Service, catalog *store.Catalog, options scanOptions, out, errOut io.Writer) int {
 	var lastLibrary string
 	var failed, suspect bool
-	err := service.Scan(ctx, request, func(result library.Result) {
-		library.WriteResult(out, result, result.Library.ID != lastLibrary)
-		lastLibrary = result.Library.ID
+	err := service.Scan(ctx, options.request, library.Watch{
+		Scanned: func(result library.Result) {
+			library.WriteResult(out, result, result.Library.ID != lastLibrary)
+			lastLibrary = result.Library.ID
 
-		if result.Err != nil {
-			failed = true
-
-			return
-		}
-
-		suspect = suspect || result.Report.Suspect
-
-		if showFiles {
-			files, err := catalog.Files(ctx, result.Folder.ID)
-
-			if err != nil {
-				scanError(errOut, err)
+			if result.Err != nil {
 				failed = true
 
 				return
 			}
 
-			library.WriteFiles(out, files)
-		}
+			suspect = suspect || result.Report.Suspect
+
+			if options.showFiles {
+				files, err := catalog.Files(ctx, result.Folder.ID)
+
+				if err != nil {
+					scanError(errOut, err)
+					failed = true
+
+					return
+				}
+
+				library.WriteFiles(out, files)
+			}
+		},
+		Comparing: library.CompareWriter(out),
+		Opening:   library.ProgressWriter(out),
+		Opened: func(result library.OpenResult) {
+			library.WriteOpened(out, result)
+
+			if result.Err != nil && ctx.Err() == nil {
+				failed = true
+			}
+
+			if options.showBooks {
+				titles, err := catalog.Titles(ctx, result.Folder.ID)
+
+				if err != nil {
+					scanError(errOut, err)
+					failed = true
+
+					return
+				}
+
+				library.WriteTitles(out, titles)
+			}
+		},
 	})
 
 	if err != nil {

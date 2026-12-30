@@ -22,7 +22,7 @@ func TestVersionText(t *testing.T) {
 }
 
 func TestVersionCommand(t *testing.T) {
-	exe := filepath.Join(t.TempDir(), "almagest")
+	exe := filepath.Join(testDir(t), "almagest")
 
 	if runtime.GOOS == "windows" {
 		exe += ".exe"
@@ -44,7 +44,7 @@ func TestVersionCommand(t *testing.T) {
 	ctx, stop := context.WithTimeout(t.Context(), 10*time.Second)
 	defer stop()
 	cmd := exec.CommandContext(ctx, exe, "version")
-	cmd.Dir, cmd.Env = t.TempDir(), env
+	cmd.Dir, cmd.Env = testDir(t), env
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	err := cmd.Run()
@@ -54,7 +54,7 @@ func TestVersionCommand(t *testing.T) {
 		t.Fatalf("version: exit %v, stdout %q, stderr %q; want stdout %q and empty stderr", err, stdout.String(), stderr.String(), want)
 	}
 
-	output, err := runAlmagest(t, exe, t.TempDir(), env, "serve")
+	output, err := runAlmagest(t, exe, testDir(t), env, "serve")
 	checkServeExit(t, output, err)
 
 	if !bytes.Contains(output, []byte("ALMAGEST_DATA_DIRR")) {

@@ -73,7 +73,7 @@ func storeFiles(t *testing.T, c *store.Catalog, sourceID string) []store.File {
 
 // TestStoreLibrariesAndSources checks the saved values and list order.
 func TestStoreLibrariesAndSources(t *testing.T) {
-	_, c := storeTestDB(t, t.TempDir())
+	_, c := storeTestDB(t, testDir(t))
 	ctx := context.Background()
 	start := time.Now().Add(-time.Second)
 	z, err := c.AddLibrary(ctx, "Zebra", format.Ebook)
@@ -119,7 +119,7 @@ func TestStoreLibrariesAndSources(t *testing.T) {
 
 // TestStoreSaveFilesCounts checks scan counts and rollback of a bad page.
 func TestStoreSaveFilesCounts(t *testing.T) {
-	_, c := storeTestDB(t, t.TempDir())
+	_, c := storeTestDB(t, testDir(t))
 	s := storeTestLibrary(t, c, format.Ebook)
 	page := make([]store.FoundFile, 100)
 
@@ -169,7 +169,7 @@ func TestStoreSaveFilesCounts(t *testing.T) {
 
 // TestStoreChangedFileForgetsOldContent checks what a changed file clears and keeps.
 func TestStoreChangedFileForgetsOldContent(t *testing.T) {
-	db, c := storeTestDB(t, t.TempDir())
+	db, c := storeTestDB(t, testDir(t))
 	ctx := context.Background()
 	s := storeTestLibrary(t, c, format.Audiobook)
 	page := []store.FoundFile{
@@ -253,7 +253,7 @@ func TestStoreChangedFileForgetsOldContent(t *testing.T) {
 
 // TestStoreFileComesBack checks that a scan brings back only the files it sees.
 func TestStoreFileComesBack(t *testing.T) {
-	db, c := storeTestDB(t, t.TempDir())
+	db, c := storeTestDB(t, testDir(t))
 	s := storeTestLibrary(t, c, format.Ebook)
 	page := []store.FoundFile{
 		{Path: "a.epub", Tag: "a", Format: "EPUB"},
@@ -281,7 +281,7 @@ func TestStoreFileComesBack(t *testing.T) {
 
 // TestStoreOddNames checks that both catalog reads return the original path bytes.
 func TestStoreOddNames(t *testing.T) {
-	db, c := storeTestDB(t, t.TempDir())
+	db, c := storeTestDB(t, testDir(t))
 	ctx := context.Background()
 	s := storeTestLibrary(t, c, format.Ebook)
 	page := []store.FoundFile{
@@ -317,7 +317,7 @@ func TestStoreOddNames(t *testing.T) {
 
 // TestStoreAudiobook checks part order, copies and relinking.
 func TestStoreAudiobook(t *testing.T) {
-	db, c := storeTestDB(t, t.TempDir())
+	db, c := storeTestDB(t, testDir(t))
 	ctx := context.Background()
 	s := storeTestLibrary(t, c, format.Audiobook)
 	replica := storeTestSource(t, c, s.LibraryID, "replica")
@@ -395,7 +395,7 @@ func TestStoreAudiobook(t *testing.T) {
 
 // TestStoreUpdateBook checks metadata, owner locks and optional columns.
 func TestStoreUpdateBook(t *testing.T) {
-	db, c := storeTestDB(t, t.TempDir())
+	db, c := storeTestDB(t, testDir(t))
 	ctx := context.Background()
 	s := storeTestLibrary(t, c, format.Ebook)
 	input := store.Book{
@@ -416,6 +416,8 @@ func TestStoreUpdateBook(t *testing.T) {
 	want := input
 	want.ID, want.AddedAt, want.SortTitle = b.ID, b.AddedAt, input.Title
 	want.HiddenAt, want.LockedFields, want.Editions = time.Time{}, nil, nil
+	// Nobody is named in this book. The lists are empty and not nil.
+	want.People, want.Series, want.Subjects = []store.Person{}, []store.Series{}, []string{}
 	checkBook := func(got, expected store.Book) {
 		t.Helper()
 		storeWant(t, len(got.Editions), 0)
@@ -450,6 +452,7 @@ func TestStoreUpdateBook(t *testing.T) {
 	storeOK(t, c.UpdateBook(ctx, next))
 	want = next
 	want.LibraryID, want.AddedAt, want.HiddenAt, want.LockedFields = s.LibraryID, b.AddedAt, time.Time{}, nil
+	want.People, want.Series, want.Subjects = []store.Person{}, []store.Series{}, []string{}
 	readBook(want)
 
 	// A title from an old file name can hold the byte E9. The saved text must be valid UTF-8.
@@ -492,7 +495,7 @@ func TestStoreUpdateBook(t *testing.T) {
 
 // TestStoreRefusals checks that bad inputs leave all six catalog tables the same size.
 func TestStoreRefusals(t *testing.T) {
-	db, c := storeTestDB(t, t.TempDir())
+	db, c := storeTestDB(t, testDir(t))
 	ctx := context.Background()
 	s := storeTestLibrary(t, c, format.Ebook)
 	other, err := c.AddLibrary(ctx, "Other", format.Ebook)
@@ -628,7 +631,7 @@ func TestStoreRefusals(t *testing.T) {
 
 // TestStoreNotFound checks the error code and ID for each missing reference.
 func TestStoreNotFound(t *testing.T) {
-	_, c := storeTestDB(t, t.TempDir())
+	_, c := storeTestDB(t, testDir(t))
 	ctx := context.Background()
 	s := storeTestLibrary(t, c, format.Ebook)
 	b, err := c.AddBook(ctx, store.Book{LibraryID: s.LibraryID, Title: "Dune"})
@@ -705,7 +708,7 @@ func TestStoreNotFound(t *testing.T) {
 
 // TestStoreBooksPages checks cursor order through ties and an insertion before the cursor.
 func TestStoreBooksPages(t *testing.T) {
-	db, c := storeTestDB(t, t.TempDir())
+	db, c := storeTestDB(t, testDir(t))
 	ctx := context.Background()
 	s := storeTestLibrary(t, c, format.Ebook)
 	other, err := c.AddLibrary(ctx, "Other", format.Ebook)
@@ -718,6 +721,8 @@ func TestStoreBooksPages(t *testing.T) {
 		})
 
 		storeOK(t, err)
+		// Books leaves these lists out, so that a page of books stays quick.
+		b.People, b.Series, b.Subjects = nil, nil, nil
 		return b
 	}
 
@@ -787,7 +792,7 @@ func TestStoreBooksPages(t *testing.T) {
 
 // TestStoreTwoAtOnce checks concurrent scans of different pages and of the same page.
 func TestStoreTwoAtOnce(t *testing.T) {
-	dir := t.TempDir()
+	dir := testDir(t)
 	_, first := storeTestDB(t, dir)
 	db, _ := snapshotDB(t, dir)
 	second := store.NewCatalog(db)
@@ -861,7 +866,7 @@ func TestStoreTwoAtOnce(t *testing.T) {
 
 // TestStoreCancelled checks that a cancelled scan saves nothing and a cancelled read fails.
 func TestStoreCancelled(t *testing.T) {
-	_, c := storeTestDB(t, t.TempDir())
+	_, c := storeTestDB(t, testDir(t))
 	s := storeTestLibrary(t, c, format.Ebook)
 	b, err := c.AddBook(context.Background(), store.Book{LibraryID: s.LibraryID, Title: "Dune"})
 	storeOK(t, err)

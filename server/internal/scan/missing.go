@@ -83,6 +83,13 @@ func scanSource(ctx context.Context, catalog *store.Catalog, src source.Source, 
 		return store.ScanEnd{State: state}, err
 	}
 
+	// A renamed file is not lost. This must come before anybody counts the lost ones, or a renamed folder would look like a broken disk.
+	state, err = report.followRenames(ctx, catalog, src, options, files, known.unseen)
+
+	if err != nil {
+		return store.ScanEnd{State: state}, err
+	}
+
 	lost, gone, judged, rootEmptied := findLost(files, known.unseen, report.Problems)
 	report.Lost = len(lost)
 
@@ -103,18 +110,7 @@ func scanSource(ctx context.Context, catalog *store.Catalog, src source.Source, 
 // findLost gives the known files that are lost, and among them those that are gone from a folder with other content.
 // judged is the number of known files in folders that can be trusted.
 func findLost(files []store.File, unseen map[string]store.File, problems []Problem) (lost, gone []store.File, judged int, rootEmptied bool) {
-	// Both hold the paths of problems. Files below an unreadable place are left alone. Files below an emptied one count as
-	// lost, so that the owner sees them, but only the owner can say that they are really gone.
-	unreadable := make(map[string]bool)
-	emptied := make(map[string]bool)
-
-	for _, problem := range problems {
-		if errors.Is(problem.Err, ErrEmptied) {
-			emptied[problem.Path] = true
-		} else {
-			unreadable[problem.Path] = true
-		}
-	}
+	unreadable, emptied := problemPaths(problems)
 
 	for _, file := range files {
 		if file.Presence == "MISSING" || atOrBelow(file.Path, unreadable) {
@@ -137,6 +133,24 @@ func findLost(files []store.File, unseen map[string]store.File, problems []Probl
 	}
 
 	return lost, gone, judged, emptied["."]
+}
+
+// problemPaths sorts the paths of problems: unreadable places, and folders that are suddenly empty.
+func problemPaths(problems []Problem) (unreadable, emptied map[string]bool) {
+	// Both hold the paths of problems. Files below an unreadable place are left alone. Files below an emptied one count as
+	// lost, so that the owner sees them, but only the owner can say that they are really gone.
+	unreadable = make(map[string]bool)
+	emptied = make(map[string]bool)
+
+	for _, problem := range problems {
+		if errors.Is(problem.Err, ErrEmptied) {
+			emptied[problem.Path] = true
+		} else {
+			unreadable[problem.Path] = true
+		}
+	}
+
+	return unreadable, emptied
 }
 
 // atOrBelow tells whether a file lies at one of the paths or below it.
@@ -243,8 +257,8 @@ func finishScan(ctx context.Context, catalog *store.Catalog, sourceID string, re
 	}
 
 	end.At = report.StartedAt
-	// 2 new, 1 changed and 5 the same make 8 seen.
-	end.Seen = report.New + report.Changed + report.Same
+	// 2 new, 1 changed, 5 the same and 2 renamed make 10 seen.
+	end.Seen = report.New + report.Changed + report.Same + report.Renamed
 	end.New, end.Changed = report.New, report.Changed
 
 	if scanErr != nil {

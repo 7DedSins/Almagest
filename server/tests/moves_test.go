@@ -13,7 +13,7 @@ import (
 )
 
 func TestSaveHashValidatesAndSaves(t *testing.T) {
-	db, c := storeTestDB(t, t.TempDir())
+	db, c := storeTestDB(t, testDir(t))
 	defer db.Close()
 	s := storeTestLibrary(t, c, format.Ebook)
 	storeSave(t, c, s.ID, []store.FoundFile{{Path: "book.epub", Tag: "tag", Format: "EPUB"}}, store.SaveResult{New: 1})

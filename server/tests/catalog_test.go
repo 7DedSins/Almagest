@@ -25,11 +25,11 @@ const catalogInsertPart = "INSERT INTO edition_files (file_id, edition_id, posit
 // catalogDB gives a new database with all tables, library "l", source "s" and user "ann".
 func catalogDB(t *testing.T) *sql.DB {
 	t.Helper()
-	db, path := snapshotDB(t, t.TempDir())
+	db, path := snapshotDB(t, testDir(t))
 	logger, _ := snapshotLogger()
 	applied, err := store.Migrate(db, path, logger)
 
-	if err != nil || !slices.Equal(applied, []string{"0000_empty", "0001_init", "0002_catalog"}) {
+	if err != nil || !slices.Equal(applied, []string{"0000_empty", "0001_init", "0002_catalog", "0003_reading"}) {
 		t.Fatalf("applied = %v, error = %v", applied, err)
 	}
 
@@ -349,7 +349,7 @@ func TestCatalogReadingStateProtectsBook(t *testing.T) {
 
 // TestCatalogUpgradeKeepsAccounts upgrades a database made by the version before 0002_catalog.
 func TestCatalogUpgradeKeepsAccounts(t *testing.T) {
-	db, path := snapshotDB(t, t.TempDir())
+	db, path := snapshotDB(t, testDir(t))
 	files := fstest.MapFS{}
 
 	for _, name := range []string{"0000_empty.sql", "0001_init.sql"} {
@@ -370,7 +370,7 @@ func TestCatalogUpgradeKeepsAccounts(t *testing.T) {
 	logger, _ := snapshotLogger()
 	applied, err := store.Migrate(db, path, logger)
 
-	if err != nil || !slices.Equal(applied, []string{"0002_catalog"}) {
+	if err != nil || !slices.Equal(applied, []string{"0002_catalog", "0003_reading"}) {
 		t.Fatalf("applied = %v, error = %v", applied, err)
 	}
 
