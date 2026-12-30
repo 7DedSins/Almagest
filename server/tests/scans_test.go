@@ -24,9 +24,10 @@ type scansAnswer struct {
 		Stopping                              bool
 	}
 	Items []struct {
-		ID, FolderID, StartedAt, Detail string
-		FinishedAt, Outcome             *string
-		Seen, New, Changed, Lost        int
+		ID, FolderID, Detail     string
+		StartedAt                time.Time
+		FinishedAt, Outcome      *string
+		Seen, New, Changed, Lost int
 	}
 }
 
@@ -102,7 +103,7 @@ func TestScanOverAPI(t *testing.T) {
 	for i, item := range got.Items {
 		count[item.FolderID]++
 
-		if i > 0 && item.StartedAt > got.Items[i-1].StartedAt {
+		if i > 0 && item.StartedAt.After(got.Items[i-1].StartedAt) {
 			t.Errorf("run %d is newer than the one before it", i)
 		}
 	}
@@ -187,11 +188,11 @@ func TestAcceptOverAPI(t *testing.T) {
 }
 
 // hangingScan has a storage that does not answer until release is closed.
-func hangingScan(t *testing.T) (m *manageTest, release chan struct{}) {
+func hangingScan(t *testing.T) (m *manageTest, fake *fakeSource, release chan struct{}) {
 	t.Helper()
 	m = newManageTest(t)
 	release = make(chan struct{})
-	fake := newFakeSource()
+	fake = newFakeSource()
 	fake.setPlan("Probe", 0, fakePlan{hang: release})
 	service, err := library.New(t.Context(), m.cfg, m.catalog, m.dataDir, library.Options{Open: func(folder config.Folder, _ config.Storage) (source.Source, error) {
 		return namedSource{fake, folder.ID}, nil
@@ -200,11 +201,11 @@ func hangingScan(t *testing.T) (m *manageTest, release chan struct{}) {
 	t.Cleanup(service.Wait)
 	m.service = service
 	m.useLibraries(service)
-	return m, release
+	return m, fake, release
 }
 
 func TestScanRunningAndStop(t *testing.T) {
-	m, release := hangingScan(t)
+	m, fake, release := hangingScan(t)
 	defer close(release)
 	begin := time.Now()
 	w := m.ask("POST", scansPath, `{"id":"file"}`)
@@ -228,6 +229,8 @@ func TestScanRunningAndStop(t *testing.T) {
 		t.Errorf("LockScans = %v, want ErrScanRunning", err)
 	}
 
+	// Before that, the scan has no record yet.
+	until(t, "the scan asks the storage", func() bool { return fake.callCount("Probe", 0) > 0 })
 	storeWant(t, m.ask("DELETE", scansPath+"/running", "").Code, 202)
 	until(t, "the scan stops", func() bool { return m.scans(t).Running == nil })
 	run := m.scans(t).Items[0]
@@ -247,7 +250,7 @@ func TestScanRunningAndStop(t *testing.T) {
 
 // TestScanEndsWithTheProgram: a scan belongs to the program and not to the request that started it.
 func TestScanEndsWithTheProgram(t *testing.T) {
-	m, release := hangingScan(t)
+	m, _, release := hangingScan(t)
 	defer close(release)
 	storeWant(t, m.ask("POST", scansPath, "{}").Code, 202)
 	time.Sleep(50 * time.Millisecond)
