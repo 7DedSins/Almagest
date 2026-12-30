@@ -137,6 +137,7 @@ func TestLimitSideBySide(t *testing.T) {
 
 // TestLimitMemory: many strangers with one try each must not push out the one with ten.
 func TestLimitMemory(t *testing.T) {
+	t.Parallel()
 	a := newSignInTest(t)
 	storeWant(t, a.wrong(t, 10, "Anna", "192.0.2.9:1000"), 403)
 	const strangers = 10_050

@@ -445,6 +445,8 @@ func TestBrowseUpgrade(t *testing.T) {
 // TestBrowseManyBooks keeps every list fast with 20,000 books. A laptop needs 3 ms for a list and 100 ms for a search that finds half of all books. The limits are much
 // higher, because the race detector on GitHub makes the search 40 times slower.
 func TestBrowseManyBooks(t *testing.T) {
+	// The slowest tests run beside each other, after all others.
+	t.Parallel()
 	s := newShelf(t)
 	// SQLite makes the numbers itself, which is much faster than 20,000 calls.
 	catalogExec(t, s.db, `CREATE TEMP TABLE n AS WITH RECURSIVE c(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM c WHERE i < 20000) SELECT i FROM c;

@@ -87,7 +87,7 @@ type eventLine struct {
 	reader *bufio.Reader
 	// comments counts the signs of life that next has skipped.
 	comments int
-	cancel context.CancelFunc
+	cancel   context.CancelFunc
 }
 
 // openLine uses a real server on this computer, because httptest's recorder cannot stay open.
