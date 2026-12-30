@@ -342,7 +342,7 @@ func TestEPUBFindsDocument(t *testing.T) {
 			t.Errorf("%s: %q, %v, want the title", name, info.Title, err)
 		}
 
-		if !row.want && (info.Title != "" || err == nil && name != "signpost to itself") {
+		if !row.want && (info.Title != "" || err == nil) {
 			t.Errorf("%s: %q, %v, want no title and an error", name, info.Title, err)
 		}
 
@@ -373,12 +373,19 @@ func TestEPUBDamagedDocument(t *testing.T) {
 	wantBookError(t, err, bookfile.ErrBroken)
 
 	// Neither a missing metadata element nor one at a wrong place is a reason to refuse a book.
-	for _, document := range []string{"<package><manifest/></package>", "<other><metadata><title>No</title></metadata></other>", "<package><spine><metadata><title>No</title></metadata></spine></package>"} {
+	for _, document := range []string{"<package><manifest/></package>", "<package><spine><metadata><title>No</title></metadata></spine></package>"} {
 		info, err := readEPUB(t, epub(t, document), bookfile.DefaultLimits())
 
 		if err != nil || !reflect.DeepEqual(info, meta.Info{}) {
 			t.Errorf("%s = %+v, %v, want nothing and no error", document, info, err)
 		}
+	}
+
+	// These have no list of chapters either, so nobody can open them.
+	for _, document := range []string{"", " \n", "<other><metadata><title>No</title></metadata></other>", "just text"} {
+		info, err := readEPUB(t, epub(t, document), bookfile.DefaultLimits())
+		wantBookError(t, err, bookfile.ErrBroken)
+		storeWant(t, info.Title, "")
 	}
 }
 

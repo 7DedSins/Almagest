@@ -222,6 +222,7 @@ func readMetadata(data []byte, part string, limits bookfile.Limits) (metadata, e
 	var content strings.Builder
 	// Each one says how deep the open tag of its kind is, and 0 means that none is open. In <package><metadata><title>, metadata has 2 and title has 3.
 	var metadataDepth, wrapperDepth, elementDepth int
+	hasPackage := false
 
 	err := walkXML(data, part, limits, func(token xml.Token) bool {
 		switch token := token.(type) {
@@ -229,6 +230,7 @@ func readMetadata(data []byte, part string, limits bookfile.Limits) (metadata, e
 			name := token.Name.Local
 			stack = append(stack, name)
 			depth := len(stack)
+			hasPackage = hasPackage || name == "package"
 
 			switch {
 			case elementDepth > 0:
@@ -279,6 +281,11 @@ func readMetadata(data []byte, part string, limits bookfile.Limits) (metadata, e
 
 		return true
 	})
+
+	// A book without <metadata> can still be read. An empty document, or one about something else, has no list of chapters either.
+	if err == nil && !hasPackage {
+		err = &bookfile.BookError{Kind: bookfile.ErrBroken, Part: part, Detail: "it is not a package document"}
+	}
 
 	return elements, err
 }

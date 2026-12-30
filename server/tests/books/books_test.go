@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/7DedSins/Almagest/server/internal/bookfile"
+	"github.com/7DedSins/Almagest/server/internal/cover"
 	"github.com/7DedSins/Almagest/server/internal/meta"
 	"github.com/7DedSins/Almagest/server/internal/source"
 )
@@ -73,6 +74,11 @@ func folder(t *testing.T) source.Source {
 
 func TestRealBooks(t *testing.T) {
 	src := folder(t)
+	covers, err := cover.Open(*dir)
+
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	for i, book := range books {
 		// Every second book is taken in the other kind of EPUB that Project Gutenberg makes: version 3 with pictures, and version 2 without.
@@ -91,7 +97,16 @@ func TestRealBooks(t *testing.T) {
 			author = info.People[0].Name
 		}
 
-		t.Logf("%-26s %d questions %4d KB  %+v", name, usage.Questions, usage.Bytes>>10, info)
+		// The copies stay in the folder "derived", for a look at them.
+		saved, err := covers.Save(t.Context(), info.Cover, bookfile.DefaultLimits())
+
+		if err != nil {
+			t.Errorf("%s: the cover: %v", name, err)
+		}
+
+		size := len(info.Cover) >> 10
+		info.Cover = nil
+		t.Logf("%-26s %d questions %4d KB, cover %d KB, %+v, %+v", name, usage.Questions, usage.Bytes>>10, size, saved, info)
 
 		// The pages use other quotation marks and capitals than the files.
 		if !same(info.Title, book.title) || !same(author, book.author) || !same(info.Language, book.language) {
