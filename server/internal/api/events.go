@@ -47,8 +47,6 @@ func (s *Server) eventLine(w http.ResponseWriter, r *http.Request) {
 	}
 
 	line := http.NewResponseController(w)
-	// Our server gives every request 30 seconds to arrive. This one has arrived. Without this, the line would be cut after 30 seconds.
-	line.SetReadDeadline(time.Time{})
 	send := func(text string) bool {
 		line.SetWriteDeadline(time.Now().Add(writeTime))
 		_, err := fmt.Fprint(w, text)
@@ -138,7 +136,7 @@ func (s *Server) compareCatalog(r *http.Request) {
 		return
 	}
 
-	if s.fingerprint != "" && s.fingerprint != fingerprint {
+	if s.fingerprint != fingerprint {
 		s.options.Events.Publish("library-changed", struct{}{})
 	}
 

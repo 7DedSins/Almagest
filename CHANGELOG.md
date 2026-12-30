@@ -5,7 +5,7 @@ as `## 0.1.0 - 2027-01-31`.
 
 ## Unreleased
 
-Almagest is in early development. A command lists the book files in your folders. The web
+Almagest is in early development. It finds your ebooks and offers them to apps over an API. The web
 page is a placeholder, and books cannot be opened yet.
 
 ### Added

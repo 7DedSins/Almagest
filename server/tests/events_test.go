@@ -85,6 +85,8 @@ func TestEventHub(t *testing.T) {
 type eventLine struct {
 	resp   *http.Response
 	reader *bufio.Reader
+	// comments counts the signs of life that next has skipped.
+	comments int
 	cancel context.CancelFunc
 }
 
@@ -131,6 +133,10 @@ func (l *eventLine) next(t *testing.T, wait time.Duration) (event, id string) {
 		}
 
 		text = strings.TrimSuffix(text, "\n")
+
+		if strings.HasPrefix(text, ":") {
+			l.comments++
+		}
 
 		switch field, value, _ := strings.Cut(text, ": "); field {
 		case "event":
@@ -235,6 +241,7 @@ func TestEventsEnd(t *testing.T) {
 
 	for range 20 {
 		lines = append(lines, openLine(t, address, "Authorization", m.bob))
+		storeWant(t, lines[len(lines)-1].resp.StatusCode, 200)
 	}
 
 	full := openLine(t, address, "Authorization", m.bob)
@@ -275,7 +282,7 @@ func TestEventsStop(t *testing.T) {
 	}
 }
 
-// TestEventsStayOpen: our server gives a request 30 seconds. A line must live longer. It is the slowest test, so it runs beside the others.
+// TestEventsStayOpen: our server gives a request 30 seconds to arrive. That must not cut a line that is open for longer. It is the slowest test, so it runs beside the others.
 func TestEventsStayOpen(t *testing.T) {
 	m := newManageTest(t)
 	address := m.serve(t)
@@ -302,6 +309,8 @@ func TestEventsStayOpen(t *testing.T) {
 	m.add(t, "Late", "EBOOK", m.in("A"))
 	event, _ := l.next(t, 10*time.Second)
 	storeWant(t, event, "library-changed {}")
+	// The next sign of life would come 20 seconds after the first one.
+	storeWant(t, l.comments, 0)
 }
 
 func TestEventsAccess(t *testing.T) {
@@ -314,6 +323,7 @@ func TestEventsAccess(t *testing.T) {
 func TestFingerprint(t *testing.T) {
 	s := newShelf(t)
 	id := s.add(t, store.Book{Title: "Dune"})
+	s.add(t, store.Book{Title: "Newer"})
 	last := ""
 
 	for _, change := range []string{
