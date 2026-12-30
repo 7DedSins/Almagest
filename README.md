@@ -12,8 +12,8 @@ a cloud drive. A storage outage never looks like an empty library, and never
 costs you your place in a book.
 
 > **Status: early development. There is nothing to install yet.**
-> A command lists the book files in your folders. The web page is still a
-> placeholder, and books cannot be opened yet.
+> Almagest finds your books and offers them to apps over an API. There is no app
+> for it yet, the web page is still a placeholder, and books cannot be opened.
 
 ---
 
@@ -78,6 +78,74 @@ docker compose up -d
 ```
 
 Then open <http://localhost:5200>. You will see the placeholder page.
+
+### Make your account
+
+The first account needs a code, so that no stranger can be faster than you. Only somebody who
+can run commands on your server gets one:
+
+```sh
+docker compose exec almagest /almagest setup
+```
+
+The code is valid for 1 hour and for one account. Lost it? Run the command again. Until the web
+page can do it, send the code with a user name and a password of at least 8 characters. In
+PowerShell:
+
+```powershell
+$account = @{ code = Read-Host "Code"; username = Read-Host "User name"; password = Read-Host "Password" } | ConvertTo-Json
+Invoke-RestMethod http://localhost:5200/api/v1/auth/setup -Method Post -ContentType "application/json; charset=utf-8" -Body ([Text.Encoding]::UTF8.GetBytes($account))
+```
+
+On Linux and macOS (here the password cannot have the signs `"` and `\`):
+
+```sh
+printf 'Code: '; read -r code; printf 'User name: '; read -r name; printf 'Password: '; read -rs password
+printf '{"code":"%s","username":"%s","password":"%s"}' "$code" "$name" "$password" |
+  curl http://localhost:5200/api/v1/auth/setup -H 'Content-Type: application/json' --data-binary @-
+```
+
+There is no page to sign in yet, but programs can. This gives a token for an app, and then asks who
+it belongs to:
+
+```powershell
+$signIn = @{ username = Read-Host "User name"; password = Read-Host "Password"; label = "My phone" } | ConvertTo-Json
+$token = (Invoke-RestMethod http://localhost:5200/api/v1/auth/token -Method Post -ContentType "application/json; charset=utf-8" -Body ([Text.Encoding]::UTF8.GetBytes($signIn))).token
+Invoke-RestMethod http://localhost:5200/api/v1/auth/me -Headers @{ Authorization = "Bearer $token" }
+```
+
+**For app developers:** [openapi.yaml](server/internal/api/openapi.yaml) describes every address, field and mistake. Your
+own server has the file that fits its version at `/api/v1/openapi.yaml`. A test compares it with the
+real answers.
+
+| | |
+|---|---|
+| A browser | is signed out after 30 days without a visit, and after one year in any case |
+| An app | stays signed in until you end it |
+| A lost phone | end it with `DELETE /api/v1/credentials/{id}`. `GET /api/v1/credentials` lists your devices |
+| A forgotten password | `docker compose exec almagest /almagest reset-password` prints a new one and signs all devices out |
+| Wrong passwords | after 10 in 15 minutes, that address has to wait. Devices that are signed in do not notice |
+
+Docker on Windows and Mac can show all visitors as one address. Then they share the 10 tries.
+
+### Protect it
+
+Almagest works over plain HTTP. Then everybody on the way, for example in the same Wi-Fi, can read
+your password. That is your decision at home. From outside, use a VPN such as Tailscale or
+WireGuard, or a reverse proxy with HTTPS, and do not open the port to the internet.
+
+**A reverse proxy must be in the settings.** Otherwise Almagest cannot tell your visitors apart, so it
+refuses every request to its API that comes through the proxy. The log then shows the address to enter:
+
+```yaml
+server:
+  trusted_proxies:
+    - 172.18.0.2          # one address, or a range such as 172.18.0.0/16
+```
+
+The proxy must send the headers `X-Forwarded-For` and `X-Forwarded-Proto`, as most do by themselves.
+`tailscale serve` is a reverse proxy too. The normal Tailscale address of your server needs no setting.
+Enter only addresses that nobody but your proxy can use: Almagest believes what they say.
 
 ### List your books
 
@@ -222,6 +290,7 @@ YAML file named by `ALMAGEST_CONFIG`. The variable wins over the file.
 | Variable | In the file | Default | Meaning |
 |---|---|---|---|
 | `ALMAGEST_SERVER_LISTEN` | `server.listen` | `:8080` | Address and port to listen on |
+| `ALMAGEST_SERVER_TRUSTED_PROXIES` | `server.trusted_proxies` | none | Your reverse proxies: addresses or ranges. In the variable with commas between them |
 | `ALMAGEST_DATA_DIR` | `data.dir` | `/data` | Folder for everything Almagest saves. A full path to a folder that exists |
 
 Only the file can have these:
@@ -229,10 +298,19 @@ Only the file can have these:
 | In the file | Meaning |
 |---|---|
 | `libraries` | Your libraries, each with `id`, `kind` and `folders`. `name` is what people see. `text_files: true` also lists `.txt`, `.md` and `.html` |
+| `library_roots` | Folders below which you can make libraries over the API, without this file. Default `/library` |
 | `storages` | Cloud and network drives, by name, with `speed` (`slow` or `fast`), `type` and `scan` |
 | `scan` | When to scan by itself: `off`, `every 6h` or `daily 02:00`. Default `off` |
 
 A library that you remove from the file is not scanned any more. Nothing about it is deleted.
+
+Libraries can also be made over the API while Almagest runs. The file wins: what is in it can only be
+changed there. A library that you remove over the API is only hidden. The same folder brings it back,
+with all its books.
+
+**A program can start a scan**, for example after new books were uploaded. Make a token that can do nothing
+else with `POST /api/v1/credentials` and `{"kind":"scan_token","label":"uploads"}`, then call
+`POST /api/v1/scans` with it.
 
 Almagest does not start with a setting it does not know, so a typing mistake is
 not missed.

@@ -15,51 +15,15 @@ type appointment struct {
 	due    time.Time
 }
 
-// RunTimetable scans folders at the times from the settings until ctx is done. It returns at once when no folder has a time.
-// A scan that hangs in a dead mount does not hold it back: scan.Run returns as soon as ctx is cancelled.
+// RunTimetable scans folders at the times from the settings until ctx is done. A scan that hangs in a dead mount does not hold it back: scan.Run returns as soon as ctx is cancelled.
 func (s *Service) RunTimetable(ctx context.Context, logger *slog.Logger) {
-	var timetable []appointment
-
-	for _, folder := range s.folders {
-		if ctx.Err() != nil {
-			return
-		}
-
-		if folder.schedule.Off() {
-			continue
-		}
-
-		var last time.Time
-		runs, err := s.catalog.Runs(ctx, folder.folder.ID, 1)
-
-		if ctx.Err() != nil {
-			return
-		}
-
-		if err != nil {
-			logger.WarnContext(ctx, "scan failed", "folder", folder.folder.ID, "error", err)
-		} else if len(runs) != 0 {
-			last = runs[0].StartedAt
-		}
-
-		// Go keeps two clocks in a time. One of them stops while a laptop sleeps. Round(0) removes it, and only the clock on the wall counts.
-		due := folder.schedule.Next(last, time.Now().Round(0))
-		timetable = append(timetable, appointment{folder: folder, due: due})
-	}
-
-	if len(timetable) == 0 {
-		return
-	}
+	timetable := s.appointments(ctx, logger)
 
 	for ctx.Err() == nil {
 		for i := range timetable {
-			if ctx.Err() != nil {
-				return
-			}
-
 			item := &timetable[i]
 
-			if !item.due.After(time.Now().Round(0)) {
+			if ctx.Err() == nil && !item.due.After(time.Now().Round(0)) {
 				s.scanDue(ctx, logger, item)
 			}
 		}
@@ -76,36 +40,60 @@ func (s *Service) RunTimetable(ctx context.Context, logger *slog.Logger) {
 
 		select {
 		case <-ctx.Done():
-			timer.Stop()
-
-			return
+		case <-s.changed:
+			timetable = s.appointments(ctx, logger)
 		case <-timer.C:
 		}
+
+		timer.Stop()
 	}
+}
+
+// appointments gives every folder with a time. The time comes from the last scan in the catalog, so asking again after a change does not move the scans of the others.
+func (s *Service) appointments(ctx context.Context, logger *slog.Logger) []appointment {
+	var timetable []appointment
+	folders, _ := s.snapshot()
+
+	for _, folder := range folders {
+		if folder.schedule.Off() {
+			continue
+		}
+
+		var last time.Time
+		runs, err := s.catalog.Runs(ctx, folder.folder.ID, 1)
+
+		if ctx.Err() != nil {
+			return nil
+		}
+
+		if err != nil {
+			logger.WarnContext(ctx, "scan failed", "folder", folder.folder.ID, "error", err)
+		} else if len(runs) != 0 {
+			last = runs[0].StartedAt
+		}
+
+		// Go keeps two clocks in a time. One of them stops while a laptop sleeps. Round(0) removes it, and only the clock on the wall counts.
+		due := folder.schedule.Next(last, time.Now().Round(0))
+		timetable = append(timetable, appointment{folder: folder, due: due})
+	}
+
+	return timetable
 }
 
 // scanDue scans one folder and sets the time of its next scan.
 func (s *Service) scanDue(ctx context.Context, logger *slog.Logger, item *appointment) {
 	folder := item.folder
 	started := time.Now().Round(0)
-	err := s.scanFolders(ctx, []scanFolder{folder}, 0, Watch{
-		Scanned: func(result Result) {
-			// The record in the catalog has this time too, so the plan stays the same after a restart.
-			started = result.Report.StartedAt.In(started.Location())
-			logResult(ctx, logger, result)
-		},
-		Opened: func(result OpenResult) { logOpened(ctx, logger, result) },
-	})
+	scanCtx, finish, err := s.beginScan(ctx, []scanFolder{folder})
 
-	if ctx.Err() != nil {
+	// When ctx ends just after the lock was taken, err is nil. Then the scan must begin, because only its end gives the lock back.
+	if ctx.Err() != nil && err != nil {
 		return
 	}
 
-	now := time.Now().Round(0)
-
 	if errors.Is(err, store.ErrScanRunning) {
 		// A busy scan at 10:00 is tried again at 10:05.
-		item.due = now.Add(5 * time.Minute)
+		item.due = started.Add(5 * time.Minute)
 		logger.InfoContext(ctx, "scan postponed", "folder", folder.folder.ID)
 
 		return
@@ -113,9 +101,12 @@ func (s *Service) scanDue(ctx context.Context, logger *slog.Logger, item *appoin
 
 	if err != nil {
 		logger.WarnContext(ctx, "scan failed", "folder", folder.folder.ID, "error", err)
+	} else if recorded := s.scanAndLog(scanCtx, logger, finish, []scanFolder{folder}, 0); !recorded.IsZero() {
+		// The record in the catalog has this time too, so the plan stays the same after a restart.
+		started = recorded.In(started.Location())
 	}
 
-	item.due = folder.schedule.Next(started, now)
+	item.due = folder.schedule.Next(started, time.Now().Round(0))
 }
 
 func logResult(ctx context.Context, logger *slog.Logger, result Result) {

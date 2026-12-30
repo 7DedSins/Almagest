@@ -5,7 +5,7 @@ as `## 0.1.0 - 2027-01-31`.
 
 ## Unreleased
 
-Almagest is in early development. A command lists the book files in your folders. The web
+Almagest is in early development. It finds your ebooks and offers them to apps over an API. The web
 page is a placeholder, and books cannot be opened yet.
 
 ### Added
@@ -31,5 +31,21 @@ page is a placeholder, and books cannot be opened yet.
 - Covers come from inside EPUB files, or from a picture such as `cover.jpg` in the folder of the
   book. Small copies are saved in `/data/derived`. They are not shown anywhere yet.
 - A renamed or moved ebook keeps its book, with your place in it. A renamed folder does too.
+- Your account: `almagest setup` prints a code, and with it you choose your user name and password. The
+  password is saved as an Argon2id hash.
+- Browsers and apps can sign in, and you can end each device. A scan token lets a program start scans and
+  do nothing else. After 10 wrong passwords in 15 minutes, an address has to wait.
+- `almagest reset-password` gives you a new password when you forgot yours.
+- Apps can ask for your libraries, books, authors, series and covers, and search in them. Every list says
+  whether its storage can be reached, so a drive that is off never looks like an empty shelf.
+- Libraries can be made, renamed and removed over the API, from folders below `/library`. A cloud or
+  network drive is noticed by itself on Linux. Libraries from the settings file are changed only there.
+- Scans can be started, watched and stopped over the API. When many files are gone at once, you see how
+  many before you say that they are really gone.
+- Live events tell an app at once when a scan moves on or the library changes, also after a scan with the
+  command.
+- An API reference (OpenAPI) for people who build apps, at `/api/v1/openapi.yaml`.
+- Everything under `/api` needs an account. A reverse proxy must be named in the setting
+  `server.trusted_proxies`.
 - A disk or cloud drive that is off never empties your library. A file is missing only after
   two scans, and when many are gone at once, you are asked first.

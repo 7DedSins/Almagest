@@ -10,11 +10,11 @@ import (
 
 // Run is the record of one scan of a source.
 type Run struct {
-	ID, SourceID          string
-	StartedAt, FinishedAt time.Time // FinishedAt is zero while running or after the program was killed.
-	Outcome               string    // "", "OK", "PARTIAL", "REJECTED_SHRINK", "REJECTED_EMPTY" or "FAILED".
-	Seen, New, Changed    int
-	Detail                string // The reason, for people.
+	ID, SourceID             string
+	StartedAt, FinishedAt    time.Time // FinishedAt is zero while running or after the program was killed.
+	Outcome                  string    // "", "OK", "PARTIAL", "REJECTED_SHRINK", "REJECTED_EMPTY" or "FAILED".
+	Seen, New, Changed, Lost int
+	Detail                   string // The reason, for people.
 }
 
 // StartRun writes that a scan begins, and removes old records. The newest 100 of each source stay.
@@ -61,11 +61,11 @@ func (c *Catalog) Runs(ctx context.Context, sourceID string, limit int) ([]Run, 
 	// A running scan has NULL for its finished time and counts. Read the counts as 0.
 	return readFor(ctx, c, "sources", "source", sourceID, `SELECT id, source_id, started_at, finished_at,
 		COALESCE(outcome, ''), COALESCE(files_seen, 0), COALESCE(files_new, 0), COALESCE(files_changed, 0),
-		COALESCE(detail, '') FROM scan_runs WHERE source_id = ? ORDER BY started_at DESC, rowid DESC LIMIT ?`,
+		COALESCE(files_lost, 0), COALESCE(detail, '') FROM scan_runs WHERE source_id = ? ORDER BY started_at DESC, rowid DESC LIMIT ?`,
 		func(row scanner) (Run, error) {
 			var run Run
 			err := row.Scan(&run.ID, &run.SourceID, (*catalogTime)(&run.StartedAt), (*catalogTime)(&run.FinishedAt),
-				&run.Outcome, &run.Seen, &run.New, &run.Changed, &run.Detail)
+				&run.Outcome, &run.Seen, &run.New, &run.Changed, &run.Lost, &run.Detail)
 
 			return run, err
 		}, max(0, limit))
@@ -81,8 +81,8 @@ func finishRun(ctx context.Context, tx *sql.Tx, sourceID string, end ScanEnd, de
 
 	// A run from another source matches no row, just like an unknown id.
 	result, err := tx.ExecContext(ctx, `UPDATE scan_runs SET finished_at = ?, outcome = ?,
-		files_seen = ?, files_new = ?, files_changed = ?, detail = ? WHERE id = ? AND source_id = ?`,
-		saveTime(time.Now()), end.Outcome, end.Seen, end.New, end.Changed, detail, end.RunID, sourceID)
+		files_seen = ?, files_new = ?, files_changed = ?, files_lost = ?, detail = ? WHERE id = ? AND source_id = ?`,
+		saveTime(time.Now()), end.Outcome, end.Seen, end.New, end.Changed, end.Lost, detail, end.RunID, sourceID)
 
 	return mustAffect(result, err, "scan run", end.RunID)
 }

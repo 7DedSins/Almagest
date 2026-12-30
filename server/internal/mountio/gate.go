@@ -104,6 +104,26 @@ func (d *Door) Source(src source.Source) *Gate {
 	return &Gate{door: d, src: src}
 }
 
+// Ask does any other work on the storage of g, for example following a link, with the same limits as reading a file. When the storage hangs, Ask gives up after the
+// usual time, and the work stays behind.
+func Ask[T any](ctx context.Context, g *Gate, work func(context.Context) (T, error)) (T, error) {
+	var value T
+	result := g.run(ctx, readCall, nil, func(callCtx context.Context, _ *call) callResult {
+		var err error
+		value, err = work(callCtx)
+
+		return callResult{err: err}
+	})
+
+	if result.err != nil {
+		// The work that stayed behind may still write to value, so nobody may look at it.
+		var zero T
+		return zero, result.err
+	}
+
+	return value, nil
+}
+
 func (g *Gate) ID() string {
 	return g.src.ID()
 }

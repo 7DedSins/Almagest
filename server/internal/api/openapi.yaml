@@ -1,0 +1,1118 @@
+openapi: 3.0.3
+info:
+  title: Almagest
+  version: "1"
+  description: |-
+    Almagest is a server for your own ebooks. This is all that an app can ask it.
+
+    **Sign in as an app.** Send the user name, the password and a name for the device to POST /api/v1/auth/token. Save the
+    token in the safe place of the phone, never the password. Send it with every request: "Authorization: Bearer alm_app_...".
+    It works until somebody ends it. After a 401, ask the person to sign in again.
+
+    **Sign in as a web page.** POST /api/v1/auth/login sets a cookie that scripts cannot read. Every request but GET and HEAD
+    then also needs the header X-Almagest-CSRF with any value.
+
+    **Pages.** A list has at most "limit" items. When "next" is not null, send it as "after" to get the next page.
+
+    **Storage.** Every list has "sources": the folders with the books, and how they are. Show a notice for everything but "OK".
+    A drive that is off can make a list old or short. Never show that as an empty library, and never delete what you have saved.
+
+    **Mistakes** are application/problem+json. Compare "type", never the texts, which can change. A wrong method gives 405 with
+    the header Allow. Every address under /api can also answer 403 proxy-not-trusted, when the owner has a proxy that is not in
+    the settings.
+
+    **Later versions** can add fields, addresses and problem types. Ignore what you do not know.
+servers:
+  - url: /
+security:
+  - bearer: []
+  - cookie: []
+paths:
+  /healthz:
+    get:
+      operationId: healthCheck
+      summary: Check that the server is running
+      tags: [Server]
+      x-almagest-access: Public
+      security: []
+      responses:
+        "200":
+          description: The process is running.
+          content:
+            text/plain:
+              schema: {type: string}
+              example: ok
+  /readyz:
+    get:
+      operationId: readinessCheck
+      summary: Check that the server can take traffic
+      tags: [Server]
+      x-almagest-access: Public
+      security: []
+      responses:
+        "200":
+          description: The database is open and has the right version.
+          content:
+            text/plain:
+              schema: {type: string}
+              example: ok
+        "503":
+          description: The database is not ready.
+          content:
+            text/plain:
+              schema: {type: string}
+              example: not ready
+  /api/v1/auth/setup:
+    post:
+      operationId: setUpOwner
+      summary: Make the first account
+      tags: [Sign-in]
+      x-almagest-access: Public
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code, username, password]
+              properties:
+                code: {type: string}
+                username: {type: string}
+                password: {type: string}
+      responses:
+        "201":
+          description: The owner account was made.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/User'}
+        "400": {$ref: '#/components/responses/BadRequest'}
+        "403": {$ref: '#/components/responses/SetupRefused'}
+        "409": {$ref: '#/components/responses/SetupDone'}
+        "413": {$ref: '#/components/responses/TooLarge'}
+        "415": {$ref: '#/components/responses/NotJSON'}
+        "422": {$ref: '#/components/responses/Unprocessable'}
+        "500": {$ref: '#/components/responses/Internal'}
+  /api/v1/auth/login:
+    post:
+      operationId: logIn
+      summary: Sign in a browser
+      tags: [Sign-in]
+      x-almagest-access: Public
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/SignInRequest'}
+      responses:
+        "200":
+          description: The browser session is set in an HttpOnly cookie.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SignIn'}
+        "400": {$ref: '#/components/responses/BadRequest'}
+        "403": {$ref: '#/components/responses/SignInRefused'}
+        "413": {$ref: '#/components/responses/TooLarge'}
+        "415": {$ref: '#/components/responses/NotJSON'}
+        "422": {$ref: '#/components/responses/Unprocessable'}
+        "429": {$ref: '#/components/responses/RateLimited'}
+        "500": {$ref: '#/components/responses/Internal'}
+  /api/v1/auth/token:
+    post:
+      operationId: getAppToken
+      summary: Sign in an app
+      tags: [Sign-in]
+      x-almagest-access: Public
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/SignInRequest'}
+      responses:
+        "201":
+          description: The token is shown only in this answer. Keep it secret.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/TokenSignIn'}
+              example:
+                token: alm_app_EXAMPLE
+                user: {id: usr_demo, username: reader, role: owner}
+                credential: {id: cred_demo, kind: app_token, label: tablet, createdAt: "2026-01-02T03:04:05Z", lastUsedAt: null, expiresAt: null}
+        "400": {$ref: '#/components/responses/BadRequest'}
+        "403": {$ref: '#/components/responses/SignInRefused'}
+        "413": {$ref: '#/components/responses/TooLarge'}
+        "415": {$ref: '#/components/responses/NotJSON'}
+        "422": {$ref: '#/components/responses/Unprocessable'}
+        "429": {$ref: '#/components/responses/RateLimited'}
+        "500": {$ref: '#/components/responses/Internal'}
+  /api/v1/auth/logout:
+    post:
+      operationId: logOut
+      summary: End this sign-in
+      tags: [Sign-in]
+      x-almagest-access: SignedIn
+      responses:
+        "204": {description: The sign-in ended.}
+        "401": {$ref: '#/components/responses/Unauthorized'}
+        "403": {$ref: '#/components/responses/Refused'}
+        "500": {$ref: '#/components/responses/Internal'}
+  /api/v1/auth/me:
+    get:
+      operationId: getCurrentSignIn
+      summary: Get the current account and sign-in
+      tags: [Sign-in]
+      x-almagest-access: SignedIn
+      responses:
+        "200":
+          description: Current account and credential.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SignIn'}
+        "401": {$ref: '#/components/responses/Unauthorized'}
+        "403": {$ref: '#/components/responses/Refused'}
+        "500": {$ref: '#/components/responses/Internal'}
+  /api/v1/auth/password:
+    post:
+      operationId: changePassword
+      summary: Change the password
+      tags: [Sign-in]
+      x-almagest-access: SignedIn
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [oldPassword, newPassword]
+              properties:
+                oldPassword: {type: string}
+                newPassword: {type: string}
+      responses:
+        "204": {description: The password changed.}
+        "400": {$ref: '#/components/responses/BadRequest'}
+        "401": {$ref: '#/components/responses/Unauthorized'}
+        "403": {$ref: '#/components/responses/PasswordChangeRefused'}
+        "413": {$ref: '#/components/responses/TooLarge'}
+        "415": {$ref: '#/components/responses/NotJSON'}
+        "422": {$ref: '#/components/responses/Unprocessable'}
+        "429": {$ref: '#/components/responses/RateLimited'}
+        "500": {$ref: '#/components/responses/Internal'}
+  /api/v1/credentials:
+    get:
+      operationId: listCredentials
+      summary: List sign-ins for this account
+      tags: [Sign-in]
+      x-almagest-access: SignedIn
+      responses:
+        "200":
+          description: Credentials belonging to the current account.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: {$ref: '#/components/schemas/CredentialItem'}
+        "401": {$ref: '#/components/responses/Unauthorized'}
+        "403": {$ref: '#/components/responses/Refused'}
+        "500": {$ref: '#/components/responses/Internal'}
+    post:
+      operationId: createCredential
+      summary: Make a scan token
+      tags: [Sign-in]
+      x-almagest-access: Owner
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [kind, label]
+              properties:
+                kind: {type: string, enum: [scan_token]}
+                label: {type: string}
+      responses:
+        "201":
+          description: The secret is shown only in this answer.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CreatedCredential'}
+        "400": {$ref: '#/components/responses/BadRequest'}
+        "401": {$ref: '#/components/responses/Unauthorized'}
+        "403": {$ref: '#/components/responses/Refused'}
+        "413": {$ref: '#/components/responses/TooLarge'}
+        "415": {$ref: '#/components/responses/NotJSON'}
+        "422": {$ref: '#/components/responses/Unprocessable'}
+        "500": {$ref: '#/components/responses/Internal'}
+  /api/v1/credentials/{id}:
+    delete:
+      operationId: deleteCredential
+      summary: End a sign-in
+      tags: [Sign-in]
+      x-almagest-access: SignedIn
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string}
+      responses:
+        "204": {description: The sign-in ended.}
+        "401": {$ref: '#/components/responses/Unauthorized'}
+        "403": {$ref: '#/components/responses/Refused'}
+        "404": {$ref: '#/components/responses/NotFound'}
+        "500": {$ref: '#/components/responses/Internal'}
+  /api/v1/home:
+    get:
+      operationId: getHome
+      summary: Get the start screen data
+      tags: [Library]
+      x-almagest-access: SignedIn
+      responses:
+        "200":
+          description: Recent books and libraries with storage state.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [newest, libraries]
+                properties:
+                  newest: {type: array, items: {$ref: '#/components/schemas/BookSummary'}}
+                  libraries: {type: array, items: {$ref: '#/components/schemas/Library'}}
+        "400": {$ref: '#/components/responses/BadQuery'}
+        "401": {$ref: '#/components/responses/Unauthorized'}
+        "403": {$ref: '#/components/responses/Refused'}
+        "500": {$ref: '#/components/responses/Internal'}
+  /api/v1/libraries:
+    get:
+      operationId: listLibraries
+      summary: List libraries
+      tags: [Library]
+      x-almagest-access: SignedIn
+      responses:
+        "200":
+          description: Libraries and their storage state.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: {type: array, items: {$ref: '#/components/schemas/Library'}}
+        "400": {$ref: '#/components/responses/BadQuery'}
+        "401": {$ref: '#/components/responses/Unauthorized'}
+        "403": {$ref: '#/components/responses/Refused'}
+        "500": {$ref: '#/components/responses/Internal'}
+    post:
+      operationId: addLibrary
+      summary: Make a library from a folder
+      description: It is not scanned yet. When a removed library had the same folder, that one comes back with its books.
+      tags: [Manage]
+      x-almagest-access: Owner
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, kind, path]
+              properties:
+                name: {type: string, maxLength: 100}
+                kind: {type: string, enum: [EBOOK, AUDIOBOOK]}
+                path: {type: string, description: "A path from /api/v1/folders."}
+                textFiles: {type: boolean, default: false, description: "Also list .txt, .md and .html files."}
+            example: {name: Novels, kind: EBOOK, path: /library/Novels}
+      responses:
+        "201":
+          description: The new library.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Library'}
+        "400": {$ref: '#/components/responses/BadRequest'}
+        "401": {$ref: '#/components/responses/Unauthorized'}
+        "403": {$ref: '#/components/responses/Refused'}
+        "409": {$ref: '#/components/responses/ManageConflict'}
+        "413": {$ref: '#/components/responses/TooLarge'}
+        "415": {$ref: '#/components/responses/NotJSON'}
+        "422": {$ref: '#/components/responses/ManageUnprocessable'}
+        "500": {$ref: '#/components/responses/Internal'}
+        "503": {$ref: '#/components/responses/StorageOff'}
+  /api/v1/folders:
+    post:
+      operationId: listFolders
+      summary: List the folders in a folder, to choose one for a library
+      description: It changes nothing. It is a POST so that paths do not end up in the logs of proxies.
+      tags: [Manage]
+      x-almagest-access: Owner
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                path: {type: string, description: Empty for the list of the allowed folders.}
+            example: {path: /library}
+      responses:
+        "200":
+          description: "At most 1,000 folders."
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/FolderList'}
+        "400": {$ref: '#/components/responses/BadRequest'}
+        "401": {$ref: '#/components/responses/Unauthorized'}
+        "403": {$ref: '#/components/responses/Refused'}
+        "413": {$ref: '#/components/responses/TooLarge'}
+        "415": {$ref: '#/components/responses/NotJSON'}
+        "422": {$ref: '#/components/responses/ManageUnprocessable'}
+        "500": {$ref: '#/components/responses/Internal'}
+        "503": {$ref: '#/components/responses/StorageOff'}
+  /api/v1/libraries/{id}:
+    patch:
+      operationId: renameLibrary
+      summary: Give a library another name
+      tags: [Manage]
+      x-almagest-access: Owner
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: {type: string, maxLength: 100}
+      responses:
+        "200":
+          description: The library with its new name.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Library'}
+        "400": {$ref: '#/components/responses/BadRequest'}
+        "401": {$ref: '#/components/responses/Unauthorized'}
+        "403": {$ref: '#/components/responses/Refused'}
+        "404": {$ref: '#/components/responses/NotFound'}
+        "409": {$ref: '#/components/responses/ManageConflict'}
+        "413": {$ref: '#/components/responses/TooLarge'}
+        "415": {$ref: '#/components/responses/NotJSON'}
+        "422": {$ref: '#/components/responses/ManageUnprocessable'}
+        "500": {$ref: '#/components/responses/Internal'}
+    delete:
+      operationId: removeLibrary
+      summary: Hide a library and end its scans
+      description: No file and no reading place is deleted. Making a library from the same folder brings everything back.
+      tags: [Manage]
+      x-almagest-access: Owner
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      responses:
+        "204": {description: The library is hidden.}
+        "401": {$ref: '#/components/responses/Unauthorized'}
+        "403": {$ref: '#/components/responses/Refused'}
+        "404": {$ref: '#/components/responses/NotFound'}
+        "409": {$ref: '#/components/responses/ManageConflict'}
+        "500": {$ref: '#/components/responses/Internal'}
+    get:
+      operationId: getLibrary
+      summary: Get one library
+      tags: [Library]
+      x-almagest-access: SignedIn
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string}
+      responses:
+        "200":
+          description: The library and its storage state.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Library'}
+        "400": {$ref: '#/components/responses/BadQuery'}
+        "401": {$ref: '#/components/responses/Unauthorized'}
+        "403": {$ref: '#/components/responses/Refused'}
+        "404": {$ref: '#/components/responses/NotFound'}
+        "500": {$ref: '#/components/responses/Internal'}
+  /api/v1/scans:
+    post:
+      operationId: startScan
+      summary: Start a scan
+      description: The answer comes at once. Ask GET /api/v1/scans how far it is. A sign-in with a scan token may do this too, but only without accept.
+      tags: [Manage]
+      x-almagest-access: Scan
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                id: {type: string, default: "", description: "The id of a library, or of one folder (source). Empty for all."}
+                accept: {type: integer, minimum: 0, default: 0, description: "After a scan with the outcome REJECTED_SHRINK or REJECTED_EMPTY: its number lost, when these files are really gone. It needs one folder."}
+            example: {id: "", accept: 0}
+      responses:
+        "202":
+          description: The scan started in the background.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [running]
+                properties:
+                  running:
+                    nullable: true
+                    description: "null when it has ended already."
+                    allOf:
+                      - $ref: '#/components/schemas/ActiveScan'
+        "400": {$ref: '#/components/responses/BadScanRequest'}
+        "401": {$ref: '#/components/responses/Unauthorized'}
+        "403": {$ref: '#/components/responses/Refused'}
+        "404": {$ref: '#/components/responses/NotFound'}
+        "409": {$ref: '#/components/responses/ScanRunning'}
+        "413": {$ref: '#/components/responses/TooLarge'}
+        "415": {$ref: '#/components/responses/NotJSON'}
+        "500": {$ref: '#/components/responses/Internal'}
+    get:
+      operationId: listScans
+      summary: Get the running scan and the last ones
+      tags: [Manage]
+      x-almagest-access: Owner
+      responses:
+        "200":
+          description: The scan of now, and the last five of every folder, the newest first.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [running, items]
+                properties:
+                  running:
+                    nullable: true
+                    description: "null when this server does not scan now. A scan of the command almagest scan is not seen here."
+                    allOf:
+                      - $ref: '#/components/schemas/ActiveScan'
+                  items: {type: array, items: {$ref: '#/components/schemas/ScanRun'}}
+        "400": {$ref: '#/components/responses/BadQuery'}
+        "401": {$ref: '#/components/responses/Unauthorized'}
+        "403": {$ref: '#/components/responses/Refused'}
+        "500": {$ref: '#/components/responses/Internal'}
+  /api/v1/scans/running:
+    delete:
+      operationId: stopScan
+      summary: Ask the running scan to stop
+      tags: [Manage]
+      x-almagest-access: Owner
+      responses:
+        "202": {description: It ends in a moment. What it has saved stays.}
+        "401": {$ref: '#/components/responses/Unauthorized'}
+        "403": {$ref: '#/components/responses/Refused'}
+        "409": {$ref: '#/components/responses/ScanNotRunning'}
+        "500": {$ref: '#/components/responses/Internal'}
+  /api/v1/books:
+    get:
+      operationId: listBooks
+      summary: List books
+      tags: [Library]
+      x-almagest-access: SignedIn
+      parameters:
+        - {name: library, in: query, description: Only this library., schema: {type: string}}
+        - {name: author, in: query, description: Only books by this person., schema: {type: string}}
+        - {name: series, in: query, description: Only books of this series., schema: {type: string}}
+        - {name: order, in: query, description: "Without it: series when the parameter series is there, else title. added has the newest first. series needs the parameter series.", schema: {type: string, enum: [title, added, series]}}
+        - {name: after, in: query, description: The value of next in the page before., schema: {type: string}}
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 50}}
+      responses:
+        "200":
+          description: A page of books. Save next and send it as after.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/BookPage'}
+              example:
+                items: [{id: book_demo, libraryId: lib_demo, title: "The Glass Orchard", subtitle: "", authors: [{id: author_demo, name: "Mira Vale"}], series: [], cover: null, formats: [EPUB], addedAt: "2026-01-02T03:04:05Z", missing: false}]
+                next: null
+                sources: [{id: src_demo, libraryId: lib_demo, state: OK, lastGoodScanAt: "2026-01-02T03:04:05Z"}]
+        "400": {$ref: '#/components/responses/BadQuery'}
+        "401": {$ref: '#/components/responses/Unauthorized'}
+        "403": {$ref: '#/components/responses/Refused'}
+        "404": {$ref: '#/components/responses/NotFound'}
+        "500": {$ref: '#/components/responses/Internal'}
+  /api/v1/books/{id}:
+    get:
+      operationId: getBook
+      summary: Get a book and its editions
+      tags: [Library]
+      x-almagest-access: SignedIn
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      responses:
+        "200":
+          description: Book details. File paths are included only for the owner.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Book'}
+        "400": {$ref: '#/components/responses/BadQuery'}
+        "401": {$ref: '#/components/responses/Unauthorized'}
+        "403": {$ref: '#/components/responses/Refused'}
+        "404": {$ref: '#/components/responses/NotFound'}
+        "500": {$ref: '#/components/responses/Internal'}
+  /api/v1/authors:
+    get:
+      operationId: listAuthors
+      summary: List authors
+      tags: [Library]
+      x-almagest-access: SignedIn
+      parameters:
+        - {name: library, in: query, description: Only this library., schema: {type: string}}
+        - {name: after, in: query, description: The value of next in the page before., schema: {type: string}}
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 50}}
+      responses:
+        "200":
+          description: A page of authors and storage state.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/GroupPage'}
+        "400": {$ref: '#/components/responses/BadQuery'}
+        "401": {$ref: '#/components/responses/Unauthorized'}
+        "403": {$ref: '#/components/responses/Refused'}
+        "404": {$ref: '#/components/responses/NotFound'}
+        "500": {$ref: '#/components/responses/Internal'}
+  /api/v1/series:
+    get:
+      operationId: listSeries
+      summary: List series
+      tags: [Library]
+      x-almagest-access: SignedIn
+      parameters:
+        - {name: library, in: query, description: Only this library., schema: {type: string}}
+        - {name: after, in: query, description: The value of next in the page before., schema: {type: string}}
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 50}}
+      responses:
+        "200":
+          description: A page of series and storage state.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/GroupPage'}
+        "400": {$ref: '#/components/responses/BadQuery'}
+        "401": {$ref: '#/components/responses/Unauthorized'}
+        "403": {$ref: '#/components/responses/Refused'}
+        "404": {$ref: '#/components/responses/NotFound'}
+        "500": {$ref: '#/components/responses/Internal'}
+  /api/v1/search:
+    post:
+      operationId: searchCatalog
+      summary: Search books, authors, and series
+      description: It changes nothing. It is a POST so that the words of a search do not end up in the logs of proxies. There are no pages. The best results come first.
+      tags: [Library]
+      x-almagest-access: SignedIn
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [text]
+              properties:
+                text: {type: string, description: "The beginnings of words in titles, names and series. All words must be there. Accents and capitals do not matter."}
+                library: {type: string, description: Only this library. Empty or left out for all.}
+                limit: {type: integer, minimum: 1, maximum: 100, default: 50}
+            example: {text: orchard, library: lib_demo, limit: 20}
+      responses:
+        "200":
+          description: Matching books, authors, series, and storage state.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SearchResult'}
+              example:
+                books: [{id: book_demo, libraryId: lib_demo, title: "The Glass Orchard", subtitle: "", authors: [{id: author_demo, name: "Mira Vale"}], series: [], cover: null, formats: [EPUB], addedAt: "2026-01-02T03:04:05Z", missing: false}]
+                authors: []
+                series: []
+                sources: [{id: src_demo, libraryId: lib_demo, state: OK, lastGoodScanAt: "2026-01-02T03:04:05Z"}]
+        "400": {$ref: '#/components/responses/BadRequest'}
+        "401": {$ref: '#/components/responses/Unauthorized'}
+        "403": {$ref: '#/components/responses/Refused'}
+        "404": {$ref: '#/components/responses/NotFound'}
+        "413": {$ref: '#/components/responses/TooLarge'}
+        "415": {$ref: '#/components/responses/NotJSON'}
+        "500": {$ref: '#/components/responses/Internal'}
+  /api/v1/covers/{key}/{file}:
+    get:
+      operationId: getCover
+      summary: Get a cover image
+      description: The number is the width. A small picture is not made larger. The answer never changes, so keep it as long as you like.
+      tags: [Covers]
+      x-almagest-access: SignedIn
+      parameters:
+        - {name: key, in: path, required: true, description: The key of the cover of a book., schema: {type: string, pattern: '^[0-9a-f]{32}$'}}
+        - {name: file, in: path, required: true, schema: {type: string, enum: [160.jpg, 320.jpg, 640.jpg]}}
+      responses:
+        "200":
+          description: JPEG cover.
+          content:
+            image/jpeg:
+              schema: {type: string, format: binary}
+        "304": {description: The picture is still the one that you have (If-None-Match).}
+        "400": {$ref: '#/components/responses/BadQuery'}
+        "401": {$ref: '#/components/responses/Unauthorized'}
+        "403": {$ref: '#/components/responses/Refused'}
+        "404": {$ref: '#/components/responses/NotFound'}
+        "500": {$ref: '#/components/responses/Internal'}
+  /api/v1/events:
+    get:
+      operationId: streamEvents
+      summary: Hear at once when something changes
+      description: |-
+        The answer stays open (server-sent events). Each event only says that you should ask again. Data is one line of JSON.
+
+        | Event | Data | Meaning |
+        |---|---|---|
+        | resync | {} | You may have missed something. Ask again for everything that you show. A new line begins with it. |
+        | library-changed | {} | Books, libraries or their storage are different now. A scan by the command almagest scan is noticed too. |
+        | scan-started | {"running": ...} | An ActiveScan as in GET /api/v1/scans. |
+        | scan-progress | {"running": ...} | The same, at most once a second and when the folder or phase changes. |
+        | scan-finished | {"running": null} | |
+
+        After a break, send the id of the last event as Last-Event-ID, and you get what you missed. Browsers do this by themselves.
+        The line ends within ten seconds after the sign-in was ended. At most 20 can be open at the same time.
+      tags: [Server]
+      x-almagest-access: SignedIn
+      parameters:
+        - name: Last-Event-ID
+          in: header
+          description: The id of the last event that you have seen.
+          schema: {type: string}
+      responses:
+        "200":
+          description: The line. A comment comes after 20 seconds without an event, to keep it open.
+          headers:
+            Cache-Control: {schema: {type: string, enum: [no-store]}}
+            X-Accel-Buffering: {schema: {type: string, enum: ['no']}}
+          content:
+            text/event-stream:
+              schema: {type: string}
+              example: |
+                retry: 3000
+
+                id: abc-0
+                event: resync
+                data: {}
+
+        "400": {$ref: '#/components/responses/BadQuery'}
+        "401": {$ref: '#/components/responses/Unauthorized'}
+        "403": {$ref: '#/components/responses/Refused'}
+        "500": {$ref: '#/components/responses/Internal'}
+        "503": {$ref: '#/components/responses/TooManyLines'}
+  /api/v1/openapi.yaml:
+    get:
+      operationId: getReference
+      summary: Get this file
+      tags: [Server]
+      x-almagest-access: SignedIn
+      responses:
+        "200":
+          description: The reference that belongs to this version of the server.
+          content:
+            application/yaml:
+              schema: {type: object}
+        "401": {$ref: '#/components/responses/Unauthorized'}
+        "403": {$ref: '#/components/responses/Refused'}
+        "500": {$ref: '#/components/responses/Internal'}
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+    cookie:
+      type: apiKey
+      in: cookie
+      name: almagest_session
+  responses:
+    BadScanRequest:
+      description: "bad-accept: accept is negative or a positive number was given without choosing exactly one folder. bad-query: a parameter is unknown. bad-request: the body cannot be read."
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+    ScanRunning:
+      description: "scan-running: this server or another program is already scanning."
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+    ScanNotRunning:
+      description: "scan-not-running: this server has no scan to stop."
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+    BadQuery:
+      description: "bad-query: a parameter is unknown, stands there twice or has an impossible value. bad-cursor: the item after which the page should begin is gone. Start again without after."
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+    BadRequest:
+      description: "bad-request: the body is not one JSON object with only the fields described here."
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+    Unauthorized:
+      description: "setup-needed: the server has no account yet. sign-in-needed: there is no sign-in, or it has ended."
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+    Refused:
+      description: "not-allowed: this sign-in may not do that. csrf-needed: a change from a browser without the header X-Almagest-CSRF. proxy-not-trusted."
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+    SetupRefused:
+      description: "wrong-code: the code is wrong, used or older than one hour. proxy-not-trusted."
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+    SignInRefused:
+      description: "wrong-password: also when the user name does not exist. proxy-not-trusted."
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+    PasswordChangeRefused:
+      description: "wrong-password: the old password is wrong. csrf-needed, not-allowed or proxy-not-trusted."
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+    NotFound:
+      description: "not-found: there is nothing with this id, or not any more."
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+    SetupDone:
+      description: "setup-done: the first account exists already."
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+    ManageConflict:
+      description: "folder-used: a library of the same kind has this folder, one in it or one around it. from-file: the library is in the settings file and can only be changed there."
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+    ManageUnprocessable:
+      description: "bad-name, bad-kind, folder-place (not below an allowed folder) or folder-missing."
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+    StorageOff:
+      description: "storage-off: the storage of this folder does not answer."
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+    TooManyLines:
+      description: "too-many-lines: the server already has 20 event connections open."
+      headers:
+        Retry-After: {description: Seconds to wait., schema: {type: integer, enum: [30]}}
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+    TooLarge:
+      description: "too-large: the body has more than 16 KB."
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+    NotJSON:
+      description: "not-json: the header Content-Type is not application/json."
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+    Unprocessable:
+      description: "bad-username, bad-password, bad-label or bad-kind. The detail says what is allowed."
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+    RateLimited:
+      description: "too-many-tries: too many wrong passwords from this address or for this account."
+      headers:
+        Retry-After: {description: Seconds to wait., schema: {type: integer}}
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+    Internal:
+      description: "internal: something went wrong. The log of the server has the reason."
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+  schemas:
+    ActiveScan:
+      type: object
+      required: [startedAt, libraryId, folderId, phase, done, total, stopping]
+      properties:
+        startedAt: {type: string, format: date-time}
+        libraryId: {type: string}
+        folderId: {type: string}
+        phase: {type: string, enum: [LISTING, COMPARING, OPENING]}
+        done: {type: integer, minimum: 0}
+        total: {type: integer, minimum: 0, description: "0 during LISTING."}
+        stopping: {type: boolean}
+    ScanRun:
+      type: object
+      required: [id, folderId, startedAt, finishedAt, outcome, seen, new, changed, lost, detail]
+      properties:
+        id: {type: string}
+        folderId: {type: string}
+        startedAt: {type: string, format: date-time}
+        finishedAt: {type: string, format: date-time, nullable: true, description: "null while it runs, and when the program was killed."}
+        outcome: {description: "OK, PARTIAL (some folders could not be read), REJECTED_SHRINK or REJECTED_EMPTY (so much was gone that nothing was changed), or FAILED (also when somebody stopped it).", type: string, nullable: true, enum: [OK, PARTIAL, REJECTED_SHRINK, REJECTED_EMPTY, FAILED, null]}
+        seen: {type: integer, minimum: 0}
+        new: {type: integer, minimum: 0}
+        changed: {type: integer, minimum: 0}
+        lost: {type: integer, minimum: 0, description: Known files that were not found.}
+        detail: {type: string, description: The reason for people. It can name a folder.}
+    Problem:
+      type: object
+      required: [type, title, status, detail]
+      properties:
+        type:
+          type: string
+          enum:
+            - urn:almagest:problem:bad-query
+            - urn:almagest:problem:bad-cursor
+            - urn:almagest:problem:bad-request
+            - urn:almagest:problem:setup-needed
+            - urn:almagest:problem:sign-in-needed
+            - urn:almagest:problem:wrong-code
+            - urn:almagest:problem:proxy-not-trusted
+            - urn:almagest:problem:method-not-allowed
+            - urn:almagest:problem:setup-done
+            - urn:almagest:problem:too-large
+            - urn:almagest:problem:not-json
+            - urn:almagest:problem:bad-username
+            - urn:almagest:problem:bad-password
+            - urn:almagest:problem:csrf-needed
+            - urn:almagest:problem:not-allowed
+            - urn:almagest:problem:wrong-password
+            - urn:almagest:problem:too-many-tries
+            - urn:almagest:problem:not-found
+            - urn:almagest:problem:bad-label
+            - urn:almagest:problem:bad-kind
+            - urn:almagest:problem:bad-name
+            - urn:almagest:problem:folder-place
+            - urn:almagest:problem:folder-missing
+            - urn:almagest:problem:folder-used
+            - urn:almagest:problem:from-file
+            - urn:almagest:problem:storage-off
+            - urn:almagest:problem:too-many-lines
+            - urn:almagest:problem:internal
+            - urn:almagest:problem:bad-accept
+            - urn:almagest:problem:scan-running
+            - urn:almagest:problem:scan-not-running
+        title: {type: string}
+        status: {type: integer}
+        detail: {type: string}
+    User:
+      type: object
+      required: [id, username, role]
+      properties:
+        id: {type: string}
+        username: {type: string}
+        role: {type: string, enum: [owner, reader]}
+    Credential:
+      type: object
+      required: [id, kind, label, createdAt, lastUsedAt, expiresAt]
+      properties:
+        id: {type: string}
+        kind: {type: string, enum: [session, app_token, scan_token]}
+        label: {type: string}
+        createdAt: {type: string, format: date-time}
+        lastUsedAt: {type: string, format: date-time, nullable: true}
+        expiresAt: {type: string, format: date-time, nullable: true}
+    CredentialItem:
+      type: object
+      required: [id, kind, label, createdAt, lastUsedAt, expiresAt, current]
+      properties:
+        id: {type: string}
+        kind: {type: string, enum: [session, app_token, scan_token]}
+        label: {type: string}
+        createdAt: {type: string, format: date-time}
+        lastUsedAt: {type: string, format: date-time, nullable: true}
+        expiresAt: {type: string, format: date-time, nullable: true}
+        current: {type: boolean}
+    SignIn:
+      type: object
+      required: [user, credential]
+      properties:
+        user: {$ref: '#/components/schemas/User'}
+        credential: {$ref: '#/components/schemas/Credential'}
+    TokenSignIn:
+      type: object
+      required: [token, user, credential]
+      properties:
+        token: {type: string, example: alm_app_EXAMPLE}
+        user: {$ref: '#/components/schemas/User'}
+        credential: {$ref: '#/components/schemas/Credential'}
+    SignInRequest:
+      type: object
+      required: [username, password]
+      properties:
+        username: {type: string}
+        password: {type: string}
+        label: {type: string, maxLength: 100, description: "The name of the device, for example Galaxy S23. An app must send it. For a browser it can be left out."}
+    Named:
+      type: object
+      required: [id, name]
+      properties:
+        id: {type: string}
+        name: {type: string}
+    Series:
+      type: object
+      required: [id, name, number]
+      properties:
+        id: {type: string}
+        name: {type: string}
+        number: {type: string}
+    Cover:
+      type: object
+      required: [key, ratio, colors, thumbHash]
+      properties:
+        key: {type: string, description: For the address of the picture.}
+        ratio: {type: number, description: "Width divided by height, for example 0.66. 0 when not known."}
+        colors: {type: array, items: {type: string}, description: "Three colors of the picture, for example #6a3520: the strongest, a quiet one, and one for text."}
+        thumbHash: {type: string, description: "A tiny blurred copy to show while the picture loads, as base64 (evanw/thumbhash)."}
+    BookSummary:
+      type: object
+      required: [id, libraryId, title, subtitle, authors, series, cover, formats, addedAt, missing]
+      properties:
+        id: {type: string}
+        libraryId: {type: string}
+        title: {type: string}
+        subtitle: {type: string}
+        authors: {type: array, items: {$ref: '#/components/schemas/Named'}}
+        series: {type: array, items: {$ref: '#/components/schemas/Series'}}
+        cover:
+          nullable: true
+          description: "null when the book has no cover. Then show its title."
+          allOf:
+            - {$ref: '#/components/schemas/Cover'}
+        formats: {type: array, items: {type: string}, description: "For example EPUB, PDF or MOBI."}
+        addedAt: {type: string, format: date-time}
+        missing: {type: boolean, description: No file of this book was found by the last scans. The book and your place in it stay.}
+    Group:
+      type: object
+      required: [id, name, books]
+      properties:
+        id: {type: string}
+        name: {type: string}
+        books: {type: integer}
+    Source:
+      type: object
+      required: [id, libraryId, state, lastGoodScanAt]
+      properties:
+        id: {type: string}
+        libraryId: {type: string}
+        state: {type: string, enum: [OK, DEGRADED, UNREACHABLE, STALE, NEVER_SCANNED], description: "OK: the last scan saw everything. DEGRADED: some folders could not be read. UNREACHABLE: the storage did not answer. STALE: so many files were gone that the scan was not believed. NEVER_SCANNED: no scan yet."}
+        lastGoodScanAt: {type: string, format: date-time, nullable: true}
+        path: {type: string, description: Where the folder is. Only there for the owner.}
+        detail: {type: string, description: Why the state is not OK. Only there for the owner.}
+    Library:
+      type: object
+      required: [id, name, kind, books, editable, sources]
+      properties:
+        id: {type: string}
+        name: {type: string}
+        kind: {type: string, enum: [EBOOK, AUDIOBOOK]}
+        books: {type: integer}
+        editable: {type: boolean, description: "Whether you may rename and remove it here. False when the library is in the settings file of the server, and for everybody but the owner."}
+        sources: {type: array, items: {$ref: '#/components/schemas/Source'}}
+    FolderList:
+      type: object
+      required: [path, parent, folders, more]
+      properties:
+        path: {type: string, description: The folder that was asked for.}
+        parent: {type: string, description: "The folder around it. Empty when that one is not allowed."}
+        folders:
+          type: array
+          items:
+            type: object
+            required: [name, path]
+            properties:
+              name: {type: string}
+              path: {type: string}
+        more: {type: boolean, description: "There are more than 1,000 folders."}
+    BookPage:
+      type: object
+      required: [items, next, sources]
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/BookSummary'}}
+        next: {type: string, nullable: true}
+        sources: {type: array, items: {$ref: '#/components/schemas/Source'}}
+    GroupPage:
+      type: object
+      required: [items, next, sources]
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/Group'}}
+        next: {type: string, nullable: true}
+        sources: {type: array, items: {$ref: '#/components/schemas/Source'}}
+    File:
+      type: object
+      required: [id, position, size, missing, problem]
+      properties:
+        id: {type: string}
+        position: {type: integer}
+        size: {type: integer}
+        missing: {type: boolean}
+        problem: {type: string, nullable: true, description: Why the file cannot be read.}
+        path: {type: string, description: The path below the folder of the source. Only there for the owner.}
+    Edition:
+      type: object
+      required: [id, format, pages, files]
+      properties:
+        id: {type: string}
+        format: {type: string}
+        pages: {type: integer, nullable: true}
+        files: {type: array, items: {$ref: '#/components/schemas/File'}}
+    Credit:
+      type: object
+      required: [id, name, role]
+      properties:
+        id: {type: string}
+        name: {type: string}
+        role: {type: string}
+    Book:
+      type: object
+      required: [id, libraryId, title, subtitle, authors, series, cover, formats, addedAt, missing, description, language, publisher, published, identifiers, people, subjects, editions, sources]
+      properties:
+        id: {type: string}
+        libraryId: {type: string}
+        title: {type: string}
+        subtitle: {type: string}
+        authors: {type: array, items: {$ref: '#/components/schemas/Named'}}
+        series: {type: array, items: {$ref: '#/components/schemas/Series'}}
+        cover:
+          nullable: true
+          description: "null when the book has no cover. Then show its title."
+          allOf:
+            - {$ref: '#/components/schemas/Cover'}
+        formats: {type: array, items: {type: string}, description: "For example EPUB, PDF or MOBI."}
+        addedAt: {type: string, format: date-time}
+        missing: {type: boolean, description: No file of this book was found by the last scans. The book and your place in it stay.}
+        description: {type: string}
+        language: {type: string}
+        publisher: {type: string}
+        published: {type: string}
+        identifiers: {type: object, additionalProperties: {type: string}, description: Identifier names mapped to text values.}
+        people: {type: array, items: {$ref: '#/components/schemas/Credit'}}
+        subjects: {type: array, items: {type: string}}
+        editions: {type: array, items: {$ref: '#/components/schemas/Edition'}}
+        sources: {type: array, items: {$ref: '#/components/schemas/Source'}}
+    SearchResult:
+      type: object
+      required: [books, authors, series, sources]
+      properties:
+        books: {type: array, items: {$ref: '#/components/schemas/BookSummary'}}
+        authors: {type: array, items: {$ref: '#/components/schemas/Group'}}
+        series: {type: array, items: {$ref: '#/components/schemas/Group'}}
+        sources: {type: array, items: {$ref: '#/components/schemas/Source'}}
+    CreatedCredential:
+      type: object
+      required: [token, credential]
+      properties:
+        token: {type: string, example: alm_app_EXAMPLE}
+        credential: {$ref: '#/components/schemas/Credential'}

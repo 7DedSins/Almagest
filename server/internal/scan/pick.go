@@ -13,7 +13,7 @@ import (
 // It deletes every file that it sees from unseen. hasEntries is false for a folder without any content that matters.
 func (r *Report) sortOut(current folder, entries []source.Entry, options Options, unseen map[string]store.File) (files []store.FoundFile, folders []folder, hasEntries bool) {
 	for _, entry := range entries {
-		if ignored(entry) {
+		if Ignored(entry) {
 			continue
 		}
 
@@ -43,8 +43,8 @@ func (r *Report) sortOut(current folder, entries []source.Entry, options Options
 	return files, folders, hasEntries
 }
 
-// ignored is true for things that are never books and that nobody wants to read about in a report.
-func ignored(entry source.Entry) bool {
+// Ignored is true for things that are never books and that nobody wants to read about in a report. The list of folders in the browser leaves them out too.
+func Ignored(entry source.Entry) bool {
 	// A Mac leaves "._Dune.epub" beside "Dune.epub" on a shared disk. It has a book ending and is not a book.
 	if strings.HasPrefix(entry.Name, ".") {
 		return true

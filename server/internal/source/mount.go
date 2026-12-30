@@ -95,14 +95,7 @@ func (f *FS) checkMount(root *os.Root) error {
 		return nil
 	}
 
-	fdinfo, mountinfo, err := mountTexts(root)
-
-	if err != nil {
-		// %v and not %w: a missing file under /proc must never look like a missing library folder.
-		return fmt.Errorf("cannot find out on which storage the library folder is: %v", err)
-	}
-
-	kind, err := MountKind(fdinfo, mountinfo)
+	kind, err := openMountKind(root)
 
 	if err != nil {
 		return err
@@ -113,6 +106,35 @@ func (f *FS) checkMount(root *os.Root) error {
 	}
 
 	return nil
+}
+
+// FolderMountKind gives the kind of storage under a folder, for example "ext4" or "fuse.rclone". It is "" on other systems than Linux.
+func FolderMountKind(path string) (string, error) {
+	if runtime.GOOS != "linux" {
+		return "", nil
+	}
+
+	root, err := os.OpenRoot(path)
+
+	if err != nil {
+		return "", err
+	}
+
+	defer root.Close()
+
+	return openMountKind(root)
+}
+
+// openMountKind gives the kind of storage under an open folder. The folder is open already, so the answer cannot belong to another one.
+func openMountKind(root *os.Root) (string, error) {
+	fdinfo, mountinfo, err := mountTexts(root)
+
+	if err != nil {
+		// %v and not %w: a missing file under /proc must never look like a missing library folder.
+		return "", fmt.Errorf("cannot find out on which storage the library folder is: %v", err)
+	}
+
+	return MountKind(fdinfo, mountinfo)
 }
 
 // mountTexts reads the two texts that MountKind needs.

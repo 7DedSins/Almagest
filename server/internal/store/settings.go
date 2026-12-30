@@ -79,7 +79,7 @@ func applyLibrarySetting(ctx context.Context, tx *sql.Tx, library LibrarySetting
 		}
 	}
 
-	_, err = tx.ExecContext(ctx, "UPDATE libraries SET name = ?, kind = ? WHERE id = ?", library.Name, library.Kind, library.ID)
+	_, err = tx.ExecContext(ctx, "UPDATE libraries SET name = ?, kind = ?, managed_by = 'FILE', removed_at = NULL WHERE id = ?", library.Name, library.Kind, library.ID)
 
 	return err
 }

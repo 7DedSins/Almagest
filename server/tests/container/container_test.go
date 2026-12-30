@@ -24,6 +24,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -166,6 +167,48 @@ func TestContainerScan(t *testing.T) {
 
 	if got := docker(t, t.Context(), "exec", name, "/almagest", "scan", "novels"); !strings.Contains(got, "2 files: 0 new, 0 changed, 2 the same") || strings.Contains(got, "opening") {
 		t.Fatalf("second scan printed\n%s\nwant 2 the same and no opened book", got)
+	}
+}
+
+// TestContainerSetup makes the first account in the strict container, with a code from "docker exec". The account survives a new start.
+func TestContainerSetup(t *testing.T) {
+	name := startServer(t, createVolume(t)+":/data", true)
+	baseURL := healthyURL(t, name)
+	printed := docker(t, t.Context(), "exec", name, "/almagest", "setup")
+	code := regexp.MustCompile(`[A-Z2-7]{5}(-[A-Z2-7]{5}){3}`).FindString(printed)
+
+	if code == "" {
+		t.Fatalf("setup printed %q, want a code", printed)
+	}
+
+	// A new password for each run. The body stays the same for both requests.
+	password := rand.Text()
+	body := fmt.Sprintf(`{"code":%q,"username":"anna","password":%q}`, code, password)
+	client := &http.Client{Timeout: 30 * time.Second}
+	defer client.CloseIdleConnections()
+	post := func(baseURL string, want int) {
+		t.Helper()
+		begin := time.Now()
+		resp, err := client.Post(baseURL+"/api/v1/auth/setup", "application/json", strings.NewReader(body))
+
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		defer resp.Body.Close()
+		t.Logf("setup answered %s after %s", resp.Status, time.Since(begin))
+
+		if resp.StatusCode != want {
+			t.Fatalf("setup = %s, want %d", resp.Status, want)
+		}
+	}
+	post(baseURL, http.StatusCreated)
+	docker(t, t.Context(), "restart", name)
+	// The port can change with a restart, so the address is asked again. 409 means that the account is still there.
+	post(healthyURL(t, name), http.StatusConflict)
+
+	if logs := docker(t, t.Context(), "logs", name); !strings.Contains(logs, "no account yet") || strings.Contains(logs, code) || strings.Contains(logs, password) {
+		t.Fatal("want the hint about the command in the log, and neither the code nor the password")
 	}
 }
 

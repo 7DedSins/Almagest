@@ -4,11 +4,9 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"os"
-	"os/signal"
+	"log/slog"
 	"strconv"
 	"strings"
-	"syscall"
 
 	"github.com/7DedSins/Almagest/server/internal/config"
 	"github.com/7DedSins/Almagest/server/internal/library"
@@ -17,7 +15,7 @@ import (
 
 const scanUsage = "usage: almagest scan [library or folder] [--files] [--books] [--accept number]"
 
-const noLibraries = `There are no libraries in the settings yet. Example of a settings file:
+const noLibraries = `There are no libraries yet. Example of a settings file:
 
 libraries:
   - id: novels
@@ -45,18 +43,9 @@ func scanCommand(args []string, out, errOut io.Writer) int {
 		return scanError(errOut, err)
 	}
 
-	if len(cfg.Libraries) == 0 {
-		fmt.Fprintln(errOut, noLibraries)
-
-		return 1
-	}
-
 	// Ctrl+C and SIGTERM both cancel a scan in progress.
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	ctx, stop := commandContext()
 	defer stop()
-	// The first Ctrl+C cancels. The second can exit immediately.
-	stopAfterSignal := context.AfterFunc(ctx, stop)
-	defer stopAfterSignal()
 
 	db, _, err := store.Open(cfg.DataDir)
 
@@ -74,10 +63,16 @@ func scanCommand(args []string, out, errOut io.Writer) int {
 	}
 
 	catalog := store.NewCatalog(db)
-	service, err := library.New(ctx, cfg, catalog, cfg.DataDir, nil)
+	service, err := library.New(ctx, cfg, catalog, cfg.DataDir, library.Options{Logger: slog.New(slog.NewTextHandler(errOut, nil))})
 
 	if err != nil {
 		return scanError(errOut, err)
+	}
+
+	if !service.HasFolders() {
+		fmt.Fprintln(errOut, noLibraries)
+
+		return 1
 	}
 
 	return printScan(ctx, service, catalog, options, out, errOut)

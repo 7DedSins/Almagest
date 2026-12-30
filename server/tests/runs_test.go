@@ -168,11 +168,11 @@ func TestRunsOfScans(t *testing.T) {
 		{"much is lost", func(t *testing.T, m *missingTest) (context.Context, source.Source, scan.Options) {
 			m.remove(numbered(6)...)
 			return t.Context(), m.source(), scanEbooks
-		}, store.Run{Outcome: "REJECTED_SHRINK", Seen: 4}, "6 of 10"},
+		}, store.Run{Outcome: "REJECTED_SHRINK", Seen: 4, Lost: 6}, "6 of 10"},
 		{"empty", func(t *testing.T, m *missingTest) (context.Context, source.Source, scan.Options) {
 			m.fake.empty = true
 			return t.Context(), m.source(), scanEbooks
-		}, store.Run{Outcome: "REJECTED_EMPTY"}, "10 of 10"},
+		}, store.Run{Outcome: "REJECTED_EMPTY", Lost: 10}, "10 of 10"},
 		{"no folder", func(t *testing.T, m *missingTest) (context.Context, source.Source, scan.Options) {
 			m.fake.unreachable = true
 			return t.Context(), m.source(), scanEbooks

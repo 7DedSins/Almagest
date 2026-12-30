@@ -25,7 +25,7 @@ func pickFolderCover(folder string, entries []source.Entry) store.FolderCover {
 	rank := len(names)
 
 	for _, entry := range entries {
-		if entry.Dir || entry.Err != nil || ignored(entry) {
+		if entry.Dir || entry.Err != nil || Ignored(entry) {
 			continue
 		}
 

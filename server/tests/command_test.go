@@ -191,6 +191,12 @@ func TestScanCommandArguments(t *testing.T) {
 		t.Errorf("usage = %s, want a line for scan", errOut)
 	}
 
+	// Libraries can also come from the browser, so a new database must be made ready first.
+	if _, errOut := c.run(t, 1, "scan"); !strings.Contains(errOut, "almagest serve") {
+		t.Errorf("before the first start: %q, want the advice to start the server", errOut)
+	}
+
+	c.migrate(t)
 	// Without libraries, the example must be one that works.
 	_, errOut := c.run(t, 1, "scan")
 	_, example, found := strings.Cut(errOut, "libraries:\n")
@@ -209,7 +215,7 @@ func TestScanCommandArguments(t *testing.T) {
 		t.Errorf("the example gave %s", out)
 	}
 
-	if _, errOut := c.run(t, 1, "scan", "x"); errOut != "scan: there is no library or folder \"x\" in the settings. There are: novels\n" {
+	if _, errOut := c.run(t, 1, "scan", "x"); errOut != "scan: there is no library or folder \"x\" to scan. There are: novels\n" {
 		t.Errorf("unknown library: %q", errOut)
 	}
 

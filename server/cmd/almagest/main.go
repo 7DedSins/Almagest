@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -14,7 +13,10 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/7DedSins/Almagest/server/internal/account"
+	"github.com/7DedSins/Almagest/server/internal/api"
 	"github.com/7DedSins/Almagest/server/internal/config"
+	"github.com/7DedSins/Almagest/server/internal/events"
 	"github.com/7DedSins/Almagest/server/internal/httpx"
 	"github.com/7DedSins/Almagest/server/internal/library"
 	"github.com/7DedSins/Almagest/server/internal/store"
@@ -41,6 +43,12 @@ func main() {
 	case "scan":
 		os.Exit(scanCommand(os.Args[2:], os.Stdout, os.Stderr))
 
+	case "setup":
+		os.Exit(setupCommand(os.Args[2:], os.Stdout, os.Stderr))
+
+	case "reset-password":
+		os.Exit(resetCommand(os.Args[2:], os.Stdout, os.Stderr))
+
 	case "healthcheck":
 		if err := healthcheck(); err != nil {
 			fmt.Fprintf(os.Stderr, "healthcheck: %v\n", err)
@@ -66,12 +74,8 @@ func serve() (err error) {
 	}
 
 	// Ctrl+C or Docker's SIGTERM cancels ctx, even while the database is being upgraded.
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	ctx, stop := commandContext()
 	defer stop()
-
-	// After the first signal, stop restores the default action so a second Ctrl+C exits immediately.
-	stopAfterSignal := context.AfterFunc(ctx, stop)
-	defer stopAfterSignal()
 
 	// JSON, one object per line, on stderr. nil keeps level Info, so Debug is dropped.
 	logger := slog.New(slog.NewJSONHandler(os.Stderr, nil))
@@ -107,50 +111,68 @@ func serve() (err error) {
 
 	logger.Info("database", "path", path, "journal", "wal", "applied", applied)
 
+	catalog := store.NewCatalog(db)
+	accounts := account.New(store.NewAccounts(db), nil)
+	setupNeeded, err := accounts.SetupNeeded(ctx)
+
 	// Err is nil until a signal arrives. One that came during the upgrade ends the program here.
 	if ctx.Err() != nil {
 		return nil
 	}
 
-	if len(cfg.Libraries) != 0 {
-		// A mistake in the settings stops the start. A folder that is not there does not.
-		scans, err := library.New(ctx, cfg, store.NewCatalog(db), cfg.DataDir, nil)
-
-		if err != nil {
-			return err
-		}
-
-		scanCtx, cancelScans := context.WithCancel(ctx)
-		scansDone := make(chan struct{})
-		// Deferred functions run in reverse order, so this one runs before db.Close above. A scan still writes to the database until then.
-		defer func() {
-			cancelScans()
-			<-scansDone
-		}()
-
-		go func() {
-			defer close(scansDone)
-			scans.RunTimetable(scanCtx, logger)
-		}()
+	if err != nil {
+		return err
 	}
 
-	// /healthz goes on our own mux so it serves only our routes.
-	// Importing net/http/pprof adds /debug/pprof/ to the shared mux.
-	mux := http.NewServeMux()
+	// The log names the command and never shows a code. People copy their logs into questions on the internet.
+	if setupNeeded {
+		logger.Info("no account yet", "next", `run "almagest setup" to get a code. In Docker: docker compose exec almagest /almagest setup`)
+	}
 
-	// Register only. The handlers run later, on a request, not now.
-	// readyz(db) runs now and returns the function that will see this database.
-	mux.HandleFunc("/healthz", healthz)
-	mux.HandleFunc("/readyz", readyz(db))
+	hub := events.NewHub()
 
-	// pages serves the embedded site. "/" matches only paths without their own registration.
+	// A mistake in the settings stops the start. A folder that is not there does not.
+	libraries, err := library.New(ctx, cfg, catalog, cfg.DataDir, library.Options{Logger: logger, Events: hub})
+
+	if err != nil {
+		return err
+	}
+
+	scanCtx, cancelScans := context.WithCancel(ctx)
+	scansDone := make(chan struct{})
+	// Deferred functions run in reverse order, so this one runs before db.Close above. A scan still writes to the database until then.
+	defer func() {
+		cancelScans()
+		<-scansDone
+		// ctx has ended, so the scans that were started over the API end too.
+		stop()
+		libraries.Wait()
+	}()
+
+	go func() {
+		defer close(scansDone)
+		libraries.RunTimetable(scanCtx, logger)
+	}()
+
+	// pages serves the embedded site: every address that is not in the table of the api package.
 	pages, err := webdist.Handler()
 
 	if err != nil {
 		return err
 	}
 
-	mux.Handle("/", pages)
+	handler := api.New(api.Options{
+		DB:             db,
+		Accounts:       accounts,
+		Catalog:        catalog,
+		Libraries:      libraries,
+		Events:         hub,
+		Stopping:       ctx.Done(),
+		DataDir:        cfg.DataDir,
+		Pages:          pages,
+		TrustedProxies: cfg.TrustedProxies,
+		Logger:         logger,
+	}).Handler()
 
 	ln, err := net.Listen("tcp", cfg.Listen)
 
@@ -162,7 +184,7 @@ func serve() (err error) {
 	logger.Info("serving", "addr", cfg.Listen)
 
 	// Give requests 5 seconds to finish. Docker waits 10 seconds before it kills the process.
-	err = httpx.Run(ctx, ln, httpx.SecureHeaders(mux), 5*time.Second)
+	err = httpx.Run(ctx, ln, httpx.SecureHeaders(handler), 5*time.Second)
 
 	if errors.Is(err, httpx.ErrCutOff) {
 		logger.Warn("some requests were cut off")
@@ -172,41 +194,25 @@ func serve() (err error) {
 	return err
 }
 
-// healthz reports that the process is running. It does not touch the database.
-func healthz(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
-		w.Header().Set("Allow", "GET")
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
+// commandContext gives a context that ends with Ctrl+C or Docker's SIGTERM. Every command that runs for a while uses it.
+func commandContext() (context.Context, func()) {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	// After the first signal, stop restores the default action so a second Ctrl+C exits immediately.
+	stopAfterSignal := context.AfterFunc(ctx, stop)
 
-	fmt.Fprintln(w, "ok")
+	return ctx, func() {
+		stopAfterSignal()
+		stop()
+	}
 }
 
 func usage() {
 	fmt.Fprintf(os.Stderr, "usage: almagest serve\n")
 	fmt.Fprintln(os.Stderr, scanUsage)
+	fmt.Fprintln(os.Stderr, setupUsage)
+	fmt.Fprintln(os.Stderr, resetUsage)
 	fmt.Fprintf(os.Stderr, "usage: almagest healthcheck\n")
 	fmt.Fprintf(os.Stderr, "usage: almagest version\n")
-}
-
-// readyz reports whether this process can take traffic.
-// The returned function closes over db. The body stays "ok" or "not ready"; the error text does not.
-func readyz(db *sql.DB) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet {
-			w.Header().Set("Allow", "GET")
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-			return
-		}
-
-		if err := store.Ready(db); err != nil {
-			http.Error(w, "not ready", http.StatusServiceUnavailable)
-			return
-		}
-
-		fmt.Fprintln(w, "ok")
-	}
 }
 
 // readyURL is the URL the health-check process dials.

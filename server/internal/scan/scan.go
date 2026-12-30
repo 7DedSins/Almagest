@@ -32,6 +32,7 @@ type Options struct {
 	MaxDepth   int                   // 0 means 32 folders inside each other.
 	MaxFolders int                   // 0 means 100,000 folders in one scan.
 	Accept     int                   // The owner says: up to this many lost files are really gone. 0 accepts nothing.
+	Listing    func(done int)        // How many book files were seen so far. It may be nil.
 	Comparing  func(done, total int) // How many files were compared with lost ones. It may be nil.
 }
 
@@ -124,6 +125,7 @@ func walk(ctx context.Context, catalog *store.Catalog, src source.Source, option
 	waiting := []folder{{path: "."}}
 	var listed []string
 	var covers []store.FolderCover
+	seen := 0
 
 	// visited also counts folders that could not be listed.
 	for visited := 0; len(waiting) > 0; visited++ {
@@ -146,6 +148,11 @@ func walk(ctx context.Context, catalog *store.Catalog, src source.Source, option
 		}
 
 		files, folders, hasEntries := report.sortOut(current, entries, options, known.unseen)
+		seen += len(files)
+
+		if options.Listing != nil {
+			options.Listing(seen)
+		}
 
 		// "shelf" with nothing but ".DS_Store" in it counts as empty. That is not believed when "shelf/Dune.epub" is known.
 		if !hasEntries && known.folders[current.path] {

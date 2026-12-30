@@ -311,35 +311,10 @@ func (c *Catalog) Book(ctx context.Context, id string) (b Book, err error) {
 			return err
 		}
 
-		rows, err := tx.QueryContext(ctx, `SELECT id, book_id, format, COALESCE(page_count, 0), added_at
-			FROM editions WHERE book_id = ? ORDER BY added_at, id`, id)
-		book.Editions, err = readRows(rows, err, func(row scanner) (Edition, error) {
-			var e Edition
-			err := row.Scan(&e.ID, &e.BookID, &e.Format, &e.PageCount, (*catalogTime)(&e.AddedAt))
-			return e, err
-		})
+		book.Editions, err = readBookEditions(ctx, tx, id)
 
 		if err != nil {
 			return err
-		}
-
-		for i := range book.Editions {
-			e := &book.Editions[i]
-			// Of two copies of a part, the one that is there comes first, so a reader can always take the first.
-			// The comparison gives 1 for PRESENT and 0 for the others, and DESC puts 1 in front.
-			rows, err := tx.QueryContext(ctx, "SELECT "+fileColumns+`, ef.position
-				FROM edition_files ef JOIN files f ON f.id = ef.file_id WHERE ef.edition_id = ?
-				ORDER BY ef.position, (f.presence = 'PRESENT') DESC, f.source_id, f.id`, e.ID)
-			e.Files, err = readRows(rows, err, func(row scanner) (EditionFile, error) {
-				var f EditionFile
-				file, err := scanFile(row, &f.Position)
-				f.File = file
-				return f, err
-			})
-
-			if err != nil {
-				return err
-			}
 		}
 
 		b = book
@@ -347,6 +322,42 @@ func (c *Catalog) Book(ctx context.Context, id string) (b Book, err error) {
 	})
 
 	return b, err
+}
+
+// readBookEditions gives the editions and their files in reading order, using the caller's transaction.
+func readBookEditions(ctx context.Context, tx *sql.Tx, id string) ([]Edition, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT id, book_id, format, COALESCE(page_count, 0), added_at
+		FROM editions WHERE book_id = ? ORDER BY added_at, id`, id)
+	editions, err := readRows(rows, err, func(row scanner) (Edition, error) {
+		var e Edition
+		err := row.Scan(&e.ID, &e.BookID, &e.Format, &e.PageCount, (*catalogTime)(&e.AddedAt))
+		return e, err
+	})
+
+	if err != nil {
+		return nil, err
+	}
+
+	for i := range editions {
+		e := &editions[i]
+		// Of two copies of a part, the one that is there comes first, so a reader can always take the first.
+		// The comparison gives 1 for PRESENT and 0 for the others, and DESC puts 1 in front.
+		rows, err := tx.QueryContext(ctx, "SELECT "+fileColumns+`, ef.position
+			FROM edition_files ef JOIN files f ON f.id = ef.file_id WHERE ef.edition_id = ?
+			ORDER BY ef.position, (f.presence = 'PRESENT') DESC, f.source_id, f.id`, e.ID)
+		e.Files, err = readRows(rows, err, func(row scanner) (EditionFile, error) {
+			var f EditionFile
+			file, err := scanFile(row, &f.Position)
+			f.File = file
+			return f, err
+		})
+
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	return editions, nil
 }
 
 // Books gives the next books of a library by title, without the hidden ones. It continues after a book, not at a number.
@@ -358,8 +369,8 @@ func (c *Catalog) Books(ctx context.Context, libraryID string, after BookCursor,
 
 	// The first ? is true for the first page, which skips nothing. (a, b) > (?, ?) compares the title first, and the id only
 	// when the titles are equal. COLLATE NOCASE takes "dune" and "Dune" as equal. SQLite does that only for A to Z.
-	return readFor(ctx, c, "libraries", "library", libraryID, "SELECT "+bookColumns+` FROM books
-		WHERE library_id = ? AND hidden_at IS NULL AND (? OR (sort_title COLLATE NOCASE, id) > (?, ?))
+	return readFor(ctx, c, "libraries", "library", libraryID, "SELECT "+bookColumns+` FROM books b
+		WHERE library_id = ? AND `+visibleBook+` AND (? OR (sort_title COLLATE NOCASE, id) > (?, ?))
 		ORDER BY sort_title COLLATE NOCASE, id LIMIT ?`, scanBook, after == (BookCursor{}), after.SortTitle, after.ID, limit)
 }
 

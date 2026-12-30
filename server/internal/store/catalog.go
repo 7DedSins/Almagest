@@ -28,6 +28,7 @@ func NewCatalog(db *sql.DB) *Catalog {
 // Library is one collection, for example "Novels".
 type Library struct {
 	ID, Name  string
+	ManagedBy string // "FILE" for the settings file, or "BROWSER".
 	Kind      format.Kind
 	CreatedAt time.Time
 }
@@ -40,7 +41,7 @@ func (c *Catalog) AddLibrary(ctx context.Context, name string, kind format.Kind)
 
 	// rand.Text() gives 26 random letters and digits, so two libraries never get the same id.
 	// The database keeps milliseconds. Truncate makes the returned time equal to the saved one.
-	l := Library{ID: rand.Text(), Name: name, Kind: kind, CreatedAt: time.Now().UTC().Truncate(time.Millisecond)}
+	l := Library{ID: rand.Text(), Name: name, Kind: kind, ManagedBy: "FILE", CreatedAt: time.Now().UTC().Truncate(time.Millisecond)}
 	_, err := c.db.ExecContext(ctx, "INSERT INTO libraries (id, name, kind, created_at) VALUES (?, ?, ?, ?)",
 		l.ID, l.Name, l.Kind, saveTime(l.CreatedAt))
 
@@ -53,10 +54,10 @@ func (c *Catalog) AddLibrary(ctx context.Context, name string, kind format.Kind)
 
 // Libraries gives all libraries by name.
 func (c *Catalog) Libraries(ctx context.Context) ([]Library, error) {
-	rows, err := c.db.QueryContext(ctx, "SELECT id, name, kind, created_at FROM libraries ORDER BY name, id")
+	rows, err := c.db.QueryContext(ctx, "SELECT id, name, kind, created_at, managed_by FROM libraries WHERE removed_at IS NULL ORDER BY name, id")
 	return readRows(rows, err, func(row scanner) (Library, error) {
 		var l Library
-		err := row.Scan(&l.ID, &l.Name, &l.Kind, (*catalogTime)(&l.CreatedAt))
+		err := row.Scan(&l.ID, &l.Name, &l.Kind, (*catalogTime)(&l.CreatedAt), &l.ManagedBy)
 		return l, err
 	})
 }
@@ -88,7 +89,7 @@ func (c *Catalog) AddSource(ctx context.Context, s Source) (Source, error) {
 	s.State = "NEVER_SCANNED"
 	// INSERT ... SELECT adds one row for each row that SELECT finds. If the library exists that is one, else none.
 	result, err := c.db.ExecContext(ctx, `INSERT INTO sources (id, library_id, driver, display_name, settings, state)
-		SELECT ?, id, ?, ?, ?, ? FROM libraries WHERE id = ?`,
+		SELECT ?, id, ?, ?, ?, ? FROM libraries WHERE id = ? AND removed_at IS NULL`,
 		s.ID, s.Driver, s.DisplayName, s.Settings, s.State, s.LibraryID)
 
 	if err := mustAffect(result, err, "library", s.LibraryID); err != nil {
@@ -126,7 +127,12 @@ func (c *Catalog) Source(ctx context.Context, id string) (Source, error) {
 
 // inTx runs work inside a transaction: all its changes are saved together, or none are.
 func (c *Catalog) inTx(ctx context.Context, readOnly bool, work func(*sql.Tx) error) error {
-	tx, err := c.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: readOnly})
+	return inTx(ctx, c.db, readOnly, work)
+}
+
+// inTx is the same for everything that has SQL. Accounts uses it too.
+func inTx(ctx context.Context, db *sql.DB, readOnly bool, work func(*sql.Tx) error) error {
+	tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: readOnly})
 
 	if err != nil {
 		return err
@@ -197,7 +203,14 @@ func mustExist(err error, thing, id string) error {
 // requireID gives ErrNotFound when the table has no row with this id.
 func requireID(ctx context.Context, tx *sql.Tx, table, thing, id string) error {
 	// SQL allows "?" only for values, not for a table name. table is always a fixed word from our own code, never input.
-	err := tx.QueryRowContext(ctx, "SELECT 1 FROM "+table+" WHERE id = ?", id).Scan(new(int))
+	query := "SELECT 1 FROM " + table + " WHERE id = ?"
+
+	// A library that was removed is still in the table, but for everybody who asks it does not exist.
+	if table == "libraries" {
+		query += " AND removed_at IS NULL"
+	}
+
+	err := tx.QueryRowContext(ctx, query, id).Scan(new(int))
 	return mustExist(err, thing, id)
 }
 

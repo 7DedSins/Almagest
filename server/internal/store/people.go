@@ -63,10 +63,12 @@ func saveBookLists(ctx context.Context, tx *sql.Tx, bookID string, book Book) er
 	}
 
 	if !strings.Contains(locked, " subjects ") {
-		return saveBookSubjects(ctx, tx, bookID, book.Subjects)
+		if err := saveBookSubjects(ctx, tx, bookID, book.Subjects); err != nil {
+			return err
+		}
 	}
 
-	return nil
+	return saveSearch(ctx, tx, bookID)
 }
 
 // saveBookPeople replaces the persons of a book. The first one gets position 0, the next one 1, because the order on the cover matters.
@@ -230,15 +232,20 @@ func readBookLists(ctx context.Context, tx *sql.Tx, book *Book) error {
 		return err
 	}
 
-	rows, err = tx.QueryContext(ctx, `SELECT s.name
+	book.Subjects, err = readBookSubjects(ctx, tx, book.ID)
+	return err
+}
+
+// readBookSubjects gives the saved subject names in their original order.
+func readBookSubjects(ctx context.Context, tx *sql.Tx, bookID string) ([]string, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT s.name
 		FROM book_subjects bs JOIN subjects s ON s.id = bs.subject_id
-		WHERE bs.book_id = ? ORDER BY bs.rowid`, book.ID)
-	book.Subjects, err = readRows(rows, err, func(row scanner) (string, error) {
+		WHERE bs.book_id = ? ORDER BY bs.rowid`, bookID)
+	return readRows(rows, err, func(row scanner) (string, error) {
 		var subject string
 		err := row.Scan(&subject)
 		return subject, err
 	})
-	return err
 }
 
 // formatSeriesNumber gives "2" for 2.0 and "" for NULL. Precision -1 keeps only the digits needed to get the same number back.

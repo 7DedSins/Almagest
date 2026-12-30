@@ -1,0 +1,69 @@
+package api
+
+import (
+	"encoding/json"
+	"net/http"
+
+	"github.com/7DedSins/Almagest/server/internal/account"
+	"github.com/7DedSins/Almagest/server/internal/library"
+)
+
+// problem is the one form of every mistake, from the internet standard RFC 9457. Apps compare Type, which never changes.
+// Title and Detail are for people. Nothing from the request goes into them, so an answer cannot repeat a secret.
+type problem struct {
+	Type   string `json:"type"`
+	Title  string `json:"title"`
+	Status int    `json:"status"`
+	Detail string `json:"detail"`
+}
+
+func newProblem(status int, name, title, detail string) problem {
+	return problem{Type: "urn:almagest:problem:" + name, Title: title, Status: status, Detail: detail}
+}
+
+var (
+	badQuery         = newProblem(400, "bad-query", "A parameter in the address is wrong", "Each parameter must be one that this address knows, stand there once and have a possible value.")
+	badCursor        = newProblem(400, "bad-cursor", "This page cannot be found any more", "The item after which it should begin is gone. Start again with the first page.")
+	badRequest       = newProblem(400, "bad-request", "The request cannot be read", "Send one JSON object in UTF-8 with only the fields that this address knows.")
+	setupNeeded      = newProblem(401, "setup-needed", "This server has no account yet", `Run "almagest setup" on the server to get a code for the first account.`)
+	signInNeeded     = newProblem(401, "sign-in-needed", "Sign-in needed", "This address is only for people with an account.")
+	wrongCode        = newProblem(403, "wrong-code", "The setup code is not valid", `It is wrong, used or older than 1 hour. Run "almagest setup" on the server to get a new one.`)
+	proxyNotTrusted  = newProblem(403, "proxy-not-trusted", "Unknown reverse proxy", "This request came through a reverse proxy that is not in the setting server.trusted_proxies. The log of the server shows its address.")
+	methodNotAllowed = newProblem(405, "method-not-allowed", "Wrong method", "The Allow header of this answer has the methods that work here.")
+	setupDone        = newProblem(409, "setup-done", "This server already has an account", "The setup works only once.")
+	tooLarge         = newProblem(413, "too-large", "The request is too large", "At most 16 KB are allowed here.")
+	notJSON          = newProblem(415, "not-json", "The request is not JSON", "Send JSON with the header Content-Type: application/json.")
+	badUsername      = newProblem(422, "bad-username", "This user name is not possible", account.ErrUsername.Error()+".")
+	badPassword      = newProblem(422, "bad-password", "This password is not possible", account.ErrPassword.Error()+".")
+	csrfNeeded       = newProblem(403, "csrf-needed", "The header X-Almagest-CSRF is missing", "Changes from a browser need this header with any value. It shows that the request comes from the page of Almagest.")
+	notAllowed       = newProblem(403, "not-allowed", "This sign-in may not do that", "It needs the owner, and not a scan token.")
+	wrongPassword    = newProblem(403, "wrong-password", "The user name or password is wrong", "After a few wrong tries, you have to wait.")
+	tooManyTries     = newProblem(429, "too-many-tries", "Too many wrong tries", "The Retry-After header has the number of seconds to wait.")
+	notFound         = newProblem(404, "not-found", "There is nothing here", "This address or this item does not exist.")
+	badLabel         = newProblem(422, "bad-label", "This name is not possible", account.ErrLabel.Error()+".")
+	badKind          = newProblem(422, "bad-kind", "This kind is not possible", "A library is EBOOK or AUDIOBOOK. A sign-in made here is scan_token, and an app gets its token from /api/v1/auth/token.")
+	badName          = newProblem(422, "bad-name", "This name is not possible", library.ErrName.Error()+".")
+	folderPlace      = newProblem(422, "folder-place", "This folder is not allowed", "It must be a full path below /library, or below a folder from the setting library_roots, and away from the data folder. Links count with the place they lead to.")
+	folderMissing    = newProblem(422, "folder-missing", "This folder does not exist", "Perhaps its disk is not connected.")
+	folderUsed       = newProblem(409, "folder-used", "This folder is used already", "A library of the same kind has this folder, a folder in it, or one around it.")
+	fromFile         = newProblem(409, "from-file", "This library is in the settings file", "It can only be changed there.")
+	storageOff       = newProblem(503, "storage-off", "The storage does not answer", "Try again when it is connected.")
+	badAccept        = newProblem(400, "bad-accept", "This number of lost files cannot be accepted", "It must be positive and belong to exactly one folder.")
+	scanRunning      = newProblem(409, "scan-running", "A scan is running already", "Only one can run at a time, also with the command almagest scan.")
+	scanNotRunning   = newProblem(409, "scan-not-running", "No scan is running", "A scan of the command almagest scan can only be stopped there.")
+	tooManyLines     = newProblem(503, "too-many-lines", "Too many apps listen", "At most 20 can listen to the events at the same time. The Retry-After header has the number of seconds to wait.")
+	internalProblem  = newProblem(500, "internal", "Something went wrong on the server", "The log of the server has the reason.")
+)
+
+func writeProblem(w http.ResponseWriter, p problem) {
+	writeJSON(w, p.Status, "application/problem+json", p)
+}
+
+func writeJSON(w http.ResponseWriter, status int, mediaType string, value any) {
+	w.Header().Set("Content-Type", mediaType)
+	// "no-store" keeps answers out of every cache. They can hold private things.
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
+	// This fails only when the caller has gone away, and then nobody is there to tell.
+	json.NewEncoder(w).Encode(value)
+}

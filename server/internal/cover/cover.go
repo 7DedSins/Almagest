@@ -31,7 +31,7 @@ var ErrPicture = errors.New("the picture cannot be used")
 
 // Folder holds the path of the directory with all saved covers.
 type Folder struct {
-	dir string
+	dataDir string
 }
 
 // Exists tells whether the cover directory is already there.
@@ -57,7 +57,7 @@ func Open(dataDir string) (*Folder, error) {
 		}
 	}
 
-	return &Folder{dir: dir}, nil
+	return &Folder{dataDir: dataDir}, nil
 }
 
 // makeDirectory creates one private directory or checks the directory that was already there.
@@ -88,7 +88,12 @@ func checkDirectory(name string) error {
 
 // Path gives the file for a key and a bounding width.
 func (f *Folder) Path(key string, width int) string {
-	return filepath.Join(f.dir, key[:2], key+"-"+strconv.Itoa(width)+".jpg")
+	return CopyPath(f.dataDir, key, width)
+}
+
+// CopyPath gives the JPEG path for a valid cover key and width, without opening a folder.
+func CopyPath(dataDir, key string, width int) string {
+	return filepath.Join(dataDir, "derived", "covers", key[:2], key+"-"+strconv.Itoa(width)+".jpg")
 }
 
 // Save makes the copies and the display information from the given picture file.
