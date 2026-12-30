@@ -276,7 +276,7 @@ func TestSetupBroken(t *testing.T) {
 }
 
 func TestProxyRule(t *testing.T) {
-	a := newAPITest(t, "172.18.0.0/16", "fd00::1/128")
+	a := newAPITest(t, "172.18.0.0/16", "fd00::1/128", "fe80::/64")
 	refused := func(path string, headers ...string) {
 		t.Helper()
 		detail := wantProblem(t, a.send("POST", path, "{}", headers...), 403, "proxy-not-trusted")
@@ -301,6 +301,8 @@ func TestProxyRule(t *testing.T) {
 	passed("from", "[fd00::1]:1234", "X-Forwarded-For", "10.0.0.1")
 	// A server that listens on all addresses sees IPv4 like this.
 	passed("from", "[::ffff:172.18.0.5]:1234", "X-Forwarded-For", "10.0.0.1")
+	// An address of the network card itself has the name of the card behind it.
+	passed("from", "[fe80::1%eth0]:1234", "X-Forwarded-For", "10.0.0.1")
 	refused(setupPath, "from", "172.19.0.5:1234", "X-Forwarded-For", "172.18.0.5")
 	refused(setupPath, "from", "[fd00::2]:1234", "X-Forwarded-For", "10.0.0.1")
 	refused(setupPath, "from", "nonsense", "X-Forwarded-For", "10.0.0.1")
@@ -347,6 +349,26 @@ func TestProxyRuleLog(t *testing.T) {
 		send()
 		storeWant(t, count(), 2)
 	})
+}
+
+// TestSetupManyAtOnce: whoever comes second hears that there is an account, and not that something is broken.
+func TestSetupManyAtOnce(t *testing.T) {
+	a := newAPITest(t)
+	body := setupBody(t, a.code(t), "anna", testPassword)
+	codes := make(chan int, 4)
+
+	for range cap(codes) {
+		go func() { codes <- a.send("POST", setupPath, body).Code }()
+	}
+
+	var got []int
+
+	for range cap(codes) {
+		got = append(got, <-codes)
+	}
+
+	slices.Sort(got)
+	storeWant(t, got, []int{201, 409, 409, 409})
 }
 
 // TestSignInCheckBroken: without its database, the server cannot know who may come in, so nobody may.

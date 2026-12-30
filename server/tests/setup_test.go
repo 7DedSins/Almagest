@@ -138,6 +138,29 @@ func TestSetupCommand(t *testing.T) {
 	}))
 }
 
+// TestServeTrustedProxies: the setting reaches the real server. Requests from this computer come from 127.0.0.1.
+func TestServeTrustedProxies(t *testing.T) {
+	c := newCommandTest(t, "")
+
+	for proxies, want := range map[string]int{"127.0.0.1": http.StatusUnauthorized, "127.0.0.2": http.StatusForbidden} {
+		c.settings(t, "")
+		c.env = append(c.env, "ALMAGEST_SERVER_TRUSTED_PROXIES="+proxies)
+		address, stop := c.startServe(t)
+		r, err := http.NewRequestWithContext(t.Context(), "GET", address+"/api/v1/books", nil)
+		storeOK(t, err)
+		r.Header.Set("X-Forwarded-For", "192.0.2.7")
+		resp, err := http.DefaultClient.Do(r)
+		storeOK(t, err)
+		resp.Body.Close()
+
+		if resp.StatusCode != want {
+			t.Errorf("with the proxy %s: %d, want %d", proxies, resp.StatusCode, want)
+		}
+
+		stop()
+	}
+}
+
 func TestSetupCommandArguments(t *testing.T) {
 	c := newCommandTest(t, "")
 	c.migrate(t)

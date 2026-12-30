@@ -234,7 +234,7 @@ func TestAccountRules(t *testing.T) {
 func TestSetupTwoAtOnce(t *testing.T) {
 	a := newAccountTest(t)
 	code := a.code(t)
-	results := make(chan error, 6)
+	results := make(chan error, 3)
 
 	for i := range cap(results) {
 		go func() {
@@ -352,6 +352,7 @@ func TestPasswordHashDamaged(t *testing.T) {
 		"$argon2id$v=19$m=8,t=1,p=1$" + salt + "$",
 		"$argon2id$v=19$m=8,t=1,p=1$" + salt + "$" + hash[:20],
 		"$argon2id$v=19$m=8,t=1,p=1$" + salt + "$" + hash + "=",
+		"$argon2id$v=19$m=8,t=1,p=1$" + salt + "$" + hash[:20] + "\n" + hash[20:],
 		"$argon2id$v=19$m=8,t=1,p=1$" + salt + "$" + hash + "$",
 		" $argon2id$v=19$m=8,t=1,p=1$" + salt + "$" + hash,
 		"$argon2id$v=19$m=8,t=1,p=1$" + strings.Repeat("c29t", 22) + "$" + hash,
@@ -370,8 +371,8 @@ func TestPasswordHashDamaged(t *testing.T) {
 
 // TestPasswordsWaitInLine: each calculation takes 64 MB, so there is only one at a time, and nobody waits for ever.
 func TestPasswordsWaitInLine(t *testing.T) {
-	// 1 GB would take seconds. 256 MB and 20 rounds are long enough to be in the way of the second one.
-	const slow = "$argon2id$v=19$m=262144,t=20,p=1$c29tZXNhbHQ$CTFhFdXPJO1aFaMaO6Mm5c8y7cJHAph8ArZWb2GRPPc"
+	// 20 rounds take about a second, long enough to be in the way of the others.
+	const slow = "$argon2id$v=19$m=65536,t=20,p=1$c29tZXNhbHQ$CTFhFdXPJO1aFaMaO6Mm5c8y7cJHAph8ArZWb2GRPPc"
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
@@ -386,7 +387,7 @@ func TestPasswordsWaitInLine(t *testing.T) {
 		t.Errorf("HashPassword = %v, want DeadlineExceeded while another one runs", err)
 	}
 
-	if _, err := account.CheckPassword(ctx, "password", strings.Replace(slow, "m=262144", "m=8", 1)); !errors.Is(err, context.DeadlineExceeded) {
+	if _, err := account.CheckPassword(ctx, "password", strings.Replace(slow, "m=65536", "m=8", 1)); !errors.Is(err, context.DeadlineExceeded) {
 		t.Errorf("CheckPassword = %v, want DeadlineExceeded while another one runs", err)
 	}
 
