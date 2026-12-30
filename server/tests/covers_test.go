@@ -450,7 +450,8 @@ func TestFolderCoverManyFolders(t *testing.T) {
 	storeOK(t, c.ApplyFolderCovers(t.Context(), s.ID))
 	snapshotValue(t, db.QueryRow("SELECT COUNT(DISTINCT cover_key) FROM books"), 5000)
 
-	if passed := time.Since(start); passed > 5*time.Second {
+	// It takes less than 1 second, and about 5 with the race detector on GitHub. The slow way takes more than 50.
+	if passed := time.Since(start); passed > 30*time.Second {
 		t.Errorf("it took %v", passed)
 	}
 }
