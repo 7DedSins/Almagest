@@ -16,6 +16,7 @@ import (
 	"github.com/7DedSins/Almagest/server/internal/account"
 	"github.com/7DedSins/Almagest/server/internal/api"
 	"github.com/7DedSins/Almagest/server/internal/config"
+	"github.com/7DedSins/Almagest/server/internal/events"
 	"github.com/7DedSins/Almagest/server/internal/httpx"
 	"github.com/7DedSins/Almagest/server/internal/library"
 	"github.com/7DedSins/Almagest/server/internal/store"
@@ -128,8 +129,10 @@ func serve() (err error) {
 		logger.Info("no account yet", "next", `run "almagest setup" to get a code. In Docker: docker compose exec almagest /almagest setup`)
 	}
 
+	hub := events.NewHub()
+
 	// A mistake in the settings stops the start. A folder that is not there does not.
-	libraries, err := library.New(ctx, cfg, catalog, cfg.DataDir, library.Options{Logger: logger})
+	libraries, err := library.New(ctx, cfg, catalog, cfg.DataDir, library.Options{Logger: logger, Events: hub})
 
 	if err != nil {
 		return err
@@ -163,6 +166,8 @@ func serve() (err error) {
 		Accounts:       accounts,
 		Catalog:        catalog,
 		Libraries:      libraries,
+		Events:         hub,
+		Stopping:       ctx.Done(),
 		DataDir:        cfg.DataDir,
 		Pages:          pages,
 		TrustedProxies: cfg.TrustedProxies,

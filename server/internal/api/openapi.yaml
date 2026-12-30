@@ -661,6 +661,51 @@ paths:
         "403": {$ref: '#/components/responses/Refused'}
         "404": {$ref: '#/components/responses/NotFound'}
         "500": {$ref: '#/components/responses/Internal'}
+  /api/v1/events:
+    get:
+      operationId: streamEvents
+      summary: Hear at once when something changes
+      description: |-
+        The answer stays open (server-sent events). Each event only says that you should ask again. Data is one line of JSON.
+
+        | Event | Data | Meaning |
+        |---|---|---|
+        | resync | {} | You may have missed something. Ask again for everything that you show. A new line begins with it. |
+        | library-changed | {} | Books, libraries or their storage are different now. A scan by the command almagest scan is noticed too. |
+        | scan-started | {"running": ...} | An ActiveScan as in GET /api/v1/scans. |
+        | scan-progress | {"running": ...} | The same, at most once a second and when the folder or phase changes. |
+        | scan-finished | {"running": null} | |
+
+        After a break, send the id of the last event as Last-Event-ID, and you get what you missed. Browsers do this by themselves.
+        The line ends within ten seconds after the sign-in was ended. At most 20 can be open at the same time.
+      tags: [Server]
+      x-almagest-access: SignedIn
+      parameters:
+        - name: Last-Event-ID
+          in: header
+          description: The id of the last event that you have seen.
+          schema: {type: string}
+      responses:
+        "200":
+          description: The line. A comment comes after 20 seconds without an event, to keep it open.
+          headers:
+            Cache-Control: {schema: {type: string, enum: [no-store]}}
+            X-Accel-Buffering: {schema: {type: string, enum: ['no']}}
+          content:
+            text/event-stream:
+              schema: {type: string}
+              example: |
+                retry: 3000
+
+                id: abc-0
+                event: resync
+                data: {}
+
+        "400": {$ref: '#/components/responses/BadQuery'}
+        "401": {$ref: '#/components/responses/Unauthorized'}
+        "403": {$ref: '#/components/responses/Refused'}
+        "500": {$ref: '#/components/responses/Internal'}
+        "503": {$ref: '#/components/responses/TooManyLines'}
   /api/v1/openapi.yaml:
     get:
       operationId: getReference
@@ -761,6 +806,13 @@ components:
       content:
         application/problem+json:
           schema: {$ref: '#/components/schemas/Problem'}
+    TooManyLines:
+      description: "too-many-lines: the server already has 20 event connections open."
+      headers:
+        Retry-After: {description: Seconds to wait., schema: {type: integer, enum: [30]}}
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
     TooLarge:
       description: "too-large: the body has more than 16 KB."
       content:
@@ -847,6 +899,7 @@ components:
             - urn:almagest:problem:folder-used
             - urn:almagest:problem:from-file
             - urn:almagest:problem:storage-off
+            - urn:almagest:problem:too-many-lines
             - urn:almagest:problem:internal
             - urn:almagest:problem:bad-accept
             - urn:almagest:problem:scan-running

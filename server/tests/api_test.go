@@ -1,6 +1,7 @@
 package tests
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"log/slog"
@@ -16,6 +17,7 @@ import (
 	"github.com/7DedSins/Almagest/server/internal/account"
 	"github.com/7DedSins/Almagest/server/internal/api"
 	"github.com/7DedSins/Almagest/server/internal/config"
+	"github.com/7DedSins/Almagest/server/internal/events"
 	"github.com/7DedSins/Almagest/server/internal/library"
 )
 
@@ -26,6 +28,8 @@ type apiTest struct {
 	server  *api.Server
 	handler http.Handler
 	log     *lockedBuffer
+	// stopping tells the server that the program ends.
+	stopping func()
 	// t and compare are for the comparison of every answer with the API reference. A test with its own table of addresses sets compare to false.
 	t       *testing.T
 	compare bool
@@ -37,7 +41,10 @@ func newAPITest(t *testing.T, proxies ...string) *apiTest {
 	// No library at all. Tests that need some use newManageTest.
 	libraries, err := library.New(t.Context(), config.Config{}, a.catalog, a.dataDir, library.Options{})
 	storeOK(t, err)
-	options := api.Options{DB: a.db, Libraries: libraries, Catalog: a.catalog, DataDir: a.dataDir, Accounts: a.s, Pages: webHandler(t, webSite()), Logger: slog.New(slog.NewJSONHandler(a.log, nil)), Now: a.now}
+	stopping, stop := context.WithCancel(context.Background())
+	a.stopping = stop
+	t.Cleanup(stop)
+	options := api.Options{DB: a.db, Libraries: libraries, Events: events.NewHub(), Stopping: stopping.Done(), Catalog: a.catalog, DataDir: a.dataDir, Accounts: a.s, Pages: webHandler(t, webSite()), Logger: slog.New(slog.NewJSONHandler(a.log, nil)), Now: a.now}
 
 	for _, proxy := range proxies {
 		options.TrustedProxies = append(options.TrustedProxies, netip.MustParsePrefix(proxy))

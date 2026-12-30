@@ -86,7 +86,8 @@ func (s *Service) scanDue(ctx context.Context, logger *slog.Logger, item *appoin
 	started := time.Now().Round(0)
 	scanCtx, finish, err := s.beginScan(ctx, []scanFolder{folder})
 
-	if ctx.Err() != nil {
+	// When ctx ends just after the lock was taken, err is nil. Then the scan must begin, because only its end gives the lock back.
+	if ctx.Err() != nil && err != nil {
 		return
 	}
 

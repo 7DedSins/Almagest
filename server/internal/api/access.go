@@ -64,11 +64,9 @@ func (s *Server) guard(route Route) http.HandlerFunc {
 // signedIn lets everybody pass who has a sign-in that works, of any kind. The next handler finds out what they may do.
 func (s *Server) signedIn(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		secret, fromCookie := requestSecret(r)
-		user, credential, err := s.options.Accounts.Use(r.Context(), secret)
+		c, fromCookie, err := s.checkSignIn(r)
 
-		// A cookie holds a session and the header holds a token. Mixing them could get around the CSRF check below.
-		if errors.Is(err, store.ErrNoCredential) || err == nil && fromCookie != (credential.Kind == store.KindSession) {
+		if errors.Is(err, store.ErrNoCredential) {
 			s.noSignIn(w, r)
 			return
 		}
@@ -83,9 +81,22 @@ func (s *Server) signedIn(next http.HandlerFunc) http.HandlerFunc {
 			return
 		}
 
-		ctx := context.WithValue(r.Context(), callerKey{}, caller{user, credential})
+		ctx := context.WithValue(r.Context(), callerKey{}, c)
 		next(w, r.WithContext(ctx))
 	}
+}
+
+// checkSignIn finds who is signed in and where the sign-in came from.
+func (s *Server) checkSignIn(r *http.Request) (caller, bool, error) {
+	secret, fromCookie := requestSecret(r)
+	user, credential, err := s.options.Accounts.Use(r.Context(), secret)
+
+	// A cookie holds a session and the header holds a token. Mixing them could get around the CSRF check.
+	if err == nil && fromCookie != (credential.Kind == store.KindSession) {
+		err = store.ErrNoCredential
+	}
+
+	return caller{user, credential}, fromCookie, err
 }
 
 // requestSecret gives the token from "Authorization: Bearer alm_app_...", or else the value of the cookie. Without both it gives "", which no sign-in has.

@@ -140,10 +140,16 @@ func (s *Service) beginScan(ctx context.Context, folders []scanFolder) (scanCtx 
 		s.active.LibraryID, s.active.FolderID = folders[0].library.ID, folders[0].folder.ID
 	}
 
+	s.told = s.active.StartedAt
+	s.events.Publish("scan-started", map[string]any{"running": s.active})
+
 	return ctx, func() error {
 		stop(nil)
 		s.activeMu.Lock()
 		s.active, s.stop = Active{}, nil
+
+		s.events.Publish("scan-finished", map[string]any{"running": nil})
+
 		s.activeMu.Unlock()
 
 		// The lock is the last thing to go. The next scan may begin at that moment and becomes the active one.
@@ -155,8 +161,15 @@ func (s *Service) beginScan(ctx context.Context, folders []scanFolder) (scanCtx 
 func (s *Service) progress(folder scanFolder, phase Phase, done, total int) {
 	s.activeMu.Lock()
 	defer s.activeMu.Unlock()
+	moved := s.active.FolderID != folder.folder.ID || s.active.Phase != phase
 	s.active.LibraryID, s.active.FolderID = folder.library.ID, folder.folder.ID
 	s.active.Phase, s.active.Done, s.active.Total = phase, done, total
+
+	// A scan of 10,000 small files would otherwise send thousands of events in a second.
+	if moved || time.Since(s.told) >= time.Second {
+		s.told = time.Now()
+		s.events.Publish("scan-progress", map[string]any{"running": s.active})
+	}
 }
 
 // scanAndLog does a scan that nobody watches, from beginScan to its end. The results go to the log. started is when the last folder began, or zero.

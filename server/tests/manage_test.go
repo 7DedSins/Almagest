@@ -52,7 +52,7 @@ func newManageTest(t *testing.T) *manageTest {
 // start begins the program again, on the same data.
 func (m *manageTest) start(t *testing.T) {
 	t.Helper()
-	service, err := library.New(t.Context(), m.cfg, m.catalog, m.dataDir, library.Options{Logger: slog.New(slog.NewJSONHandler(m.log, nil))})
+	service, err := library.New(t.Context(), m.cfg, m.catalog, m.dataDir, library.Options{Logger: slog.New(slog.NewJSONHandler(m.log, nil)), Events: m.options.Events})
 	storeOK(t, err)
 	t.Cleanup(service.Wait)
 	m.service = service

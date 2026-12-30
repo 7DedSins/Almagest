@@ -1,9 +1,11 @@
 package tests
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"strings"
 	"testing"
@@ -196,7 +198,7 @@ func hangingScan(t *testing.T) (m *manageTest, fake *fakeSource, release chan st
 	fake.setPlan("Probe", 0, fakePlan{hang: release})
 	service, err := library.New(t.Context(), m.cfg, m.catalog, m.dataDir, library.Options{Open: func(folder config.Folder, _ config.Storage) (source.Source, error) {
 		return namedSource{fake, folder.ID}, nil
-	}})
+	}, Logger: slog.New(slog.NewJSONHandler(m.log, nil))})
 	storeOK(t, err)
 	t.Cleanup(service.Wait)
 	m.service = service
@@ -235,6 +237,12 @@ func TestScanRunningAndStop(t *testing.T) {
 	until(t, "the scan stops", func() bool { return m.scans(t).Running == nil })
 	run := m.scans(t).Items[0]
 
+	m.service.Wait()
+
+	if log := m.log.String(); strings.Count(log, `"scan stopped"`) != 1 || strings.Contains(log, "scan failed") {
+		t.Errorf("log = %s, want one line that it was stopped", log)
+	}
+
 	if *run.Outcome != "FAILED" || run.Detail != "somebody stopped the scan" {
 		t.Errorf("the stopped scan = %+v", run)
 	}
@@ -265,6 +273,70 @@ func TestScanEndsWithTheProgram(t *testing.T) {
 	if _, running := m.service.Active(); running {
 		t.Error("the scan still runs after Wait")
 	}
+}
+
+// TestScanEndsOnStop: when the program ends, a scan on a dead storage must not keep it alive.
+func TestScanEndsOnStop(t *testing.T) {
+	m := newManageTest(t)
+	fake, release := newFakeSource(), make(chan struct{})
+	defer close(release)
+	fake.setPlan("Probe", 0, fakePlan{hang: release})
+	ctx, cancel := context.WithCancel(t.Context())
+	service, err := library.New(ctx, m.cfg, m.catalog, m.dataDir, library.Options{Open: func(folder config.Folder, _ config.Storage) (source.Source, error) {
+		return namedSource{fake, folder.ID}, nil
+	}})
+	storeOK(t, err)
+	storeOK(t, service.Start(library.Request{}))
+	until(t, "the scan asks the storage", func() bool { return fake.callCount("Probe", 0) > 0 })
+	begin := time.Now()
+	cancel()
+	service.Wait()
+
+	if took := time.Since(begin); took > 3*time.Second {
+		t.Errorf("the scan ended %s after the program", took)
+	}
+
+	if err := service.Start(library.Request{}); err == nil {
+		t.Error("a scan began after the end of the program")
+	}
+}
+
+// TestScanProgress looks at the running scan from inside its own steps.
+func TestScanProgress(t *testing.T) {
+	m := newManageTest(t)
+	id := m.add(t, "Novels", "EBOOK", m.in("Novels"))
+	storeOK(t, os.WriteFile(m.in("Novels", "Herbert", "emma.epub"), []byte(goodBook+"x"), 0o644))
+	var phases []string
+	look := func() {
+		active, running := m.service.Active()
+
+		if !running || active.LibraryID != id || active.FolderID == "" || active.StartedAt.IsZero() || active.Stopping {
+			t.Errorf("active = %+v", active)
+		}
+
+		phases = append(phases, fmt.Sprint(active.Phase, " ", active.Done, "/", active.Total))
+	}
+	err := m.service.Scan(t.Context(), library.Request{ID: id}, library.Watch{
+		Scanned: func(library.Result) { look() },
+		Opening: func(p library.OpenProgress) {
+			look()
+
+			// Both new files are open now. Somebody stops the scan at this moment.
+			if p.Done == 2 {
+				storeOK(t, m.service.Stop())
+				active, _ := m.service.Active()
+				storeWant(t, active.Stopping, true)
+			}
+		},
+	})
+	storeWant(t, errors.Is(err, context.Canceled), true)
+	storeWant(t, phases, []string{"LISTING 2/0", "OPENING 0/2", "OPENING 1/2", "OPENING 2/2"})
+
+	// A lost file and a new one: the scan compares them.
+	storeOK(t, os.Rename(m.in("Novels", "dune.epub"), m.in("Novels", "dune2.epub")))
+	phases = nil
+	storeOK(t, m.service.Scan(t.Context(), library.Request{ID: id}, library.Watch{Comparing: func(library.OpenProgress) { look() }}))
+	storeWant(t, phases, []string{"COMPARING 0/1", "COMPARING 1/1"})
 }
 
 // TestScanCommandSeesBrowserLibraries runs the real command on a library that was made in the browser.

@@ -42,6 +42,8 @@ page is a placeholder, and books cannot be opened yet.
   network drive is noticed by itself on Linux. Libraries from the settings file are changed only there.
 - Scans can be started, watched and stopped over the API. When many files are gone at once, you see how
   many before you say that they are really gone.
+- Live events tell an app at once when a scan moves on or the library changes, also after a scan with the
+  command.
 - An API reference (OpenAPI) for people who build apps, at `/api/v1/openapi.yaml`.
 - Everything under `/api` needs an account. A reverse proxy must be named in the setting
   `server.trusted_proxies`.

@@ -9,9 +9,11 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/7DedSins/Almagest/server/internal/account"
+	"github.com/7DedSins/Almagest/server/internal/events"
 	"github.com/7DedSins/Almagest/server/internal/library"
 	"github.com/7DedSins/Almagest/server/internal/store"
 )
@@ -45,6 +47,10 @@ type Options struct {
 	Catalog  *store.Catalog
 	// Libraries adds, changes and scans them.
 	Libraries *library.Service
+	// Events is the same hub that Libraries has.
+	Events *events.Hub
+	// Stopping is closed when the program begins to stop. Open lines end then, and nobody has to wait for them. It can be nil.
+	Stopping <-chan struct{}
 	// DataDir is "/data". The covers are below it, in derived/covers.
 	DataDir string
 	// Pages is the web app. It gets every address that is not in the table and not under /api.
@@ -62,6 +68,12 @@ type Server struct {
 	// lastProxyWarn is the time of the last warning about a proxy. Requests run side by side, so the mutex guards it.
 	proxyWarnMu   sync.Mutex
 	lastProxyWarn time.Time
+
+	// lines is how many apps listen to the events now. catalogMu guards the last look at the catalog, which all lines share.
+	lines       atomic.Int32
+	catalogMu   sync.Mutex
+	fingerprint string
+	comparedAt  time.Time
 }
 
 // New makes the server. It answers nothing until its Handler gets requests.
@@ -97,6 +109,7 @@ func (s *Server) Routes() []Route {
 		{"DELETE", "/api/v1/libraries/{id}", Owner, s.removeLibrary},
 		{"POST", "/api/v1/scans", Scan, s.startScan},
 		{"GET", "/api/v1/scans", Owner, s.scans},
+		{"GET", "/api/v1/events", SignedIn, s.eventLine},
 		{"DELETE", "/api/v1/scans/running", Owner, s.stopScan},
 		{"GET", "/api/v1/books", SignedIn, s.books},
 		{"GET", "/api/v1/books/{id}", SignedIn, s.book},

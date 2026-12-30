@@ -9,9 +9,11 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/7DedSins/Almagest/server/internal/config"
 	"github.com/7DedSins/Almagest/server/internal/cover"
+	"github.com/7DedSins/Almagest/server/internal/events"
 	"github.com/7DedSins/Almagest/server/internal/mountio"
 	"github.com/7DedSins/Almagest/server/internal/scan"
 	"github.com/7DedSins/Almagest/server/internal/source"
@@ -58,6 +60,7 @@ type Service struct {
 	ctx      context.Context
 	logger   *slog.Logger
 	catalog  *store.Catalog
+	events   *events.Hub
 	dataDir  string
 	fileIDs  map[string]bool // The libraries of the settings file. They cannot be changed here.
 	roots    []browserRoot
@@ -79,6 +82,7 @@ type Service struct {
 	activeMu   sync.Mutex
 	active     Active
 	stop       context.CancelCauseFunc
+	told       time.Time // When "scan-progress" was sent the last time.
 }
 
 // scanFolder is one folder with all that a scan of it needs. source is already behind its door.
@@ -93,6 +97,7 @@ type scanFolder struct {
 type Options struct {
 	Open   Opener       // OpenFolder when it is nil. Tests pass another one.
 	Logger *slog.Logger // Without it, nothing is written.
+	Events *events.Hub  // Hears when a scan begins, moves on and ends. The scan command has none.
 }
 
 // New makes a door for each storage and a source for each folder, and brings the libraries into the catalog. It scans nothing. ctx must live as long as the program.
@@ -109,7 +114,7 @@ func New(ctx context.Context, cfg config.Config, catalog *store.Catalog, dataDir
 	}
 
 	s := &Service{
-		ctx: ctx, logger: logger, catalog: catalog, dataDir: dataDir, schedule: cfg.Scan, fileIDs: make(map[string]bool),
+		ctx: ctx, logger: logger, catalog: catalog, events: options.Events, dataDir: dataDir, schedule: cfg.Scan, fileIDs: make(map[string]bool),
 		doors: make(map[string]*mountio.Door), changed: make(chan struct{}, 1),
 	}
 
