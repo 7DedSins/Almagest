@@ -48,6 +48,9 @@ var (
 	folderUsed       = newProblem(409, "folder-used", "This folder is used already", "A library of the same kind has this folder, a folder in it, or one around it.")
 	fromFile         = newProblem(409, "from-file", "This library is in the settings file", "It can only be changed there.")
 	storageOff       = newProblem(503, "storage-off", "The storage does not answer", "Try again when it is connected.")
+	badAccept        = newProblem(400, "bad-accept", "This number of lost files cannot be accepted", "It must be positive and belong to exactly one folder.")
+	scanRunning      = newProblem(409, "scan-running", "A scan is running already", "Only one can run at a time, also with the command almagest scan.")
+	scanNotRunning   = newProblem(409, "scan-not-running", "No scan is running", "A scan of the command almagest scan can only be stopped there.")
 	internalProblem  = newProblem(500, "internal", "Something went wrong on the server", "The log of the server has the reason.")
 )
 

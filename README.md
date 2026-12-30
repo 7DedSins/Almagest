@@ -308,6 +308,10 @@ Libraries can also be made over the API while Almagest runs. The file wins: what
 changed there. A library that you remove over the API is only hidden. The same folder brings it back,
 with all its books.
 
+**A program can start a scan**, for example after new books were uploaded. Make a token that can do nothing
+else with `POST /api/v1/credentials` and `{"kind":"scan_token","label":"uploads"}`, then call
+`POST /api/v1/scans` with it.
+
 Almagest does not start with a setting it does not know, so a typing mistake is
 not missed.
 

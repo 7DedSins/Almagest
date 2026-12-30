@@ -3,7 +3,6 @@ package library
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
 	"path/filepath"
@@ -55,6 +54,9 @@ func openFS(folder config.Folder, storage config.Storage) (source.Source, error)
 
 // Service knows all libraries and their folders. The ones from the settings file come first and stay. The browser can add and remove others while the program runs.
 type Service struct {
+	// ctx ends with the program. Scans that were started over the API live as long as it.
+	ctx      context.Context
+	logger   *slog.Logger
 	catalog  *store.Catalog
 	dataDir  string
 	fileIDs  map[string]bool // The libraries of the settings file. They cannot be changed here.
@@ -71,6 +73,12 @@ type Service struct {
 	ids     []string // Everything that people can name in the command: "novels", "listening", "listening/cloud".
 	// changed wakes the timetable after a change of the folders.
 	changed chan struct{}
+
+	// background counts the scans from Start. activeMu guards the scan that runs now. stop is nil when none does.
+	background sync.WaitGroup
+	activeMu   sync.Mutex
+	active     Active
+	stop       context.CancelCauseFunc
 }
 
 // scanFolder is one folder with all that a scan of it needs. source is already behind its door.
@@ -87,7 +95,7 @@ type Options struct {
 	Logger *slog.Logger // Without it, nothing is written.
 }
 
-// New makes a door for each storage and a source for each folder, and brings the libraries into the catalog. It scans nothing.
+// New makes a door for each storage and a source for each folder, and brings the libraries into the catalog. It scans nothing. ctx must live as long as the program.
 func New(ctx context.Context, cfg config.Config, catalog *store.Catalog, dataDir string, options Options) (*Service, error) {
 	open, logger := options.Open, options.Logger
 
@@ -101,7 +109,7 @@ func New(ctx context.Context, cfg config.Config, catalog *store.Catalog, dataDir
 	}
 
 	s := &Service{
-		catalog: catalog, dataDir: dataDir, schedule: cfg.Scan, fileIDs: make(map[string]bool),
+		ctx: ctx, logger: logger, catalog: catalog, dataDir: dataDir, schedule: cfg.Scan, fileIDs: make(map[string]bool),
 		doors: make(map[string]*mountio.Door), changed: make(chan struct{}, 1),
 	}
 
@@ -255,16 +263,38 @@ type OpenResult struct {
 // stop the others.
 // It returns store.ErrScanRunning when another scan is running, also one in another program.
 func (s *Service) Scan(ctx context.Context, request Request, watch Watch) error {
-	if request.Accept < 0 {
-		return errors.New("a scan cannot accept a negative number of lost files")
+	folders, err := s.requestFolders(request)
+
+	if err != nil {
+		return err
 	}
 
-	all, ids := s.snapshot()
+	ctx, finish, err := s.beginScan(ctx, folders)
+
+	if err != nil {
+		return err
+	}
+
+	err = s.scanFolders(ctx, folders, request.Accept, watch)
+
+	if finishErr := finish(); err == nil {
+		err = finishErr
+	}
+
+	return err
+}
+
+// requestFolders checks a request and gives its folders.
+func (s *Service) requestFolders(request Request) ([]scanFolder, error) {
+	if request.Accept < 0 {
+		return nil, requestError{"a scan cannot accept a negative number of lost files", ErrAccept}
+	}
+
+	all, known := s.snapshot()
 	folders := matchFolders(all, request)
 
 	if request.ID != "" && len(folders) == 0 {
-		return fmt.Errorf("there is no library or folder %q to scan. There are: %s",
-			request.ID, strings.Join(ids, ", "))
+		return nil, requestError{fmt.Sprintf("there is no library or folder %q to scan. There are: %s", request.ID, strings.Join(known, ", ")), ErrNoFolder}
 	}
 
 	if request.Accept > 0 && len(folders) != 1 {
@@ -274,10 +304,10 @@ func (s *Service) Scan(ctx context.Context, request Request, watch Watch) error 
 			ids = append(ids, folder.folder.ID)
 		}
 
-		return fmt.Errorf("--accept needs exactly one folder: %s", strings.Join(ids, ", "))
+		return nil, requestError{"--accept needs exactly one folder: " + strings.Join(ids, ", "), ErrAccept}
 	}
 
-	return s.scanFolders(ctx, folders, request.Accept, watch)
+	return folders, nil
 }
 
 // matchFolders gives the folders that the request means.
@@ -302,22 +332,8 @@ func matchFolders(all []scanFolder, request Request) []scanFolder {
 	return folders
 }
 
-// scanFolders holds the lock and scans. The timetable calls it directly, because it always means one folder and never a library.
-func (s *Service) scanFolders(ctx context.Context, folders []scanFolder, accept int, watch Watch) (err error) {
-	unlock, err := store.LockScans(ctx, s.dataDir)
-
-	if err != nil {
-		return err
-	}
-
-	defer func() {
-		unlockErr := unlock()
-
-		if err == nil {
-			err = unlockErr
-		}
-	}()
-
+// scanFolders does the work of a scan, between beginScan and finish.
+func (s *Service) scanFolders(ctx context.Context, folders []scanFolder, accept int, watch Watch) error {
 	// ready has the folders whose books may be opened.
 	var ready []scanFolder
 
@@ -326,16 +342,17 @@ func (s *Service) scanFolders(ctx context.Context, folders []scanFolder, accept 
 			return err
 		}
 
-		var comparing func(done, total int)
-
-		if watch.Comparing != nil {
-			comparing = func(done, total int) {
-				watch.Comparing(OpenProgress{Library: folder.library, Folder: folder.folder, Done: done, Total: total})
-			}
-		}
-
+		s.progress(folder, Listing, 0, 0)
 		report, err := scan.Run(ctx, s.catalog, folder.source, scan.Options{
-			Kind: folder.library.Kind, TextFiles: folder.library.TextFiles, Accept: accept, Comparing: comparing,
+			Kind: folder.library.Kind, TextFiles: folder.library.TextFiles, Accept: accept,
+			Listing: func(done int) { s.progress(folder, Listing, done, 0) },
+			Comparing: func(done, total int) {
+				s.progress(folder, Comparing, done, total)
+
+				if watch.Comparing != nil {
+					watch.Comparing(OpenProgress{Library: folder.library, Folder: folder.folder, Done: done, Total: total})
+				}
+			},
 		})
 
 		if watch.Scanned != nil {
@@ -363,15 +380,13 @@ func (s *Service) scanFolders(ctx context.Context, folders []scanFolder, accept 
 			return err
 		}
 
-		var progress func(done, total int)
+		report, err := scan.Read(ctx, s.catalog, folder.source, covers, func(done, total int) {
+			s.progress(folder, Opening, done, total)
 
-		if watch.Opening != nil {
-			progress = func(done, total int) {
+			if watch.Opening != nil {
 				watch.Opening(OpenProgress{Library: folder.library, Folder: folder.folder, Done: done, Total: total})
 			}
-		}
-
-		report, err := scan.Read(ctx, s.catalog, folder.source, covers, progress)
+		})
 
 		if watch.Opened != nil {
 			watch.Opened(OpenResult{Library: folder.library, Folder: folder.folder, Report: report, Err: err})

@@ -141,6 +141,9 @@ func serve() (err error) {
 	defer func() {
 		cancelScans()
 		<-scansDone
+		// ctx has ended, so the scans that were started over the API end too.
+		stop()
+		libraries.Wait()
 	}()
 
 	go func() {

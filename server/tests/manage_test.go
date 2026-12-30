@@ -54,6 +54,7 @@ func (m *manageTest) start(t *testing.T) {
 	t.Helper()
 	service, err := library.New(t.Context(), m.cfg, m.catalog, m.dataDir, library.Options{Logger: slog.New(slog.NewJSONHandler(m.log, nil))})
 	storeOK(t, err)
+	t.Cleanup(service.Wait)
 	m.service = service
 	m.useLibraries(service)
 }

@@ -293,7 +293,14 @@ func failRun(ctx context.Context, catalog *store.Catalog, id string, scanErr err
 	saveCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 	defer cancel()
 
-	if err := catalog.FailRun(saveCtx, id, scanErr.Error()); err != nil {
+	detail := scanErr.Error()
+
+	// A cancelled scan only knows "context canceled". The cause can say more, for example that somebody stopped it.
+	if cause := context.Cause(ctx); cause != nil {
+		detail = cause.Error()
+	}
+
+	if err := catalog.FailRun(saveCtx, id, detail); err != nil {
 		return errors.Join(scanErr, err)
 	}
 

@@ -40,6 +40,8 @@ page is a placeholder, and books cannot be opened yet.
   whether its storage can be reached, so a drive that is off never looks like an empty shelf.
 - Libraries can be made, renamed and removed over the API, from folders below `/library`. A cloud or
   network drive is noticed by itself on Linux. Libraries from the settings file are changed only there.
+- Scans can be started, watched and stopped over the API. When many files are gone at once, you see how
+  many before you say that they are really gone.
 - An API reference (OpenAPI) for people who build apps, at `/api/v1/openapi.yaml`.
 - Everything under `/api` needs an account. A reverse proxy must be named in the setting
   `server.trusted_proxies`.

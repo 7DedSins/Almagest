@@ -84,24 +84,15 @@ func (s *Service) appointments(ctx context.Context, logger *slog.Logger) []appoi
 func (s *Service) scanDue(ctx context.Context, logger *slog.Logger, item *appointment) {
 	folder := item.folder
 	started := time.Now().Round(0)
-	err := s.scanFolders(ctx, []scanFolder{folder}, 0, Watch{
-		Scanned: func(result Result) {
-			// The record in the catalog has this time too, so the plan stays the same after a restart.
-			started = result.Report.StartedAt.In(started.Location())
-			logResult(ctx, logger, result)
-		},
-		Opened: func(result OpenResult) { logOpened(ctx, logger, result) },
-	})
+	scanCtx, finish, err := s.beginScan(ctx, []scanFolder{folder})
 
 	if ctx.Err() != nil {
 		return
 	}
 
-	now := time.Now().Round(0)
-
 	if errors.Is(err, store.ErrScanRunning) {
 		// A busy scan at 10:00 is tried again at 10:05.
-		item.due = now.Add(5 * time.Minute)
+		item.due = started.Add(5 * time.Minute)
 		logger.InfoContext(ctx, "scan postponed", "folder", folder.folder.ID)
 
 		return
@@ -109,9 +100,12 @@ func (s *Service) scanDue(ctx context.Context, logger *slog.Logger, item *appoin
 
 	if err != nil {
 		logger.WarnContext(ctx, "scan failed", "folder", folder.folder.ID, "error", err)
+	} else if recorded := s.scanAndLog(scanCtx, logger, finish, []scanFolder{folder}, 0); !recorded.IsZero() {
+		// The record in the catalog has this time too, so the plan stays the same after a restart.
+		started = recorded.In(started.Location())
 	}
 
-	item.due = folder.schedule.Next(started, now)
+	item.due = folder.schedule.Next(started, time.Now().Round(0))
 }
 
 func logResult(ctx context.Context, logger *slog.Logger, result Result) {

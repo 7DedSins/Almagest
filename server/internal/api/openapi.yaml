@@ -438,6 +438,81 @@ paths:
         "403": {$ref: '#/components/responses/Refused'}
         "404": {$ref: '#/components/responses/NotFound'}
         "500": {$ref: '#/components/responses/Internal'}
+  /api/v1/scans:
+    post:
+      operationId: startScan
+      summary: Start a scan
+      description: The answer comes at once. Ask GET /api/v1/scans how far it is. A sign-in with a scan token may do this too, but only without accept.
+      tags: [Manage]
+      x-almagest-access: Scan
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                id: {type: string, default: "", description: "The id of a library, or of one folder (source). Empty for all."}
+                accept: {type: integer, minimum: 0, default: 0, description: "After a scan with the outcome REJECTED_SHRINK or REJECTED_EMPTY: its number lost, when these files are really gone. It needs one folder."}
+            example: {id: "", accept: 0}
+      responses:
+        "202":
+          description: The scan started in the background.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [running]
+                properties:
+                  running:
+                    nullable: true
+                    description: "null when it has ended already."
+                    allOf:
+                      - $ref: '#/components/schemas/ActiveScan'
+        "400": {$ref: '#/components/responses/BadScanRequest'}
+        "401": {$ref: '#/components/responses/Unauthorized'}
+        "403": {$ref: '#/components/responses/Refused'}
+        "404": {$ref: '#/components/responses/NotFound'}
+        "409": {$ref: '#/components/responses/ScanRunning'}
+        "413": {$ref: '#/components/responses/TooLarge'}
+        "415": {$ref: '#/components/responses/NotJSON'}
+        "500": {$ref: '#/components/responses/Internal'}
+    get:
+      operationId: listScans
+      summary: Get the running scan and the last ones
+      tags: [Manage]
+      x-almagest-access: Owner
+      responses:
+        "200":
+          description: The scan of now, and the last five of every folder, the newest first.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [running, items]
+                properties:
+                  running:
+                    nullable: true
+                    description: "null when this server does not scan now. A scan of the command almagest scan is not seen here."
+                    allOf:
+                      - $ref: '#/components/schemas/ActiveScan'
+                  items: {type: array, items: {$ref: '#/components/schemas/ScanRun'}}
+        "400": {$ref: '#/components/responses/BadQuery'}
+        "401": {$ref: '#/components/responses/Unauthorized'}
+        "403": {$ref: '#/components/responses/Refused'}
+        "500": {$ref: '#/components/responses/Internal'}
+  /api/v1/scans/running:
+    delete:
+      operationId: stopScan
+      summary: Ask the running scan to stop
+      tags: [Manage]
+      x-almagest-access: Owner
+      responses:
+        "202": {description: It ends in a moment. What it has saved stays.}
+        "401": {$ref: '#/components/responses/Unauthorized'}
+        "403": {$ref: '#/components/responses/Refused'}
+        "409": {$ref: '#/components/responses/ScanNotRunning'}
+        "500": {$ref: '#/components/responses/Internal'}
   /api/v1/books:
     get:
       operationId: listBooks
@@ -611,6 +686,21 @@ components:
       in: cookie
       name: almagest_session
   responses:
+    BadScanRequest:
+      description: "bad-accept: accept is negative or a positive number was given without choosing exactly one folder. bad-query: a parameter is unknown. bad-request: the body cannot be read."
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+    ScanRunning:
+      description: "scan-running: this server or another program is already scanning."
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+    ScanNotRunning:
+      description: "scan-not-running: this server has no scan to stop."
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
     BadQuery:
       description: "bad-query: a parameter is unknown, stands there twice or has an impossible value. bad-cursor: the item after which the page should begin is gone. Start again without after."
       content:
@@ -699,6 +789,31 @@ components:
         application/problem+json:
           schema: {$ref: '#/components/schemas/Problem'}
   schemas:
+    ActiveScan:
+      type: object
+      required: [startedAt, libraryId, folderId, phase, done, total, stopping]
+      properties:
+        startedAt: {type: string, format: date-time}
+        libraryId: {type: string}
+        folderId: {type: string}
+        phase: {type: string, enum: [LISTING, COMPARING, OPENING]}
+        done: {type: integer, minimum: 0}
+        total: {type: integer, minimum: 0, description: "0 during LISTING."}
+        stopping: {type: boolean}
+    ScanRun:
+      type: object
+      required: [id, folderId, startedAt, finishedAt, outcome, seen, new, changed, lost, detail]
+      properties:
+        id: {type: string}
+        folderId: {type: string}
+        startedAt: {type: string, format: date-time}
+        finishedAt: {type: string, format: date-time, nullable: true, description: "null while it runs, and when the program was killed."}
+        outcome: {description: "OK, PARTIAL (some folders could not be read), REJECTED_SHRINK or REJECTED_EMPTY (so much was gone that nothing was changed), or FAILED (also when somebody stopped it).", type: string, nullable: true, enum: [OK, PARTIAL, REJECTED_SHRINK, REJECTED_EMPTY, FAILED, null]}
+        seen: {type: integer, minimum: 0}
+        new: {type: integer, minimum: 0}
+        changed: {type: integer, minimum: 0}
+        lost: {type: integer, minimum: 0, description: Known files that were not found.}
+        detail: {type: string, description: The reason for people. It can name a folder.}
     Problem:
       type: object
       required: [type, title, status, detail]
@@ -733,6 +848,9 @@ components:
             - urn:almagest:problem:from-file
             - urn:almagest:problem:storage-off
             - urn:almagest:problem:internal
+            - urn:almagest:problem:bad-accept
+            - urn:almagest:problem:scan-running
+            - urn:almagest:problem:scan-not-running
         title: {type: string}
         status: {type: integer}
         detail: {type: string}
