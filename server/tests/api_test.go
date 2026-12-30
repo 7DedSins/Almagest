@@ -28,7 +28,7 @@ type apiTest struct {
 func newAPITest(t *testing.T, proxies ...string) *apiTest {
 	t.Helper()
 	a := &apiTest{accountTest: newAccountTest(t), log: &lockedBuffer{}}
-	options := api.Options{DB: a.db, Accounts: a.s, Pages: webHandler(t, webSite()), Logger: slog.New(slog.NewJSONHandler(a.log, nil)), Now: a.now}
+	options := api.Options{DB: a.db, Catalog: a.catalog, DataDir: a.dataDir, Accounts: a.s, Pages: webHandler(t, webSite()), Logger: slog.New(slog.NewJSONHandler(a.log, nil)), Now: a.now}
 
 	for _, proxy := range proxies {
 		options.TrustedProxies = append(options.TrustedProxies, netip.MustParsePrefix(proxy))

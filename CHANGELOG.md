@@ -36,6 +36,8 @@ page is a placeholder, and books cannot be opened yet.
 - Browsers and apps can sign in, and you can end each device. A scan token lets a program start scans and
   do nothing else. After 10 wrong passwords in 15 minutes, an address has to wait.
 - `almagest reset-password` gives you a new password when you forgot yours.
+- Apps can ask for your libraries, books, authors, series and covers, and search in them. Every list says
+  whether its storage can be reached, so a drive that is off never looks like an empty shelf.
 - Everything under `/api` needs an account. A reverse proxy must be named in the setting
   `server.trusted_proxies`.
 - A disk or cloud drive that is off never empties your library. A file is missing only after

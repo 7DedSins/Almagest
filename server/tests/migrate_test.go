@@ -41,8 +41,8 @@ func TestMigrate0001Keeps0000(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 0000_empty was already recorded, so applied is []string{"0001_init", "0002_catalog", "0003_reading", "0004_accounts"}.
-	if !slices.Equal(applied, []string{"0001_init", "0002_catalog", "0003_reading", "0004_accounts"}) {
+	// 0000_empty was already recorded, so applied is []string{"0001_init", "0002_catalog", "0003_reading", "0004_accounts", "0005_browse"}.
+	if !slices.Equal(applied, []string{"0001_init", "0002_catalog", "0003_reading", "0004_accounts", "0005_browse"}) {
 		t.Fatalf("applied = %v", applied)
 	}
 

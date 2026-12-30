@@ -21,6 +21,8 @@ func newProblem(status int, name, title, detail string) problem {
 }
 
 var (
+	badQuery         = newProblem(400, "bad-query", "A parameter in the address is wrong", "Each parameter must be one that this address knows, stand there once and have a possible value.")
+	badCursor        = newProblem(400, "bad-cursor", "This page cannot be found any more", "The item after which it should begin is gone. Start again with the first page.")
 	badRequest       = newProblem(400, "bad-request", "The request cannot be read", "Send one JSON object in UTF-8 with only the fields that this address knows.")
 	setupNeeded      = newProblem(401, "setup-needed", "This server has no account yet", `Run "almagest setup" on the server to get a code for the first account.`)
 	signInNeeded     = newProblem(401, "sign-in-needed", "Sign-in needed", "This address is only for people with an account.")

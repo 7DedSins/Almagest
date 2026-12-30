@@ -20,17 +20,20 @@ import (
 
 // accountTest is an empty server with a clock that a test can move.
 type accountTest struct {
-	db *sql.DB
-	s  *account.Service
-	mu sync.Mutex
-	at time.Time
+	db      *sql.DB
+	catalog *store.Catalog
+	dataDir string
+	s       *account.Service
+	mu      sync.Mutex
+	at      time.Time
 }
 
 func newAccountTest(t *testing.T) *accountTest {
 	t.Helper()
-	db, _ := storeTestDB(t, testDir(t))
+	dir := testDir(t)
+	db, catalog := storeTestDB(t, dir)
 	t.Cleanup(func() { db.Close() })
-	a := &accountTest{db: db, at: time.Date(2026, 12, 30, 23, 30, 0, 0, time.UTC)}
+	a := &accountTest{db: db, catalog: catalog, dataDir: dir, at: time.Date(2026, 12, 30, 23, 30, 0, 0, time.UTC)}
 	a.s = account.New(store.NewAccounts(db), a.now)
 	return a
 }

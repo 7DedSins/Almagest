@@ -110,6 +110,7 @@ func serve() (err error) {
 
 	logger.Info("database", "path", path, "journal", "wal", "applied", applied)
 
+	catalog := store.NewCatalog(db)
 	accounts := account.New(store.NewAccounts(db), nil)
 	setupNeeded, err := accounts.SetupNeeded(ctx)
 
@@ -129,7 +130,7 @@ func serve() (err error) {
 
 	if len(cfg.Libraries) != 0 {
 		// A mistake in the settings stops the start. A folder that is not there does not.
-		scans, err := library.New(ctx, cfg, store.NewCatalog(db), cfg.DataDir, nil)
+		scans, err := library.New(ctx, cfg, catalog, cfg.DataDir, nil)
 
 		if err != nil {
 			return err
@@ -159,6 +160,8 @@ func serve() (err error) {
 	handler := api.New(api.Options{
 		DB:             db,
 		Accounts:       accounts,
+		Catalog:        catalog,
+		DataDir:        cfg.DataDir,
 		Pages:          pages,
 		TrustedProxies: cfg.TrustedProxies,
 		Logger:         logger,

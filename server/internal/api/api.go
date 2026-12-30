@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/7DedSins/Almagest/server/internal/account"
+	"github.com/7DedSins/Almagest/server/internal/store"
 )
 
 // Access says who may use an address. The zero value is Refused, so a line in the table that forgets it is closed and not open.
@@ -40,6 +41,9 @@ type Route struct {
 type Options struct {
 	DB       *sql.DB
 	Accounts *account.Service
+	Catalog  *store.Catalog
+	// DataDir is "/data". The covers are below it, in derived/covers.
+	DataDir string
 	// Pages is the web app. It gets every address that is not in the table and not under /api.
 	Pages          http.Handler
 	TrustedProxies []netip.Prefix
@@ -81,6 +85,15 @@ func (s *Server) Routes() []Route {
 		{"GET", "/api/v1/credentials", SignedIn, s.listCredentials},
 		{"POST", "/api/v1/credentials", Owner, s.createCredential},
 		{"DELETE", "/api/v1/credentials/{id}", SignedIn, s.deleteCredential},
+		{"GET", "/api/v1/home", SignedIn, s.home},
+		{"GET", "/api/v1/libraries", SignedIn, s.libraries},
+		{"GET", "/api/v1/libraries/{id}", SignedIn, s.library},
+		{"GET", "/api/v1/books", SignedIn, s.books},
+		{"GET", "/api/v1/books/{id}", SignedIn, s.book},
+		{"GET", "/api/v1/authors", SignedIn, s.groups((*store.Catalog).Authors)},
+		{"GET", "/api/v1/series", SignedIn, s.groups((*store.Catalog).SeriesList)},
+		{"POST", "/api/v1/search", SignedIn, s.search},
+		{"GET", "/api/v1/covers/{key}/{file}", SignedIn, s.cover},
 	}
 }
 
