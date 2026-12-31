@@ -12,8 +12,8 @@ a cloud drive. A storage outage never looks like an empty library, and never
 costs you your place in a book.
 
 > **Status: early development. There is nothing to install yet.**
-> Almagest finds your books and offers them to apps over an API. There is no app
-> for it yet, the web page is still a placeholder, and books cannot be opened.
+> Almagest finds your books, and offers them to apps over an API. In the web page you can
+> make your account and your first library. Books cannot be opened yet.
 
 ---
 
@@ -77,7 +77,7 @@ cd Almagest
 docker compose up -d
 ```
 
-Then open <http://localhost:5200>. You will see the placeholder page.
+Then open <http://localhost:5200>. The page asks for a code first.
 
 ### Make your account
 
@@ -88,25 +88,14 @@ can run commands on your server gets one:
 docker compose exec almagest /almagest setup
 ```
 
-The code is valid for 1 hour and for one account. Lost it? Run the command again. Until the web
-page can do it, send the code with a user name and a password of at least 8 characters. In
-PowerShell:
+The code is valid for 1 hour and for one account. Lost it? Run the command again. Open the page,
+enter the code, and choose a user name and a password of at least 8 characters.
 
-```powershell
-$account = @{ code = Read-Host "Code"; username = Read-Host "User name"; password = Read-Host "Password" } | ConvertTo-Json
-Invoke-RestMethod http://localhost:5200/api/v1/auth/setup -Method Post -ContentType "application/json; charset=utf-8" -Body ([Text.Encoding]::UTF8.GetBytes($account))
-```
+Then the page asks where your books are. It shows the folders below `/library`, so connect one first:
+remove the `#` before the line for your books in `compose.yaml`, put in the path to your books, and run
+`docker compose up -d` again. Choose a folder, and Almagest reads the titles and covers while you watch.
 
-On Linux and macOS (here the password cannot have the signs `"` and `\`):
-
-```sh
-printf 'Code: '; read -r code; printf 'User name: '; read -r name; printf 'Password: '; read -rs password
-printf '{"code":"%s","username":"%s","password":"%s"}' "$code" "$name" "$password" |
-  curl http://localhost:5200/api/v1/auth/setup -H 'Content-Type: application/json' --data-binary @-
-```
-
-There is no page to sign in yet, but programs can. This gives a token for an app, and then asks who
-it belongs to:
+An app signs in with a token. This gives one, and then asks who it belongs to:
 
 ```powershell
 $signIn = @{ username = Read-Host "User name"; password = Read-Host "Password"; label = "My phone" } | ConvertTo-Json
@@ -147,9 +136,10 @@ The proxy must send the headers `X-Forwarded-For` and `X-Forwarded-Proto`, as mo
 `tailscale serve` is a reverse proxy too. The normal Tailscale address of your server needs no setting.
 Enter only addresses that nobody but your proxy can use: Almagest believes what they say.
 
-### List your books
+### Libraries in a settings file
 
-Write a file `almagest.yml` beside `compose.yaml`:
+The page can make your libraries. With a settings file you can do more: several folders in one library, a
+timetable, and rules for cloud drives. Write a file `almagest.yml` beside `compose.yaml`:
 
 ```yaml
 libraries:

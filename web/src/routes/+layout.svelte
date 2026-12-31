@@ -9,6 +9,8 @@
 	import Menu from '#lib/ui/Menu.svelte';
 	import Notice from '#lib/ui/Notice.svelte';
 	import { theme } from '#lib/ui/theme.svelte.js';
+	import SetUp from '#lib/welcome/SetUp.svelte';
+	import SignIn from '#lib/welcome/SignIn.svelte';
 	// From src/routes, three levels up is the repo root. This file defines --bg, --accent, and the fonts.
 	import '../../../contracts/tokens.css';
 	import '#lib/fonts.css';
@@ -51,7 +53,7 @@
 
 <svelte:head>
 	<link rel="icon" href={favicon} />
-	{#if session.state !== 'signed-in'}
+	{#if session.state !== 'signed-in' && session.state !== 'setup'}
 		<title>Almagest</title>
 	{/if}
 </svelte:head>
@@ -67,7 +69,11 @@
 {:else}
 	<div class="welcome">
 		<main id="content">
-			<h1>Almagest</h1>
+			{#if session.state === 'setup'}
+				<SetUp />
+			{:else}
+				<h1>Almagest</h1>
+			{/if}
 			{#if session.state === 'starting'}
 				<Loading />
 			{:else if session.state === 'unreachable' || session.state === 'proxy'}
@@ -81,8 +87,8 @@
 					{/if}
 				</Notice>
 				<Button busy={retrying} onclick={retry}><Icon name="refresh-cw" /> Try again</Button>
-			{:else}
-				<Notice>Signing in comes with the next step.</Notice>
+			{:else if session.state === 'signed-out'}
+				<SignIn />
 			{/if}
 		</main>
 	</div>
