@@ -195,11 +195,49 @@ jobs:
                 path: web/test-results
                 retention-days: 3
 
+    # A real rclone mounts a local folder and is then killed during a scan and during a copy. No cloud account is used.
+    # One drill also replaces the mount under a running container.
+    drills:
+        runs-on: ubuntu-latest
+        timeout-minutes: 20
+        needs: web
+        env:
+            RCLONE_VERSION: 1.76.1
+            RCLONE_SHA256: 76e009a1d5d9325eeec3f9e0f6140c48f7b06a8cc66cec4d8ce8f1024ffa6c31
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                persist-credentials: false
+            - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+              with:
+                name: page
+                path: server/internal/webdist/dist
+            - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+              with:
+                go-version-file: server/go.mod
+                cache-dependency-path: server/go.sum
+            # --allow-other lets the user of the container read the mount.
+            - name: get rclone
+              run: |
+                curl -sSfL --retry 3 -o /tmp/rclone.zip "https://github.com/rclone/rclone/releases/download/v$RCLONE_VERSION/rclone-v$RCLONE_VERSION-linux-amd64.zip"
+                echo "$RCLONE_SHA256  /tmp/rclone.zip" | sha256sum --check
+                unzip -q /tmp/rclone.zip -d /tmp
+                sudo install "/tmp/rclone-v$RCLONE_VERSION-linux-amd64/rclone" /usr/local/bin/rclone
+                command -v fusermount3 || sudo apt-get install -y fuse3
+                echo user_allow_other | sudo tee -a /etc/fuse.conf
+            - name: build the programs and the image
+              run: |
+                (cd server && go build -o /tmp/programs/ ./cmd/almagest ./tests/madeup)
+                docker build --tag almagest:test .
+            - name: outage drills
+              working-directory: server
+              run: go test -tags drills ./tests/drills -count=1 -v -timeout 15m -args -program /tmp/programs/almagest -madeup /tmp/programs/madeup -image almagest:test
+
     # main waits for the name "go". This job is green only when all the jobs in "needs" are.
     go:
         runs-on: ubuntu-latest
         timeout-minutes: 5
-        needs: [web, docs, go-tests, go-race, browser]
+        needs: [web, docs, go-tests, go-race, browser, drills]
         # Without always(), one red job above would skip this one, and a skipped check does not stop a merge.
         if: always()
         steps:
@@ -207,8 +245,8 @@ jobs:
               env:
                 RESULTS: ${{ join(needs.*.result, ' ') }}
               run: |
-                echo "web, docs, go-tests, go-race, browser: $RESULTS"
-                test "$RESULTS" = "success success success success success"
+                echo "web, docs, go-tests, go-race, browser, drills: $RESULTS"
+                test "$RESULTS" = "success success success success success success"
 
     # The Dockerfile builds the web app itself, so this job does not wait for the others.
     image:
