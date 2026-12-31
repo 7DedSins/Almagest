@@ -276,7 +276,9 @@ func (c *client) scan(t *testing.T) {
 // source gives the state of the library folder, and why it is not OK.
 func (c *client) source(t *testing.T) (state, detail string) {
 	t.Helper()
-	var page struct{ Sources []struct{ State, Detail string } }
+	var page struct {
+		Sources []struct{ State, Detail string }
+	}
 	c.ask(t, "GET", "/api/v1/books?limit=1", nil, 200, &page)
 
 	return page.Sources[0].State, page.Sources[0].Detail
