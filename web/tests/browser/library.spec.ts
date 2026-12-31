@@ -31,6 +31,8 @@ test('the whole shelf has 500 books and 160 different cards', async ({ page, ser
 	const cards = cardsOn(page);
 	const more = page.getByRole('button', { name: 'Show more' });
 	const loading = page.getByRole('main').getByRole('status');
+	// The home page has cards too, so wait until it is gone.
+	await expect(page.getByRole('heading', { name: 'Library', exact: true })).toBeVisible();
 	await expect(cards.first()).toBeVisible();
 
 	for (;;) {

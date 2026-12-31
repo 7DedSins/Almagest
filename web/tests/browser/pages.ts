@@ -59,6 +59,14 @@ export const pages: Destination[] = [
 	{
 		name: 'Settings', path: () => '/settings', heading: () => 'Settings',
 		ready: async (page) => expect(main(page).getByRole('button', { name: 'Sign out' })).toBeVisible()
+	},
+	{
+		name: 'Libraries and scans', path: () => '/settings/libraries', heading: () => 'Libraries and scans',
+		ready: async (page) => expect(main(page).getByRole('heading', { name: 'Novels' })).toBeVisible()
+	},
+	{
+		name: 'Readers', path: () => '/settings/readers', heading: () => 'Readers',
+		ready: async (page) => expect(main(page).getByRole('button', { name: 'Add reader' })).toBeVisible()
 	}
 ];
 

@@ -33,7 +33,6 @@ function browserLabel(): string {
 	return system ? `${browser} on ${system}` : browser;
 }
 
-// Session knows whether somebody is signed in. The cookie itself is invisible to scripts, so only the server can tell.
 // The browser remembers only yes or no, so the hint is still there after a reload. The password itself is never kept.
 const markKey = 'almagest-made-password';
 
@@ -46,6 +45,7 @@ function readMark(): boolean {
 	}
 }
 
+// Session knows whether somebody is signed in. The cookie itself is invisible to scripts, so only the server can tell.
 class Session {
 	state = $state<State>('starting');
 	user = $state<User | null>(null);

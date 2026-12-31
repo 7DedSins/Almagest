@@ -34,9 +34,20 @@ test('nothing is cut off with letters of twice the size on the smallest phone', 
 			expect(await page.locator('html').evaluate((root) => getComputedStyle(root).fontSize)).toBe('32px');
 			expect(await sideways(page)).toBe(0);
 			const words = page.getByRole('heading').or(page.getByRole('button')).or(page.getByRole('link'));
-			const cutOff = await words.evaluateAll((elements) => elements
-				.filter((element) => element.scrollWidth > element.clientWidth)
-				.map((element) => element.getAttribute('aria-label') || element.textContent?.trim()));
+			// The letters themselves are measured. The drawn pile behind the cover of a series may reach out of its card.
+			const cutOff = await words.evaluateAll((elements) => elements.filter((element) => {
+				const letters = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+				const range = document.createRange();
+				let right = 0;
+
+				while (letters.nextNode()) {
+					range.selectNodeContents(letters.currentNode);
+					right = Math.max(right, range.getBoundingClientRect().right);
+				}
+
+				// Browsers round parts of a pixel differently.
+				return right > element.getBoundingClientRect().right + 1;
+			}).map((element) => element.getAttribute('aria-label') || element.textContent?.trim()));
 			expect(cutOff).toEqual([]);
 		});
 	}

@@ -117,8 +117,8 @@ test('a reader gets an account, reads, is blocked, comes back, and is deleted', 
 		await expect(page.getByText('No other readers yet.')).toBeVisible();
 	});
 
-	await bobs.close();
 	expect(bad).toEqual([]);
+	await bobs.close();
 });
 
 test('the owner ends a device, and makes a token for scans', async ({ page, server }) => {

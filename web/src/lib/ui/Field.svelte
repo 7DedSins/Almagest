@@ -80,6 +80,8 @@
 <style>
 	.field {
 		display: grid;
+		/* 0 lets a field get narrower than the width that browsers give it by themselves. With large letters, a phone needs that. */
+		grid-template-columns: minmax(0, 1fr);
 		gap: var(--space-2);
 		overflow-wrap: anywhere;
 	}

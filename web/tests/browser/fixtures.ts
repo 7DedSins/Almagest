@@ -12,7 +12,8 @@ const axe = readFileSync(createRequire(import.meta.url).resolve('axe-core/axe.mi
 // GitHub has none, so there every other address is a mistake.
 const scanner = process.env.TEST_SCANNER;
 
-// watch notes everything that must never happen, on any page and in any test.
+// watch notes everything that must never happen, on any page and in any test. Look at the list before a window is closed: Playwright then takes
+// a picture with a style of its own, and WebKit calls that a break of the page policy. After a test that is red already, such a line means nothing.
 export function watch(context: BrowserContext, server: Almagest): string[] {
 	const bad: string[] = [];
 
@@ -90,12 +91,7 @@ export async function checkAccess(page: Page): Promise<string[]> {
 	await page.evaluate(axe);
 
 	return page.evaluate(async () => {
-		const { violations } = await (globalThis as any).axe.run(document, {
-			runOnly: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'],
-			// With preload, axe-core makes a <style> of its own, and WebKit reports that as a break of the page policy.
-			// Only its rule about sound that starts by itself needs it, and no page has sound.
-			preload: false
-		});
+		const { violations } = await (globalThis as any).axe.run(document, { runOnly: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'] });
 
 		return violations.flatMap((rule: any) => rule.nodes.map((node: any) => `${rule.id}: ${node.target.join(' ')} (${rule.help})`));
 	});
