@@ -195,8 +195,13 @@ func TestBlockReader(t *testing.T) {
 	storeWant(t, got.Blocked, false)
 	// The old sign-in stays out. Bob signs in again and finds all places.
 	storeWant(t, u.works(bob), false)
-	decodeAnswer[signedIn](t, u.send("POST", tokenPath, loginBody(t, "Bob", made.Password, "x")), 201)
+	bob = "Bearer " + decodeAnswer[signedIn](t, u.send("POST", tokenPath, loginBody(t, "Bob", made.Password, "x")), 201).Token
+	storeWant(t, u.works(bob), true)
 	storeWant(t, places(), 33)
+	// The block alone ends a sign-in for ever. Here no new password came between.
+	decodeAnswer[userAnswer](t, u.ask("PATCH", usersPath+"/u2", `{"blocked":true}`), 200)
+	decodeAnswer[userAnswer](t, u.ask("PATCH", usersPath+"/u2", `{"blocked":false}`), 200)
+	storeWant(t, u.works(bob), false)
 
 	for _, body := range []string{`{}`, `{"blocked":null}`, `{"blocked":"yes"}`, `{"blocked":true,"role":"owner"}`} {
 		wantProblem(t, u.ask("PATCH", usersPath+"/u2", body), 400, "bad-request")

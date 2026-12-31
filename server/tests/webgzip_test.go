@@ -96,6 +96,11 @@ func TestWebdistGzipPages(t *testing.T) {
 		}
 	}
 
+	// A cache that knows only one of the two forms must not take it for the other one.
+	if plain.Header().Get("ETag") == packed.Header().Get("ETag") {
+		t.Error("both forms have the same tag")
+	}
+
 	// The other addresses behave as before.
 	storeWant(t, webGet(h, "/index.html", "Accept-Encoding", "gzip").Code, 301)
 	storeWant(t, webGet(h, "/missing.js", "Accept-Encoding", "gzip").Code, 404)

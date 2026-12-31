@@ -47,6 +47,8 @@ describe('a cover', () => {
 	// These values go into the address of a picture and into a style, so nothing else may get through.
 	it('takes only keys and colours that look like ones', () => {
 		expect(coverSet('../../auth/logout')).toBeUndefined();
+		expect(coverSet(key + '/../../auth/logout')).toBeUndefined();
+		expect(coverSet('x' + key)).toBeUndefined();
 		expect(coverSet(key.toUpperCase())).toBeUndefined();
 		expect(coverColour(cover)).toBe('#445566');
 		expect(coverColour({ ...cover, colors: ['#112233', 'red;background:url(//x)'] })).toBeUndefined();
