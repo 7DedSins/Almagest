@@ -24,6 +24,8 @@ export default defineConfig({
 	},
 	// "npm test" runs tests/pages.test.ts and every other file in tests/ that ends in .test.ts.
 	test: {
-		include: ['tests/**/*.test.ts']
+		include: ['tests/**/*.test.ts'],
+		// Without it, vitest gives an empty text for every style sheet, and the contrast test would have no colours.
+		css: true
 	}
 });

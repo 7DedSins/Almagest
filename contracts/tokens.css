@@ -6,7 +6,8 @@
  *     raw palette (--sky-900, --gold-500, ...).
  *   - App appearance (this file) and reading appearance (--page-*, set by the
  *     reader on its own element) are independent. Neither reads the other.
- *   - Contrast: body text on its surface is at least 4.5:1 in every theme.
+ *   - Contrast: text on its surface is at least 4.5:1 in every theme, and the edge of a
+ *     control at least 3:1. web/tests/contrast.test.ts checks it.
  */
 
 :root {
@@ -46,7 +47,7 @@
   /* ── type ────────────────────────────────────────────────────── */
   --font-display: 'Fraunces', Georgia, 'Times New Roman', serif;
   --font-ui: 'DM Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
-  --font-mono: 'Roboto Mono', ui-monospace, 'SF Mono', monospace;
+  --font-mono: ui-monospace, 'SF Mono', monospace;
 
   /* A real scale. No ad-hoc sizes in components. rem so browser font size is respected. */
   --text-overline: 0.6875rem;   /* 11px, uppercase, tracked */
@@ -112,10 +113,11 @@
 
   --text: var(--mist-050);
   --text-muted: var(--mist-300);
-  --text-faint: var(--mist-500);
+  --text-faint: #8496ae;
 
   --border: var(--sky-600);
   --border-subtle: var(--sky-700);
+  --border-control: #6f829b;          /* the edge of a field or a button */
   --border-accent: rgb(212 168 71 / 0.45);
 
   --accent: var(--gold-500);          /* primary actions, selection, progress */
@@ -166,13 +168,14 @@
 
   --text: #231d12;
   --text-muted: #5b5140;
-  --text-faint: #8a7f6b;
+  --text-faint: #6a604b;
 
   --border: #d9cdb2;
   --border-subtle: #e7dec9;
+  --border-control: #857a64;
   --border-accent: rgb(150 110 20 / 0.5);
 
-  --accent: #8a6410;
+  --accent: #7d5a0c;
   --accent-strong: #6e4f0a;
   --on-accent: #fffaf0;
   --accent-soft: #3a2f1a;
@@ -186,8 +189,8 @@
   --glow-warm: rgb(138 100 16 / 0.12);
   --ambient-rate: 0;
 
-  --success: #2f7d57;
-  --warning: #8a6410;
+  --success: #25694a;
+  --warning: #7d5a0c;
   --danger: #a8404d;
 
   --shadow-raised: 0 6px 20px rgb(60 45 15 / 0.14);
