@@ -18,6 +18,13 @@
 		children: Snippet;
 	} = $props();
 
+	let element: HTMLElement | undefined = $state();
+
+	// A form that closes gives the focus back to the button that opened it.
+	export function focus() {
+		element?.focus();
+	}
+
 	function press(event: MouseEvent) {
 		if (busy) {
 			// A button with "disabled" would lose the focus of the keyboard. This one keeps it, so the press is stopped here. Otherwise it would send its form.
@@ -30,11 +37,11 @@
 </script>
 
 {#if href !== undefined}
-	<a class={kind} {href} {onclick}>
+	<a class={kind} {href} {onclick} bind:this={element}>
 		{@render children()}
 	</a>
 {:else}
-	<button class={kind} {type} aria-disabled={busy || undefined} onclick={press}>
+	<button class={kind} {type} aria-disabled={busy || undefined} onclick={press} bind:this={element}>
 		{@render children()}
 	</button>
 {/if}

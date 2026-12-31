@@ -12,7 +12,8 @@
 		hint,
 		error,
 		value = $bindable(),
-		required = false
+		required = false,
+		suggestions
 	}: {
 		label: string;
 		name: string;
@@ -22,6 +23,8 @@
 		error?: string;
 		value: string;
 		required?: boolean;
+		// Words that the browser offers while somebody types.
+		suggestions?: string[];
 	} = $props();
 
 	const hintId = id + '-hint';
@@ -45,6 +48,7 @@
 			type={type === 'password' && shown ? 'text' : type}
 			{autocomplete}
 			{required}
+			list={suggestions && id + '-list'}
 			autocapitalize="none"
 			spellcheck={false}
 			aria-describedby={describedBy}
@@ -52,6 +56,13 @@
 			bind:this={input}
 			bind:value
 		/>
+		{#if suggestions}
+			<datalist id={id + '-list'}>
+				{#each suggestions as word (word)}
+					<option value={word}></option>
+				{/each}
+			</datalist>
+		{/if}
 		{#if type === 'password'}
 			<button type="button" aria-label="Show password" aria-pressed={shown} onclick={() => (shown = !shown)}>
 				<Icon name={shown ? 'eye-off' : 'eye'} />

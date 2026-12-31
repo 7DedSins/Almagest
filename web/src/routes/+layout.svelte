@@ -4,6 +4,7 @@
 	import { live } from '#lib/api/live.svelte.js';
 	import { forgetPages } from '#lib/api/pages.svelte.js';
 	import { session } from '#lib/api/session.svelte.js';
+	import { search } from '#lib/books/search.svelte.js';
 	import { libraries } from '#lib/library/libraries.svelte.js';
 	import Button from '#lib/ui/Button.svelte';
 	import Icon from '#lib/ui/Icon.svelte';
@@ -41,6 +42,7 @@
 				// Nothing of this person may be left for the next one at this computer.
 				libraries.forget();
 				forgetPages();
+				search.forget();
 			}
 		});
 	});

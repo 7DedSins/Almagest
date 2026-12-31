@@ -92,7 +92,7 @@
 
 	<div class="browser">
 		{#if !library && list && list.length > 1}
-			<nav class="libraries" aria-label="Libraries">
+			<nav class="links libraries" aria-label="Libraries">
 				{#each list as entry (entry.id)}
 					<a href={resolve('/library/[id]', { id: entry.id })}>{entry.name}</a>
 				{/each}
@@ -106,6 +106,13 @@
 					<Button busy={libraries.busy} onclick={() => libraries.refresh()}>Try again</Button>
 				{/snippet}
 			</Notice>
+		{/if}
+
+		{#if !library}
+			<nav class="links" aria-label="Lists">
+				<a href={resolve('/authors')}>Authors</a>
+				<a href={resolve('/series')}>Series list</a>
+			</nav>
 		{/if}
 
 		<div class="choices">
@@ -147,14 +154,14 @@
 		gap: var(--space-4);
 	}
 
-	.libraries, .choices, .sort {
+	.links, .choices, .sort {
 		display: flex;
 		flex-wrap: wrap;
 		align-items: center;
 		gap: var(--space-2);
 	}
 
-	.libraries a {
+	.links a {
 		display: inline-flex;
 		align-items: center;
 		min-height: var(--tap-min);
