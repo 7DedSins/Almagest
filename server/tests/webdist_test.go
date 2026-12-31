@@ -25,6 +25,12 @@ const (
 	notFound  = "404 page not found\n"
 )
 
+// webAssets finds the scripts and styles in a page, for example "./_app/immutable/entry/start.D4vz.js".
+var webAssets = regexp.MustCompile(`(?:\./|/)_app/[^\s"'<>?#]+`)
+
+// webdistHandler serves the real pages that are built into the program.
+var webdistHandler = webdist.Handler
+
 func webSite() fstest.MapFS {
 	return fstest.MapFS{
 		"index.html":              {Data: []byte(startHTML)},
@@ -277,8 +283,6 @@ func TestWebdistEmbeddedBuild(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	assets := regexp.MustCompile(`(?:\./|/)_app/[^\s"'<>?#]+`)
-
 	for _, path := range []string{"/", "/library/1"} {
 		t.Run(path, func(t *testing.T) {
 			w := webRequest(h, http.MethodGet, path)
@@ -292,7 +296,7 @@ func TestWebdistEmbeddedBuild(t *testing.T) {
 				t.Error("fallback HTML has no root-relative immutable asset reference")
 			}
 
-			refs := assets.FindAllString(body, -1)
+			refs := webAssets.FindAllString(body, -1)
 
 			if len(refs) == 0 {
 				t.Fatal("HTML has no asset references")
