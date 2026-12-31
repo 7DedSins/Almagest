@@ -265,6 +265,129 @@ paths:
         "403": {$ref: '#/components/responses/Refused'}
         "404": {$ref: '#/components/responses/NotFound'}
         "500": {$ref: '#/components/responses/Internal'}
+  /api/v1/users:
+    get:
+      operationId: listUsers
+      summary: List accounts
+      tags: [Accounts]
+      x-almagest-access: Owner
+      responses:
+        "200":
+          description: Owners come first, then readers. Names are sorted without looking at capitals.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: {type: array, items: {$ref: '#/components/schemas/Account'}}
+        "401": {$ref: '#/components/responses/Unauthorized'}
+        "403": {$ref: '#/components/responses/Refused'}
+        "500": {$ref: '#/components/responses/Internal'}
+    post:
+      operationId: addReader
+      summary: Add a reader
+      tags: [Accounts]
+      x-almagest-access: Owner
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username]
+              properties:
+                username: {type: string}
+      responses:
+        "201":
+          description: The reader was added. The password is shown only in this answer.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/NewAccount'}
+        "400": {$ref: '#/components/responses/BadRequest'}
+        "401": {$ref: '#/components/responses/Unauthorized'}
+        "403": {$ref: '#/components/responses/Refused'}
+        "409": {$ref: '#/components/responses/UsernameUsed'}
+        "413": {$ref: '#/components/responses/TooLarge'}
+        "415": {$ref: '#/components/responses/NotJSON'}
+        "422": {$ref: '#/components/responses/Unprocessable'}
+        "500": {$ref: '#/components/responses/Internal'}
+  /api/v1/users/{id}:
+    patch:
+      operationId: editReader
+      summary: Block or unblock a reader
+      description: Blocking ends all sign-ins and keeps all saved places. Send false to let the reader sign in again.
+      tags: [Accounts]
+      x-almagest-access: Owner
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [blocked]
+              properties:
+                blocked: {type: boolean}
+      responses:
+        "200":
+          description: The reader with the requested block setting.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Account'}
+        "400": {$ref: '#/components/responses/BadRequest'}
+        "401": {$ref: '#/components/responses/Unauthorized'}
+        "403": {$ref: '#/components/responses/Refused'}
+        "404": {$ref: '#/components/responses/NotFound'}
+        "409": {$ref: '#/components/responses/NotReader'}
+        "413": {$ref: '#/components/responses/TooLarge'}
+        "415": {$ref: '#/components/responses/NotJSON'}
+        "500": {$ref: '#/components/responses/Internal'}
+    delete:
+      operationId: deleteReader
+      summary: Delete a blocked reader
+      description: This deletes the account and all saved places of this reader for ever.
+      tags: [Accounts]
+      x-almagest-access: Owner
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string}
+      responses:
+        "204": {description: The reader was deleted.}
+        "401": {$ref: '#/components/responses/Unauthorized'}
+        "403": {$ref: '#/components/responses/Refused'}
+        "404": {$ref: '#/components/responses/NotFound'}
+        "409": {$ref: '#/components/responses/DeleteReaderConflict'}
+        "500": {$ref: '#/components/responses/Internal'}
+  /api/v1/users/{id}/password:
+    post:
+      operationId: newReaderPassword
+      summary: Give a reader a new password
+      description: This ends all sign-ins of the reader. A blocked reader stays blocked.
+      tags: [Accounts]
+      x-almagest-access: Owner
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string}
+      responses:
+        "200":
+          description: The password is shown only in this answer.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/NewAccount'}
+        "401": {$ref: '#/components/responses/Unauthorized'}
+        "403": {$ref: '#/components/responses/Refused'}
+        "404": {$ref: '#/components/responses/NotFound'}
+        "409": {$ref: '#/components/responses/NotReader'}
+        "500": {$ref: '#/components/responses/Internal'}
   /api/v1/home:
     get:
       operationId: getHome
@@ -867,6 +990,21 @@ components:
       content:
         application/problem+json:
           schema: {$ref: '#/components/schemas/Problem'}
+    UsernameUsed:
+      description: "username-used: this name belongs to an account, even if that account is blocked or uses other capitals."
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+    NotReader:
+      description: "not-a-reader: this account belongs to an owner."
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+    DeleteReaderConflict:
+      description: "not-blocked: block the reader first. not-a-reader: this account belongs to an owner."
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
     ManageConflict:
       description: "folder-used: a library of the same kind has this folder, one in it or one around it. from-file: the library is in the settings file and can only be changed there."
       content:
@@ -962,6 +1100,9 @@ components:
             - urn:almagest:problem:too-large
             - urn:almagest:problem:not-json
             - urn:almagest:problem:bad-username
+            - urn:almagest:problem:username-used
+            - urn:almagest:problem:not-blocked
+            - urn:almagest:problem:not-a-reader
             - urn:almagest:problem:bad-password
             - urn:almagest:problem:csrf-needed
             - urn:almagest:problem:not-allowed
@@ -991,6 +1132,21 @@ components:
         id: {type: string}
         username: {type: string}
         role: {type: string, enum: [owner, reader]}
+    Account:
+      type: object
+      required: [id, username, role, createdAt, blocked]
+      properties:
+        id: {type: string}
+        username: {type: string}
+        role: {type: string, enum: [owner, reader]}
+        createdAt: {type: string, format: date-time}
+        blocked: {type: boolean}
+    NewAccount:
+      type: object
+      required: [user, password]
+      properties:
+        user: {$ref: '#/components/schemas/Account'}
+        password: {type: string, description: The password is shown only in this answer.}
     Credential:
       type: object
       required: [id, kind, label, createdAt, lastUsedAt, expiresAt]

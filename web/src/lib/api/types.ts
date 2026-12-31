@@ -1,5 +1,13 @@
 // Made from server/internal/api/openapi.yaml by TestWebTypes in server/tests. Do not change it by hand.
 
+export type Account = {
+	blocked: boolean;
+	createdAt: string;
+	id: string;
+	role: 'owner' | 'reader';
+	username: string;
+};
+
 export type ActiveScan = {
 	done: number;
 	folderId: string;
@@ -141,11 +149,16 @@ export type Named = {
 	name: string;
 };
 
+export type NewAccount = {
+	password: string;
+	user: Account;
+};
+
 export type Problem = {
 	detail: string;
 	status: number;
 	title: string;
-	type: 'urn:almagest:problem:bad-query' | 'urn:almagest:problem:bad-cursor' | 'urn:almagest:problem:bad-request' | 'urn:almagest:problem:bad-series' | 'urn:almagest:problem:setup-needed' | 'urn:almagest:problem:sign-in-needed' | 'urn:almagest:problem:wrong-code' | 'urn:almagest:problem:proxy-not-trusted' | 'urn:almagest:problem:method-not-allowed' | 'urn:almagest:problem:setup-done' | 'urn:almagest:problem:too-large' | 'urn:almagest:problem:not-json' | 'urn:almagest:problem:bad-username' | 'urn:almagest:problem:bad-password' | 'urn:almagest:problem:csrf-needed' | 'urn:almagest:problem:not-allowed' | 'urn:almagest:problem:wrong-password' | 'urn:almagest:problem:too-many-tries' | 'urn:almagest:problem:not-found' | 'urn:almagest:problem:bad-label' | 'urn:almagest:problem:bad-kind' | 'urn:almagest:problem:bad-name' | 'urn:almagest:problem:folder-place' | 'urn:almagest:problem:folder-missing' | 'urn:almagest:problem:folder-used' | 'urn:almagest:problem:from-file' | 'urn:almagest:problem:storage-off' | 'urn:almagest:problem:too-many-lines' | 'urn:almagest:problem:internal' | 'urn:almagest:problem:bad-accept' | 'urn:almagest:problem:scan-running' | 'urn:almagest:problem:scan-not-running';
+	type: 'urn:almagest:problem:bad-query' | 'urn:almagest:problem:bad-cursor' | 'urn:almagest:problem:bad-request' | 'urn:almagest:problem:bad-series' | 'urn:almagest:problem:setup-needed' | 'urn:almagest:problem:sign-in-needed' | 'urn:almagest:problem:wrong-code' | 'urn:almagest:problem:proxy-not-trusted' | 'urn:almagest:problem:method-not-allowed' | 'urn:almagest:problem:setup-done' | 'urn:almagest:problem:too-large' | 'urn:almagest:problem:not-json' | 'urn:almagest:problem:bad-username' | 'urn:almagest:problem:username-used' | 'urn:almagest:problem:not-blocked' | 'urn:almagest:problem:not-a-reader' | 'urn:almagest:problem:bad-password' | 'urn:almagest:problem:csrf-needed' | 'urn:almagest:problem:not-allowed' | 'urn:almagest:problem:wrong-password' | 'urn:almagest:problem:too-many-tries' | 'urn:almagest:problem:not-found' | 'urn:almagest:problem:bad-label' | 'urn:almagest:problem:bad-kind' | 'urn:almagest:problem:bad-name' | 'urn:almagest:problem:folder-place' | 'urn:almagest:problem:folder-missing' | 'urn:almagest:problem:folder-used' | 'urn:almagest:problem:from-file' | 'urn:almagest:problem:storage-off' | 'urn:almagest:problem:too-many-lines' | 'urn:almagest:problem:internal' | 'urn:almagest:problem:bad-accept' | 'urn:almagest:problem:scan-running' | 'urn:almagest:problem:scan-not-running';
 };
 
 export type ScanRun = {
@@ -247,6 +260,11 @@ export const addresses = {
 	searchCatalog: 'POST /api/v1/search',
 	listSeries: 'GET /api/v1/series',
 	listShelf: 'GET /api/v1/shelf',
+	listUsers: 'GET /api/v1/users',
+	addReader: 'POST /api/v1/users',
+	deleteReader: 'DELETE /api/v1/users/{id}',
+	editReader: 'PATCH /api/v1/users/{id}',
+	newReaderPassword: 'POST /api/v1/users/{id}/password',
 } as const;
 
 // What each address wants and answers.
@@ -321,4 +339,15 @@ export type Operations = {
 	}; answer: SearchResult };
 	listSeries: { query?: { library?: string; after?: string; limit?: number }; answer: GroupPage };
 	listShelf: { query?: { library?: string; order?: 'title' | 'added'; after?: string; limit?: number }; answer: ShelfPage };
+	listUsers: { answer: {
+		items: Array<Account>;
+	} };
+	addReader: { body: {
+		username: string;
+	}; answer: NewAccount };
+	deleteReader: { path: { id: string }; answer: undefined };
+	editReader: { path: { id: string }; body: {
+		blocked: boolean;
+	}; answer: Account };
+	newReaderPassword: { path: { id: string }; answer: NewAccount };
 };
