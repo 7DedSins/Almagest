@@ -13,7 +13,9 @@ import (
 
 // TestSomebodyWaitingGoesFirst checks that a download does not stand behind a scan.
 func TestSomebodyWaitingGoesFirst(t *testing.T) {
-	for _, leaves := range []bool{false, true} {
+	// Who wakes first is up to Go, so one round could be right by luck. 40 rounds are not.
+	for round := range 40 {
+		leaves := round%2 == 1
 		synctest.Test(t, func(t *testing.T) {
 			gate := mustDoor(t, testLimits(1)).Source(newFakeSource())
 			release := make(chan struct{})
@@ -42,14 +44,18 @@ func TestSomebodyWaitingGoesFirst(t *testing.T) {
 			}
 
 			ask(t.Context(), "scan running", release)
-
-			for range 10 {
-				ask(t.Context(), "scan next", nil)
+			scans := func() {
+				for range 5 {
+					ask(t.Context(), "scan next", nil)
+				}
 			}
 
+			// The person stands in the middle of the line, so that neither the first nor the last to wait goes first by luck.
+			scans()
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			ask(mountio.Waiting(ctx), "person", nil)
+			scans()
 
 			// Whoever gives up must not keep the scan out.
 			if leaves {
