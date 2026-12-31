@@ -400,13 +400,16 @@ paths:
       x-almagest-access: SignedIn
       responses:
         "200":
-          description: Recent books and libraries with storage state.
+          description: |-
+            Recent books and libraries with storage state. continue has the books that the caller is reading, the one that was read last
+            first, at most 20.
           content:
             application/json:
               schema:
                 type: object
-                required: [newest, libraries]
+                required: [continue, newest, libraries]
                 properties:
+                  continue: {type: array, items: {$ref: '#/components/schemas/Continue'}}
                   newest: {type: array, items: {$ref: '#/components/schemas/BookSummary'}}
                   libraries: {type: array, items: {$ref: '#/components/schemas/Library'}}
         "400": {$ref: '#/components/responses/BadQuery'}
@@ -937,6 +940,122 @@ paths:
         "500": {$ref: '#/components/responses/Internal'}
         "503": {$ref: '#/components/responses/StorageOff'}
         "507": {$ref: '#/components/responses/NoSpace'}
+  /api/v1/editions/{id}/progress:
+    get:
+      operationId: getProgress
+      summary: Ask for the caller's place in one edition
+      description: An edition is one form of a book, such as its EPUB. Its id is in the book. Every person has an own place.
+      tags: [Reading]
+      x-almagest-access: SignedIn
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      responses:
+        "200":
+          description: The saved place. Without one, locator is null and version is 0.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Place'}
+              example: {locator: {href: "chapter3.xhtml", type: "application/xhtml+xml", locations: {progression: 0.42}}, totalProgression: 0.31, version: 4, device: "My phone", updatedAt: "2026-01-02T03:04:05Z"}
+        "400": {$ref: '#/components/responses/BadQuery'}
+        "401": {$ref: '#/components/responses/Unauthorized'}
+        "403": {$ref: '#/components/responses/Refused'}
+        "404": {$ref: '#/components/responses/NotFound'}
+        "500": {$ref: '#/components/responses/Internal'}
+    put:
+      operationId: saveProgress
+      summary: Save the caller's place in one edition
+      description: |-
+        Send the version that you read last, or 0 when there was no place. When another device saved since then, nothing is written and
+        the answer is 409 newer-place with that place in current. Let the reader choose, and save again with its version. The locator is
+        a Readium Locator: href and type are needed, everything else is kept as it is. It may have at most 8 KB. The first saved place
+        turns an unread book into a book that the caller is reading.
+      tags: [Reading]
+      x-almagest-access: SignedIn
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [locator, totalProgression, baseVersion]
+              properties:
+                locator: {type: object, additionalProperties: true}
+                totalProgression: {type: number, minimum: 0, maximum: 1, description: "0.25 after a quarter of the book."}
+                baseVersion: {type: integer, minimum: 0}
+      responses:
+        "200":
+          description: The place as it is saved now.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Place'}
+        "400": {$ref: '#/components/responses/BadRequest'}
+        "401": {$ref: '#/components/responses/Unauthorized'}
+        "403": {$ref: '#/components/responses/Refused'}
+        "404": {$ref: '#/components/responses/NotFound'}
+        "413": {$ref: '#/components/responses/TooLarge'}
+        "415": {$ref: '#/components/responses/NotJSON'}
+        "409":
+          description: "newer-place: another device saved since baseVersion. Nothing was written."
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/NewerPlace'}
+        "422":
+          description: "bad-place: the locator has no href or type or is larger than 8 KB, or a number is out of range."
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Problem'}
+        "500": {$ref: '#/components/responses/Internal'}
+  /api/v1/books/{id}/state:
+    get:
+      operationId: getBookState
+      summary: Ask what the caller says about a book
+      tags: [Reading]
+      x-almagest-access: SignedIn
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      responses:
+        "200":
+          description: Status and favourite of the caller.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/BookState'}
+        "400": {$ref: '#/components/responses/BadQuery'}
+        "401": {$ref: '#/components/responses/Unauthorized'}
+        "403": {$ref: '#/components/responses/Refused'}
+        "404": {$ref: '#/components/responses/NotFound'}
+        "500": {$ref: '#/components/responses/Internal'}
+    put:
+      operationId: saveBookState
+      summary: Set the status of a book, or make it a favourite
+      description: Send one of the two fields or both. The other one stays as it is.
+      tags: [Reading]
+      x-almagest-access: SignedIn
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                status: {type: string, enum: [UNREAD, READING, FINISHED, SET_ASIDE]}
+                favorite: {type: boolean}
+      responses:
+        "200":
+          description: Status and favourite as they are now.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/BookState'}
+        "400": {$ref: '#/components/responses/BadRequest'}
+        "401": {$ref: '#/components/responses/Unauthorized'}
+        "403": {$ref: '#/components/responses/Refused'}
+        "404": {$ref: '#/components/responses/NotFound'}
+        "413": {$ref: '#/components/responses/TooLarge'}
+        "415": {$ref: '#/components/responses/NotJSON'}
+        "500": {$ref: '#/components/responses/Internal'}
   /api/v1/events:
     get:
       operationId: streamEvents
@@ -1498,6 +1617,8 @@ components:
             - urn:almagest:problem:no-space
             - urn:almagest:problem:file-changed
             - urn:almagest:problem:file-missing
+            - urn:almagest:problem:newer-place
+            - urn:almagest:problem:bad-place
         title: {type: string}
         status: {type: integer}
         detail: {type: string}
@@ -1585,6 +1706,39 @@ components:
         ratio: {type: number, description: "Width divided by height, for example 0.66. 0 when not known."}
         colors: {type: array, items: {type: string}, description: "Three colors of the picture, for example #6a3520: the strongest, a quiet one, and one for text."}
         thumbHash: {type: string, description: "A tiny blurred copy to show while the picture loads, as base64 (evanw/thumbhash)."}
+    Place:
+      type: object
+      required: [locator, totalProgression, version, device, updatedAt]
+      properties:
+        locator: {type: object, additionalProperties: true, nullable: true, description: "The Locator as it was saved. null without a place."}
+        totalProgression: {type: number}
+        version: {type: integer, description: "Goes up by 1 with each save. 0 without a place."}
+        device: {type: string, description: "The name of the sign-in that saved it."}
+        updatedAt: {type: string, format: date-time, nullable: true}
+    NewerPlace:
+      type: object
+      required: [type, title, status, detail, current]
+      properties:
+        type: {type: string, enum: ["urn:almagest:problem:newer-place"]}
+        title: {type: string}
+        status: {type: integer}
+        detail: {type: string}
+        current: {$ref: '#/components/schemas/Place'}
+    BookState:
+      type: object
+      required: [status, favorite, startedAt, finishedAt]
+      properties:
+        status: {type: string, enum: [UNREAD, READING, FINISHED, SET_ASIDE]}
+        favorite: {type: boolean}
+        startedAt: {type: string, format: date-time, nullable: true}
+        finishedAt: {type: string, format: date-time, nullable: true}
+    Continue:
+      type: object
+      required: [book, editionId, totalProgression]
+      properties:
+        book: {$ref: '#/components/schemas/BookSummary'}
+        editionId: {type: string, nullable: true, description: "The edition that was read last. null when no place was saved."}
+        totalProgression: {type: number}
     BookSummary:
       type: object
       required: [id, libraryId, title, subtitle, authors, series, cover, formats, addedAt, missing]

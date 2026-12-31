@@ -16,6 +16,9 @@ download them. Books cannot be read in the browser yet.
 - **E-reader apps** can browse and download your library through OPDS, at `/opds/v1.2/catalog`. They sign in with an
   app password that you make under Settings, Your devices. It opens the catalog and nothing else. There is no search
   in the catalog, so that searched words never stand in an address.
+- **Reading places for apps.** An app can save where a person is in a book, the status and a favourite, over the
+  API. When another device saved a newer place, nothing is overwritten and the app is told. The web page does not
+  show them yet.
 - The web page leads you through the first start: the code from `almagest setup`, your account, the folder
   with your books, and the first scan while you watch. It works on a phone, on a tablet, with the keyboard
   only, and with large text.

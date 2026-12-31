@@ -158,6 +158,9 @@ func tsType(t *testing.T, ref *openapi3.SchemaRef, indent string) string {
 		text = "Array<" + tsType(t, schema.Items, indent) + ">"
 	case schema.Type.Is("object") && len(schema.Properties) != 0:
 		text = tsObject(t, schema, indent)
+	// An object with any fields, such as a Locator.
+	case schema.Type.Is("object") && schema.AdditionalProperties.Has != nil && *schema.AdditionalProperties.Has:
+		text = "Record<string, unknown>"
 	case schema.Type.Is("object") && schema.AdditionalProperties.Schema != nil:
 		text = "Record<string, " + tsType(t, schema.AdditionalProperties.Schema, indent) + ">"
 	case schema.Type.Is("string"), schema.Type.Is("boolean"):

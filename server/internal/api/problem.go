@@ -32,6 +32,8 @@ var (
 	proxyNotTrusted  = newProblem(403, "proxy-not-trusted", "Unknown reverse proxy", "This request came through a reverse proxy that is not in the setting server.trusted_proxies. The log of the server shows its address.")
 	methodNotAllowed = newProblem(405, "method-not-allowed", "Wrong method", "The Allow header of this answer has the methods that work here.")
 	setupDone        = newProblem(409, "setup-done", "This server already has an account", "The setup works only once.")
+	newerPlace       = newProblem(409, "newer-place", "The saved place has changed", "Read the current place and use its version when saving again.")
+	badPlace         = newProblem(422, "bad-place", "This reading place is not possible", "Send a locator with href and type and at most 8192 bytes, a progression between 0 and 1, and a version of 0 or more.")
 	tooLarge         = newProblem(413, "too-large", "The request is too large", "At most 16 KB are allowed here.")
 	notJSON          = newProblem(415, "not-json", "The request is not JSON", "Send JSON with the header Content-Type: application/json.")
 	badUsername      = newProblem(422, "bad-username", "This user name is not possible", account.ErrUsername.Error()+".")
