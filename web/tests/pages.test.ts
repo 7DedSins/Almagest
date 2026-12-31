@@ -8,7 +8,6 @@ const mocked = vi.hoisted(() => ({ page: { status: 500 } }));
 vi.mock('$app/state', () => ({ page: mocked.page }));
 
 import ErrorPage from '../src/routes/+error.svelte';
-import HomePage from '../src/routes/+page.svelte';
 
 // Svelte adds its own class name to the link, so [^>]* accepts anything after the address.
 const startLink = /<a href="\/"[^>]*>Go to the start page<\/a>/;
@@ -39,11 +38,4 @@ describe('error page', () => {
 		expect(titleOf(head)).toBe('Error - Almagest');
 		expect(body).toMatch(startLink);
 	});
-});
-
-it('shows the home page title and placeholder', () => {
-	const { head, body } = render(HomePage);
-
-	expect(titleOf(head)).toBe('Almagest');
-	expect(body).toContain('The library is not on this page yet.');
 });

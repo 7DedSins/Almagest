@@ -9,7 +9,7 @@
 	<title>{notFound ? 'Not found - Almagest' : 'Error - Almagest'}</title>
 </svelte:head>
 
-<main>
+<div class="error-page">
 	<p class="overline">Almagest</p>
 	{#if notFound}
 		<h1>There is nothing at this address.</h1>
@@ -19,14 +19,11 @@
 		<p class="muted">Try again in a moment.</p>
 	{/if}
 	<a href={resolve('/')}>Go to the start page</a>
-</main>
+</div>
 
 <style>
-	main {
-		box-sizing: border-box;
-		min-height: 100vh;
-		padding: var(--gutter);
-		background: var(--bg-gradient);
+	.error-page {
+		overflow-wrap: anywhere;
 	}
 
 	.overline {
@@ -59,12 +56,8 @@
 		display: inline-flex;
 		align-items: center;
 		min-height: var(--tap-min);
+		min-width: var(--tap-min);
 		margin-top: var(--space-3);
 		color: var(--link);
-	}
-
-	a:focus-visible {
-		outline: 2px solid var(--focus-ring);
-		outline-offset: var(--space-1);
 	}
 </style>
