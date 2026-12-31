@@ -541,6 +541,37 @@ paths:
         "403": {$ref: '#/components/responses/Refused'}
         "404": {$ref: '#/components/responses/NotFound'}
         "500": {$ref: '#/components/responses/Internal'}
+  /api/v1/shelf:
+    get:
+      operationId: listShelf
+      summary: List shelf cards
+      description: A card shows a series with at least two visible books or a book that stands alone. Pass the id of a card as after to read the cards that follow it.
+      tags: [Library]
+      x-almagest-access: SignedIn
+      parameters:
+        - {name: library, in: query, description: Only this library., schema: {type: string}}
+        - {name: order, in: query, description: "By title or series name by default. added puts the newest first.", schema: {type: string, enum: [title, added]}}
+        - {name: after, in: query, description: The id of a card. Use the value of next from the page before., schema: {type: string}}
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 50}}
+      responses:
+        "200":
+          description: A page of shelf cards. Save next and send it as after.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ShelfPage'}
+              example:
+                items:
+                  - id: "s:series_demo"
+                    series: {id: series_demo, name: "Orchard Tales"}
+                    books: 2
+                    book: {id: book_demo, libraryId: lib_demo, title: "The Glass Orchard", subtitle: "", authors: [{id: author_demo, name: "Mira Vale"}], series: [{id: series_demo, name: "Orchard Tales", number: "1"}], cover: null, formats: [EPUB], addedAt: "2026-01-02T03:04:05Z", missing: false}
+                next: null
+                sources: [{id: src_demo, libraryId: lib_demo, state: OK, lastGoodScanAt: "2026-01-02T03:04:05Z"}]
+        "400": {$ref: '#/components/responses/BadQuery'}
+        "401": {$ref: '#/components/responses/Unauthorized'}
+        "403": {$ref: '#/components/responses/Refused'}
+        "404": {$ref: '#/components/responses/NotFound'}
+        "500": {$ref: '#/components/responses/Internal'}
   /api/v1/books/{id}:
     get:
       operationId: getBook
@@ -1041,6 +1072,25 @@ components:
       required: [items, next, sources]
       properties:
         items: {type: array, items: {$ref: '#/components/schemas/BookSummary'}}
+        next: {type: string, nullable: true}
+        sources: {type: array, items: {$ref: '#/components/schemas/Source'}}
+    ShelfCard:
+      type: object
+      required: [id, series, books, book]
+      properties:
+        id: {type: string, description: "Starts with s: for a series or b: for a book."}
+        series:
+          nullable: true
+          description: "null when the book stands alone."
+          allOf:
+            - {$ref: '#/components/schemas/Named'}
+        books: {type: integer, minimum: 1, description: The number of visible books on this card.}
+        book: {$ref: '#/components/schemas/BookSummary'}
+    ShelfPage:
+      type: object
+      required: [items, next, sources]
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/ShelfCard'}}
         next: {type: string, nullable: true}
         sources: {type: array, items: {$ref: '#/components/schemas/Source'}}
     GroupPage:

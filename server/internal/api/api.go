@@ -112,6 +112,7 @@ func (s *Server) Routes() []Route {
 		{"GET", "/api/v1/events", SignedIn, s.eventLine},
 		{"DELETE", "/api/v1/scans/running", Owner, s.stopScan},
 		{"GET", "/api/v1/books", SignedIn, s.books},
+		{"GET", "/api/v1/shelf", SignedIn, s.shelf},
 		{"GET", "/api/v1/books/{id}", SignedIn, s.book},
 		{"GET", "/api/v1/authors", SignedIn, s.groups((*store.Catalog).Authors)},
 		{"GET", "/api/v1/series", SignedIn, s.groups((*store.Catalog).SeriesList)},

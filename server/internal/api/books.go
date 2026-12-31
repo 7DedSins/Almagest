@@ -241,6 +241,51 @@ func (s *Server) books(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+type shelfCardJSON struct {
+	ID     string      `json:"id"`
+	Series *namedJSON  `json:"series"`
+	Books  int         `json:"books"`
+	Book   summaryJSON `json:"book"`
+}
+
+// shelf is GET /api/v1/shelf. It gives one card for each series with at least two visible books and for each book that stands alone.
+func (s *Server) shelf(w http.ResponseWriter, r *http.Request) {
+	values, limit, ok := readPage(w, r, "library", "order")
+
+	if !ok {
+		return
+	}
+
+	q := store.ShelfQuery{LibraryID: values.Get("library"), Order: values.Get("order"), After: values.Get("after"), Limit: limit}
+	cards, next, err := s.options.Catalog.Shelf(r.Context(), q)
+
+	if !s.catalogOK(w, r, err) {
+		return
+	}
+
+	sources, err := s.options.Catalog.AllSources(r.Context(), q.LibraryID)
+
+	if !s.catalogOK(w, r, err) {
+		return
+	}
+
+	items := make([]shelfCardJSON, 0, len(cards))
+
+	for _, card := range cards {
+		item := shelfCardJSON{ID: card.ID, Books: card.Books, Book: describeSummary(card.Book)}
+
+		if card.Series != nil {
+			item.Series = &namedJSON{card.Series.ID, card.Series.Name}
+		}
+
+		items = append(items, item)
+	}
+
+	writeJSON(w, http.StatusOK, "application/json", map[string]any{
+		"items": items, "next": nextID(next), "sources": describeSources(r, sources),
+	})
+}
+
 // book is GET /api/v1/books/{id}.
 func (s *Server) book(w http.ResponseWriter, r *http.Request) {
 	if _, ok := readQuery(w, r); !ok {

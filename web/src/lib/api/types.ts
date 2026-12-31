@@ -173,6 +173,19 @@ export type Series = {
 	number: string;
 };
 
+export type ShelfCard = {
+	book: BookSummary;
+	books: number;
+	id: string;
+	series: Named | null;
+};
+
+export type ShelfPage = {
+	items: Array<ShelfCard>;
+	next: string | null;
+	sources: Array<Source>;
+};
+
 export type SignIn = {
 	credential: Credential;
 	user: User;
@@ -231,6 +244,7 @@ export const addresses = {
 	stopScan: 'DELETE /api/v1/scans/running',
 	searchCatalog: 'POST /api/v1/search',
 	listSeries: 'GET /api/v1/series',
+	listShelf: 'GET /api/v1/shelf',
 } as const;
 
 // What each address wants and answers.
@@ -297,4 +311,5 @@ export type Operations = {
 		text: string;
 	}; answer: SearchResult };
 	listSeries: { query?: { library?: string; after?: string; limit?: number }; answer: GroupPage };
+	listShelf: { query?: { library?: string; order?: 'title' | 'added'; after?: string; limit?: number }; answer: ShelfPage };
 };
