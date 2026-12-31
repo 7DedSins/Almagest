@@ -34,12 +34,30 @@ function browserLabel(): string {
 }
 
 // Session knows whether somebody is signed in. The cookie itself is invisible to scripts, so only the server can tell.
+// The browser remembers only yes or no, so the hint is still there after a reload. The password itself is never kept.
+const markKey = 'almagest-made-password';
+
+function readMark(): boolean {
+	try {
+		return localStorage.getItem(markKey) !== null;
+	} catch {
+		// Some browsers allow no saved data.
+		return false;
+	}
+}
+
 class Session {
 	state = $state<State>('starting');
 	user = $state<User | null>(null);
+	// True after a sign-in with a password that Almagest made.
+	#made = $state(readMark());
 
 	constructor() {
 		onSignInNeeded((kind) => this.#forget(kind === 'setup-needed' ? 'setup' : 'signed-out'));
+	}
+
+	get passwordIsMade(): boolean {
+		return this.#made;
 	}
 
 	get isOwner(): boolean {
@@ -72,6 +90,13 @@ class Session {
 	async signIn(username: string, password: string): Promise<void> {
 		const label = browserLabel();
 		this.#remember(await ask('logIn', { body: { username, password, label } }));
+		// "K7QMX-2RVTA-PLN4C-WZ3HD" has the form of such a password. Nobody chooses one like it by hand.
+		this.#mark(/^[A-Z2-7]{5}(-[A-Z2-7]{5}){3}$/.test(password));
+	}
+
+	async changePassword(oldPassword: string, newPassword: string): Promise<void> {
+		await ask('changePassword', { body: { oldPassword, newPassword } });
+		this.#mark(false);
 	}
 
 	async setUp(code: string, username: string, password: string): Promise<void> {
@@ -107,6 +132,20 @@ class Session {
 		this.#forget('signed-out');
 	}
 
+	#mark(made: boolean): void {
+		this.#made = made;
+
+		try {
+			if (made) {
+				localStorage.setItem(markKey, 'yes');
+			} else {
+				localStorage.removeItem(markKey);
+			}
+		} catch {
+			// Then the hint is there until the next reload.
+		}
+	}
+
 	#remember(signIn: SignIn): void {
 		this.user = signIn.user;
 		this.state = 'signed-in';
@@ -114,6 +153,7 @@ class Session {
 
 	#forget(state: Exclude<State, 'starting' | 'signed-in'>): void {
 		this.user = null;
+		this.#mark(false);
 		this.state = state;
 	}
 }

@@ -20,6 +20,10 @@ page is being built, and books cannot be opened yet.
   or in a log.
 - You can set the series of a book by hand, also for PDF and MOBI files. A scan does not change it again, and your
   files stay as they are.
+- Accounts for other readers. Almagest makes the password and shows it once. A reader sees all libraries and nothing
+  about the server. You can block a reader and undo it, with all places in the books kept, or delete the account.
+- Pages for your libraries, scans, devices and password. When many files are gone at once, the page asks you before
+  anything changes.
 - Four themes: dark blue, black, light, or like your device.
 - One image for amd64 and arm64. It runs as a normal user, never as root.
 - `docker compose up -d` starts it. `compose.hardened.yaml` is a stricter way, for a server

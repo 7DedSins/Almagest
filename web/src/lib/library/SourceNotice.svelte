@@ -1,6 +1,9 @@
 <script lang="ts">
+	import { resolve } from '$app/paths';
+	import { session } from '#lib/api/session.svelte.js';
 	import type { Source } from '#lib/api/types.js';
 	import { libraries } from '#lib/library/libraries.svelte.js';
+	import Button from '#lib/ui/Button.svelte';
 	import Notice from '#lib/ui/Notice.svelte';
 	import { dateTime } from '#lib/ui/words.js';
 
@@ -42,8 +45,12 @@
 	const warning = $derived(sources.some(({ state }) => state !== 'OK' && state !== 'NEVER_SCANNED'));
 </script>
 
+{#snippet look()}
+	<Button href={resolve('/settings/libraries')}>Look at the storage</Button>
+{/snippet}
+
 {#if notices.length}
-	<Notice kind={warning ? 'warning' : 'info'}>
+	<Notice kind={warning ? 'warning' : 'info'} action={session.isOwner ? look : undefined}>
 		<div class="messages">
 			{#each notices as [text, details] (text)}
 				<div>

@@ -111,7 +111,8 @@ real answers.
 |---|---|
 | A browser | is signed out after 30 days without a visit, and after one year in any case |
 | An app | stays signed in until you end it |
-| A lost phone | end it with `DELETE /api/v1/credentials/{id}`. `GET /api/v1/credentials` lists your devices |
+| A lost phone | end it under Settings, Your devices |
+| Other readers | make their accounts under Settings, Readers. They see all libraries, and nothing about the server |
 | A forgotten password | `docker compose exec almagest /almagest reset-password` prints a new one and signs all devices out |
 | Wrong passwords | after 10 in 15 minutes, that address has to wait. Devices that are signed in do not notice |
 
@@ -288,19 +289,18 @@ Only the file can have these:
 | In the file | Meaning |
 |---|---|
 | `libraries` | Your libraries, each with `id`, `kind` and `folders`. `name` is what people see. `text_files: true` also lists `.txt`, `.md` and `.html` |
-| `library_roots` | Folders below which you can make libraries over the API, without this file. Default `/library` |
+| `library_roots` | Folders below which you can make libraries in the web page, without this file. Default `/library` |
 | `storages` | Cloud and network drives, by name, with `speed` (`slow` or `fast`), `type` and `scan` |
 | `scan` | When to scan by itself: `off`, `every 6h` or `daily 02:00`. Default `off` |
 
 A library that you remove from the file is not scanned any more. Nothing about it is deleted.
 
-Libraries can also be made over the API while Almagest runs. The file wins: what is in it can only be
-changed there. A library that you remove over the API is only hidden. The same folder brings it back,
+Libraries can also be made in the web page while Almagest runs. The file wins: what is in it can only be
+changed there. A library that you remove in the page is only hidden. The same folder brings it back,
 with all its books.
 
 **A program can start a scan**, for example after new books were uploaded. Make a token that can do nothing
-else with `POST /api/v1/credentials` and `{"kind":"scan_token","label":"uploads"}`, then call
-`POST /api/v1/scans` with it.
+else under Settings, Your devices. The program then calls `POST /api/v1/scans` with it.
 
 Almagest does not start with a setting it does not know, so a typing mistake is
 not missed.

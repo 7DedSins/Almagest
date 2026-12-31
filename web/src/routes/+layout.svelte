@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { onMount, untrack, type Snippet } from 'svelte';
+	import { resolve } from '$app/paths';
 	import favicon from '#lib/assets/favicon.svg';
 	import { live } from '#lib/api/live.svelte.js';
 	import { forgetPages } from '#lib/api/pages.svelte.js';
@@ -79,6 +80,16 @@
 	<div class="frame">
 		<div class="menu"><Menu /></div>
 		<main class="content" id="content" tabindex="-1">
+			{#if session.passwordIsMade}
+				<div class="password-notice">
+					<Notice kind="info">
+						Almagest made your password. Choose one of your own, so that only you know it.
+						{#snippet action()}
+							<Button href={resolve('/settings') + '#password'}>Choose a password</Button>
+						{/snippet}
+					</Notice>
+				</div>
+			{/if}
 			{@render children()}
 		</main>
 	</div>
@@ -157,6 +168,15 @@
 		outline-offset: 2px;
 	}
 
+	/* Words for screen readers only, for example the name of the device behind the button "End". */
+	:global(.only-heard) {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		overflow: hidden;
+		clip-path: inset(50%);
+	}
+
 	:global(code) {
 		font-family: var(--font-mono);
 	}
@@ -212,6 +232,10 @@
 		padding-left: max(var(--gutter), env(safe-area-inset-left));
 		padding-right: max(var(--gutter), env(safe-area-inset-right));
 		overflow-wrap: anywhere;
+	}
+
+	.password-notice {
+		margin-bottom: var(--space-5);
 	}
 
 	.welcome {

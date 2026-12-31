@@ -134,3 +134,56 @@ describe('the end', () => {
 		expect(session.state).toBe('signed-in');
 	});
 });
+
+// A password that Almagest made has the form of a code. The person should choose an own one, and only this page knows it, for a moment.
+it.each([
+	['K7QMX-2RVTA-PLN4C-WZ3HD', true],
+	['my own long password', false],
+	['K7QMX-2RVTA-PLN4C', false]
+])('knows whether Almagest made the password %s', async (password, made) => {
+	mocked.ask.mockResolvedValueOnce(signIn);
+	await session.signIn('anna', password);
+
+	expect(session.passwordIsMade).toBe(made);
+});
+
+it('forgets it when the password was changed, and after a sign-out', async () => {
+	mocked.ask.mockResolvedValueOnce(signIn).mockResolvedValueOnce(undefined);
+	await session.signIn('anna', 'K7QMX-2RVTA-PLN4C-WZ3HD');
+	await session.changePassword('K7QMX-2RVTA-PLN4C-WZ3HD', 'my own long password');
+
+	expect(mocked.ask).toHaveBeenLastCalledWith('changePassword', { body: { oldPassword: 'K7QMX-2RVTA-PLN4C-WZ3HD', newPassword: 'my own long password' } });
+	expect(session.passwordIsMade).toBe(false);
+	mocked.ask.mockResolvedValueOnce(signIn).mockResolvedValueOnce(undefined);
+	await session.signIn('anna', 'K7QMX-2RVTA-PLN4C-WZ3HD');
+	await session.signOut();
+	expect(session.passwordIsMade).toBe(false);
+});
+
+it('keeps the hint when changing the password did not work', async () => {
+	mocked.ask.mockResolvedValueOnce(signIn).mockImplementationOnce(refuse('wrong-password', 403));
+	await session.signIn('anna', 'K7QMX-2RVTA-PLN4C-WZ3HD');
+
+	await expect(session.changePassword('x', 'my own long password')).rejects.toMatchObject({ kind: 'wrong-password' });
+	expect(session.passwordIsMade).toBe(true);
+});
+
+// After a reload the page has forgotten everything, but the hint must stay until the password is changed. Only "yes" is saved, never the password.
+it('still knows it after a reload', async () => {
+	const saved: Record<string, string> = {};
+	vi.stubGlobal('localStorage', {
+		getItem: (key: string) => saved[key] ?? null,
+		setItem: (key: string, value: string) => (saved[key] = value),
+		removeItem: (key: string) => delete saved[key]
+	});
+	mocked.ask.mockResolvedValueOnce(signIn);
+	await session.signIn('anna', 'K7QMX-2RVTA-PLN4C-WZ3HD');
+	expect(Object.values(saved)).toEqual(['yes']);
+	vi.resetModules();
+	const { session: again } = await import('../src/lib/api/session.svelte');
+	expect(again.passwordIsMade).toBe(true);
+	mocked.ask.mockResolvedValueOnce(undefined);
+	await again.changePassword('K7QMX-2RVTA-PLN4C-WZ3HD', 'my own long password');
+	expect(saved).toEqual({});
+	vi.unstubAllGlobals();
+});

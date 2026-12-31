@@ -24,7 +24,7 @@ const messages: Record<ProblemKind, string> = {
 	'wrong-password': 'The user name or the password is wrong.',
 	'too-many-tries': 'There were too many tries. Wait a few minutes before trying again.',
 	'not-found': 'This item could not be found. Open the list again to see what is there now.',
-	'bad-label': 'Almagest cannot use this label. Try a short, readable label.',
+	'bad-label': 'A name needs 1 to 100 characters.',
 	'bad-kind': 'Almagest cannot use this type. Choose one of the types shown on the page.',
 	'bad-name': 'A library needs a name with 1 to 100 characters. Enter a name and try again.',
 	'bad-series': 'A series needs a name of 1 to 200 characters. Its number can be 2 or 2.5, or empty.',

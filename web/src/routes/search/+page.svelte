@@ -56,7 +56,7 @@
 			/>
 		</form>
 		<!-- Only for screen readers. Everybody else sees the results. -->
-		<div class="status" role="status">
+		<div class="only-heard" role="status">
 			{#if result}
 				<!-- With key, two answers with the same numbers are both read aloud. -->
 				{#key result}
@@ -129,13 +129,5 @@
 
 	.hint {
 		color: var(--text-muted);
-	}
-
-	.status {
-		position: absolute;
-		width: 1px;
-		height: 1px;
-		overflow: hidden;
-		clip-path: inset(50%);
 	}
 </style>

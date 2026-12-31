@@ -8,6 +8,7 @@
 	import Shelf from '#lib/books/Shelf.svelte';
 	import FirstSteps from '#lib/library/FirstSteps.svelte';
 	import { libraries } from '#lib/library/libraries.svelte.js';
+	import { storageWords, worstState } from '#lib/library/runs.js';
 	import ScanProgress from '#lib/library/ScanProgress.svelte';
 	import SourceNotice from '#lib/library/SourceNotice.svelte';
 	import Button from '#lib/ui/Button.svelte';
@@ -26,33 +27,13 @@
 		}
 	});
 
+	// "Last scan 29 December 2026 at 21:40", or what is wrong.
 	function scanState(library: Library): string {
-		const states = library.sources.map(({ state }) => state);
+		const state = worstState(library);
+		// The times are texts of equal length, so the last one in the alphabet is the newest.
+		const latest = library.sources.map(({ lastGoodScanAt }) => lastGoodScanAt ?? '').sort().at(-1);
 
-		if (states.includes('UNREACHABLE')) {
-			return 'Storage does not answer';
-		}
-
-		if (states.includes('STALE')) {
-			return 'Many files were gone at the last scan';
-		}
-
-		if (states.includes('DEGRADED')) {
-			return 'Some folders could not be read';
-		}
-
-		if (!states.length || states.includes('NEVER_SCANNED')) {
-			return 'Not scanned yet';
-		}
-
-		const latest = library.sources.reduce((date, source) => {
-			const scanned = source.lastGoodScanAt ?? '';
-
-			return scanned > date ? scanned : date;
-		}, '');
-		const date = dateTime(latest);
-
-		return date ? 'Last scan ' + date : 'Scan complete';
+		return state === 'OK' && latest ? 'Last scan ' + dateTime(latest) : storageWords[state];
 	}
 
 	const cards = $derived(list?.map((library) => ({ ...library, state: scanState(library) })) ?? []);

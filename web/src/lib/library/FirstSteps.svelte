@@ -7,6 +7,7 @@
 	import Button from '#lib/ui/Button.svelte';
 	import Notice from '#lib/ui/Notice.svelte';
 	import AddLibrary from './AddLibrary.svelte';
+	import { worstState } from './runs';
 	import ScanProgress from './ScanProgress.svelte';
 
 	let { libraries, onchange }: { libraries: Library[]; onchange?: () => void } = $props();
@@ -16,18 +17,7 @@
 	let starting = $state<string>();
 	let scanError = $state('');
 
-	// A library can have several folders. The worst one decides what the page says.
-	function storageState(library: Library) {
-		for (const state of ['UNREACHABLE', 'STALE', 'NEVER_SCANNED', 'DEGRADED'] as const) {
-			if (library.sources.some((source) => source.state === state)) {
-				return state;
-			}
-		}
-
-		return library.sources.length ? 'OK' : 'NEVER_SCANNED';
-	}
-
-	const steps = $derived(libraries.map((library) => ({ library, state: storageState(library) })));
+	const steps = $derived(libraries.map((library) => ({ library, state: worstState(library) })));
 
 	async function scanNow(id: string) {
 		if (starting || live.scan || !session.isOwner) {

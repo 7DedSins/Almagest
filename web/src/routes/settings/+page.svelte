@@ -1,7 +1,15 @@
 <script lang="ts">
+	import { resolve } from '$app/paths';
+	import { ask } from '#lib/api/client.js';
+	import { explain } from '#lib/api/explain.js';
+	import { load } from '#lib/api/loader.svelte.js';
 	import { session } from '#lib/api/session.svelte.js';
+	import ChangePassword from '#lib/settings/ChangePassword.svelte';
+	import DeviceList from '#lib/settings/DeviceList.svelte';
+	import ScanToken from '#lib/settings/ScanToken.svelte';
 	import Button from '#lib/ui/Button.svelte';
 	import Icon from '#lib/ui/Icon.svelte';
+	import Loading from '#lib/ui/Loading.svelte';
 	import Notice from '#lib/ui/Notice.svelte';
 	import Page from '#lib/ui/Page.svelte';
 	import { theme } from '#lib/ui/theme.svelte.js';
@@ -15,6 +23,8 @@
 
 	let signingOut = $state(false);
 	let signOutFailed = $state(false);
+
+	const devices = load((signal) => ask('listCredentials', {}, signal));
 
 	// After it has worked, the frame shows the sign-in in place of this page.
 	async function signOut() {
@@ -47,6 +57,48 @@
 		<p class="muted">Your choice is kept in this browser only.</p>
 	</section>
 
+	<section aria-labelledby="password">
+		<h2 id="password">Password</h2>
+		<ChangePassword />
+	</section>
+
+	<section aria-labelledby="devices">
+		<h2 id="devices">Your devices</h2>
+		{#if devices.problem}
+			<Notice kind="danger">
+				{explain(devices.problem)}
+				{#snippet action()}
+					<Button busy={devices.busy} onclick={() => devices.run()}>Try again</Button>
+				{/snippet}
+			</Notice>
+		{:else if !devices.data}
+			<Loading />
+		{/if}
+		{#if devices.data}
+			<DeviceList items={devices.data.items} onchange={() => devices.run()} />
+		{/if}
+
+		{#if session.isOwner}
+			<ScanToken onchange={() => devices.run()} />
+		{/if}
+	</section>
+
+	{#if session.isOwner}
+		<section aria-labelledby="server">
+			<h2 id="server">This server</h2>
+			<div class="server-links">
+				<a href={resolve('/settings/libraries')}>
+					<strong>Libraries and scans</strong>
+					<span class="muted">Add folders, scan them, and see how the storage is.</span>
+				</a>
+				<a href={resolve('/settings/readers')}>
+					<strong>Readers</strong>
+					<span class="muted">Accounts for other people.</span>
+				</a>
+			</div>
+		</section>
+	{/if}
+
 	<section aria-labelledby="account">
 		<h2 id="account">Account</h2>
 		{#if session.user}
@@ -73,6 +125,31 @@
 
 	h2, p {
 		margin: 0;
+	}
+
+	.server-links {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr);
+		gap: var(--space-3);
+		width: 100%;
+		max-width: 40rem;
+	}
+
+	.server-links a {
+		display: grid;
+		gap: var(--space-1);
+		min-height: var(--tap-min);
+		min-width: var(--tap-min);
+		padding: var(--space-3);
+		border: 1px solid var(--border-control);
+		border-radius: var(--radius-md);
+		background: var(--surface);
+		color: var(--link);
+		text-decoration: none;
+	}
+
+	.server-links strong {
+		text-decoration: underline;
 	}
 
 	fieldset {

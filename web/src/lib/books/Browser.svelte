@@ -5,6 +5,7 @@
 	import { ask } from '#lib/api/client.js';
 	import { explain } from '#lib/api/explain.js';
 	import type { PageQuestion } from '#lib/api/pages.svelte.js';
+	import { session } from '#lib/api/session.svelte.js';
 	import type { Library, ShelfCard } from '#lib/api/types.js';
 	import FirstSteps from '#lib/library/FirstSteps.svelte';
 	import { libraries } from '#lib/library/libraries.svelte.js';
@@ -88,6 +89,11 @@
 <Page title={library?.name ?? 'Library'}>
 	{#snippet lead()}
 		{#if books !== undefined}{count(books, 'book')}{/if}
+	{/snippet}
+	{#snippet actions()}
+		{#if library && session.isOwner}
+			<Button href={resolve('/settings/libraries')}>Manage</Button>
+		{/if}
 	{/snippet}
 
 	<div class="browser">
