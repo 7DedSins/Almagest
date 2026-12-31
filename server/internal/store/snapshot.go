@@ -43,21 +43,11 @@ func makeSnapshot(ctx context.Context, conn *sql.Conn, path, version string) (_ 
 		}
 	}()
 
-	// A folder named "reader's books" becomes "reader''s books" inside the SQL quotes.
-	quoted := strings.ReplaceAll(filepath.ToSlash(part), "'", "''")
-
-	if _, err := conn.ExecContext(ctx, "VACUUM INTO '"+quoted+"'"); err != nil {
+	if err := vacuumInto(ctx, conn, part); err != nil {
 		return "", err
 	}
 
-	// VACUUM INTO does not flush almagest.db.snap.part. Sync does, and Windows needs a writable handle for it.
-	snapshot, err := os.OpenFile(part, os.O_RDWR, 0)
-
-	if err != nil {
-		return "", err
-	}
-
-	if err := errors.Join(snapshot.Sync(), snapshot.Close()); err != nil {
+	if err := syncDatabaseCopy(part); err != nil {
 		return "", err
 	}
 
@@ -70,6 +60,29 @@ func makeSnapshot(ctx context.Context, conn *sql.Conn, path, version string) (_ 
 	}
 
 	return snap, nil
+}
+
+// vacuumInto copies the database to a file such as almagest.db.snap.part.
+func vacuumInto(ctx context.Context, db interface {
+	ExecContext(context.Context, string, ...any) (sql.Result, error)
+}, path string) error {
+	// A folder named "reader's books" becomes "reader''s books" inside the SQL quotes.
+	quoted := strings.ReplaceAll(filepath.ToSlash(path), "'", "''")
+	_, err := db.ExecContext(ctx, "VACUUM INTO '"+quoted+"'")
+
+	return err
+}
+
+// syncDatabaseCopy flushes a copy such as almagest.db.snap.part to disk.
+func syncDatabaseCopy(path string) error {
+	// Windows needs a writable handle for Sync.
+	file, err := os.OpenFile(path, os.O_RDWR, 0)
+
+	if err != nil {
+		return err
+	}
+
+	return errors.Join(file.Sync(), file.Close())
 }
 
 // tidySnapshots keeps up to three regular files named for this database with a timestamp and migration version.

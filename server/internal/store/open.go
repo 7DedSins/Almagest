@@ -14,28 +14,13 @@ import (
 
 // Open returns the database and its path, for example "/data/db/almagest.db".
 func Open(dataDir string) (*sql.DB, string, error) {
-	// "data" depends on the start folder, so a restart elsewhere can open an empty library.
-	if !filepath.IsAbs(dataDir) {
-		return nil, "", fmt.Errorf("data folder %q must be a full path on this system. Set ALMAGEST_DATA_DIR or data.dir in the settings file to a full path", dataDir)
-	}
-
-	info, err := os.Stat(dataDir)
-
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, "", fmt.Errorf("data folder %s does not exist. Almagest does not create it because a disk or Docker volume may be missing. Create the folder or check the disk or Docker volume: %w", dataDir, err)
-	}
-
-	if err != nil {
-		return nil, "", dataDirError(dataDir, dataDir, err)
-	}
-
-	if !info.IsDir() {
-		return nil, "", fmt.Errorf("data folder %s is not a folder", dataDir)
+	if err := checkDataDir(dataDir); err != nil {
+		return nil, "", err
 	}
 
 	// Mkdir can create /data/db only. It fails if /data disappears.
 	dir := filepath.Join(dataDir, "db")
-	err = os.Mkdir(dir, 0700)
+	err := os.Mkdir(dir, 0700)
 
 	switch {
 	case errors.Is(err, fs.ErrExist):
@@ -95,16 +80,7 @@ func Open(dataDir string) (*sql.DB, string, error) {
 		}
 	}
 
-	// D:\data\db\almagest.db becomes /D:/data/db/almagest.db for the file URL.
-	urlPath := filepath.ToSlash(path)
-
-	if !strings.HasPrefix(urlPath, "/") {
-		urlPath = "/" + urlPath
-	}
-
-	// In file:///data%3F/db/almagest.db, %3F is part of the folder name.
-	// The driver cuts a plain filename at the first question mark.
-	address := url.URL{Scheme: "file", Path: urlPath}
+	address := sqliteURL(path)
 	query := url.Values{}
 	// 5000 is milliseconds, so a second writer waits up to 5 seconds instead of failing at once.
 	query.Add("_pragma", "busy_timeout(5000)")
@@ -139,6 +115,42 @@ func Open(dataDir string) (*sql.DB, string, error) {
 	}
 
 	return db, path, nil
+}
+
+// checkDataDir checks that a full data folder path such as /data already exists.
+func checkDataDir(dataDir string) error {
+	// "data" depends on the start folder, so a restart elsewhere can open an empty library.
+	if !filepath.IsAbs(dataDir) {
+		return fmt.Errorf("data folder %q must be a full path on this system. Set ALMAGEST_DATA_DIR or data.dir in the settings file to a full path", dataDir)
+	}
+
+	info, err := os.Stat(dataDir)
+
+	if errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("data folder %s does not exist. Almagest does not create it because a disk or Docker volume may be missing. Create the folder or check the disk or Docker volume: %w", dataDir, err)
+	}
+
+	if err != nil {
+		return dataDirError(dataDir, dataDir, err)
+	}
+
+	if !info.IsDir() {
+		return fmt.Errorf("data folder %s is not a folder", dataDir)
+	}
+
+	return nil
+}
+
+// sqliteURL turns a full path into a file URL so that a question mark in a folder name stays part of the path.
+func sqliteURL(path string) url.URL {
+	// D:\data\db\almagest.db becomes /D:/data/db/almagest.db.
+	urlPath := filepath.ToSlash(path)
+
+	if !strings.HasPrefix(urlPath, "/") {
+		urlPath = "/" + urlPath
+	}
+
+	return url.URL{Scheme: "file", Path: urlPath}
 }
 
 // dataDirError turns a failed file operation into a message that says how to fix it.

@@ -277,6 +277,31 @@ and set `user:` to your own numbers, for example `"1000:1000"`.
 
 If Almagest cannot use the folder, it stops and says how to fix it.
 
+### Backups
+
+Once a day, Almagest copies its database to `/data/backups` and keeps the newest 7. The database has your
+accounts, reading places and what you set by hand. Books are not in it. `backup.keep` in the settings file
+changes the number, and `0` turns the daily copy off. To make one now:
+
+```sh
+docker compose exec almagest /almagest backup
+```
+
+**The copies are on the same disk.** They help against mistakes and a damaged database, not against a dead
+disk, so copy them somewhere else too.
+
+To restore one, stop Almagest first:
+
+```sh
+docker compose stop
+docker compose run --rm almagest restore /data/backups/almagest-20270101T020000.000Z.db
+docker compose up -d
+```
+
+The database of before is kept beside the new one, with `before-restore` in its name. **A restore ends all
+sign-ins and app passwords**, because an old copy would bring back ones that you ended. Passwords stay the same.
+A reader that you blocked after the copy was made can sign in again.
+
 ### Go back after an upgrade
 
 Before an upgrade changes the database, Almagest saves a copy beside it, for
@@ -323,6 +348,7 @@ Only the file can have these:
 | `storages` | Cloud and network drives, by name, with `speed` (`slow` or `fast`), `type` and `scan` |
 | `scan` | When to scan by itself: `off`, `every 6h` or `daily 02:00`. Default `off` |
 | `cache` | Space for copies of books: `max_size` (default `4GiB`) and `min_free` (default `2GiB`) |
+| `backup` | `keep`: how many daily copies of the database stay. Default `7`, `0` for none |
 
 A library that you remove from the file is not scanned any more. Nothing about it is deleted.
 

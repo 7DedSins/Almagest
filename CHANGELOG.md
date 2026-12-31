@@ -19,6 +19,9 @@ download them. Books cannot be read in the browser yet.
 - **Reading places for apps.** An app can save where a person is in a book, the status and a favourite, over the
   API. When another device saved a newer place, nothing is overwritten and the app is told. The web page does not
   show them yet.
+- **Daily backups** of the database in `/data/backups`, the newest 7. `almagest backup` makes one at once, and
+  `almagest restore` brings one back while the server is stopped. A restore ends all sign-ins and app passwords.
+- A script for cloud drives: `scripts/refresh-then-scan.sh` makes new uploads show up and starts a scan.
 - The web page leads you through the first start: the code from `almagest setup`, your account, the folder
   with your books, and the first scan while you watch. It works on a phone, on a tablet, with the keyboard
   only, and with large text.
