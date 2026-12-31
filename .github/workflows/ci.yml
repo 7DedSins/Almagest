@@ -146,11 +146,60 @@ jobs:
                 # Each chosen test has one line such as "--- PASS: TestA (0.01s)", so none was left out.
                 test "$(grep -cE '^--- (PASS|SKIP): ' /tmp/race.log)" = "$(wc -l < /tmp/mine.txt)"
 
+    # The real program with made-up books, used by the three engines behind almost every browser. webkit is the one of iPhones.
+    # The browsers are only here. Nothing of them is in the image.
+    browser:
+        runs-on: ubuntu-latest
+        timeout-minutes: 15
+        needs: web
+        strategy:
+            fail-fast: false
+            matrix:
+                engine: [chromium, firefox, webkit]
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                persist-credentials: false
+            - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+              with:
+                node-version: 26
+                cache: npm
+                cache-dependency-path: web/package-lock.json
+            - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+              with:
+                name: page
+                path: server/internal/webdist/dist
+            - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+              with:
+                go-version-file: server/go.mod
+                cache-dependency-path: server/go.sum
+            - name: programs
+              working-directory: server
+              run: go build -o /tmp/programs/ ./cmd/almagest ./tests/madeup
+            - name: get the browser
+              working-directory: web
+              run: |
+                npm ci
+                npx playwright install --with-deps --only-shell ${{ matrix.engine }}
+            - name: browser tests
+              working-directory: web
+              env:
+                TEST_PROGRAM: /tmp/programs/almagest
+                TEST_MADEUP: /tmp/programs/madeup
+              run: npm run test:browser -- --project=${{ matrix.engine }}
+            # "npx playwright show-trace trace.zip" shows step by step what the browser saw. All books and passwords in it are made up.
+            - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+              if: failure()
+              with:
+                name: browser-${{ matrix.engine }}
+                path: web/test-results
+                retention-days: 3
+
     # main waits for the name "go". This job is green only when all the jobs in "needs" are.
     go:
         runs-on: ubuntu-latest
         timeout-minutes: 5
-        needs: [web, docs, go-tests, go-race]
+        needs: [web, docs, go-tests, go-race, browser]
         # Without always(), one red job above would skip this one, and a skipped check does not stop a merge.
         if: always()
         steps:
@@ -158,8 +207,8 @@ jobs:
               env:
                 RESULTS: ${{ join(needs.*.result, ' ') }}
               run: |
-                echo "web, docs, go-tests, go-race: $RESULTS"
-                test "$RESULTS" = "success success success success"
+                echo "web, docs, go-tests, go-race, browser: $RESULTS"
+                test "$RESULTS" = "success success success success success"
 
     # The Dockerfile builds the web app itself, so this job does not wait for the others.
     image:
