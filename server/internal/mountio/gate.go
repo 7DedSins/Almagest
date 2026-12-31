@@ -71,6 +71,7 @@ type Door struct {
 	// changed is closed and replaced at every change. Closing a channel wakes all who wait on it, and they look again.
 	changed  chan struct{}
 	active   int
+	waiting  int
 	stuck    int
 	failures int       // In a row. A good answer sets it back to 0.
 	problem  string    // The text of the last failure.
@@ -167,36 +168,44 @@ func (g *Gate) probe(ctx context.Context, _ *call) callResult {
 // enter waits until this call may go in. It returns ErrUnreachable at once when the door is closed.
 func (g *Gate) enter(ctx context.Context, kind callKind) (*call, error) {
 	d := g.door
+	priority, _ := ctx.Value(waitingKey{}).(bool)
+	queued := false
+
+	d.mu.Lock()
+	defer func() {
+		if queued {
+			d.waiting--
+			d.signal()
+		}
+
+		d.mu.Unlock()
+	}()
 
 	for {
-		d.mu.Lock()
-
 		if err := ctx.Err(); err != nil {
-			d.mu.Unlock()
 			return nil, err
 		}
 
 		if kind == closeCall {
 			// Closing a file is never refused and needs no place. Otherwise files would stay open.
-			c := g.start(kind)
-			d.mu.Unlock()
-			return c, nil
+			return g.start(kind), nil
 		}
 
 		// While a test is running, only the test itself is inside.
 		testLater := d.test != nil || time.Now().Before(d.retry)
 
 		if d.stuck >= d.limits.Stuck || d.closed && testLater {
-			err := g.refused()
-			d.mu.Unlock()
-			return nil, err
+			return nil, g.refused()
 		}
 
 		// With Parallel 4, Stuck 4 and 3 hanging calls, only 1 more may go in. So never more than 4 threads can hang.
-		if d.active < min(d.limits.Parallel, d.limits.Stuck-d.stuck) {
-			c := g.start(kind)
-			d.mu.Unlock()
-			return c, nil
+		if d.active < min(d.limits.Parallel, d.limits.Stuck-d.stuck) && (priority || d.waiting == 0) {
+			return g.start(kind), nil
+		}
+
+		if priority && !queued {
+			d.waiting++
+			queued = true
 		}
 
 		// Take the channel before unlocking. A change that happens right after Unlock closes exactly this one.
@@ -206,8 +215,9 @@ func (g *Gate) enter(ctx context.Context, kind callKind) (*call, error) {
 		select {
 		case <-changed:
 		case <-ctx.Done():
-			return nil, ctx.Err()
 		}
+
+		d.mu.Lock()
 	}
 }
 

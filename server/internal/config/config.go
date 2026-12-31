@@ -19,6 +19,8 @@ type Config struct {
 	Listen string
 	// DataDir is "/data" by default. Load does not check it. store.Open does, when the server starts.
 	DataDir string
+	// Cache sets how much disk space book copies may use.
+	Cache Cache
 	// TrustedProxies are the reverse proxies of the owner. Only they may say who the real visitor is. It is nil without a proxy.
 	TrustedProxies []netip.Prefix
 
@@ -41,6 +43,7 @@ type fileConfig struct {
 	Data struct {
 		Dir string `yaml:"dir"`
 	} `yaml:"data"`
+	Cache        fileCache              `yaml:"cache"`
 	LibraryRoots []string               `yaml:"library_roots"`
 	Libraries    []fileLibrary          `yaml:"libraries"`
 	Storages     map[string]fileStorage `yaml:"storages"`
@@ -60,7 +63,7 @@ func Load() (Config, error) {
 		return Config{}, err
 	}
 
-	cfg := Config{Listen: ":8080", DataDir: "/data", LibraryRoots: []string{"/library"}}
+	cfg := Config{Listen: ":8080", DataDir: "/data", LibraryRoots: []string{"/library"}, Cache: defaultCache()}
 	path := os.Getenv("ALMAGEST_CONFIG")
 	// ownRoots is true when the file has the line library_roots. The default needs no check, and on Windows it would fail.
 	ownRoots := false
@@ -85,6 +88,10 @@ func Load() (Config, error) {
 
 		if file.Data.Dir != "" {
 			cfg.DataDir = file.Data.Dir
+		}
+
+		if err := cfg.Cache.load(file.Cache); err != nil {
+			return Config{}, fmt.Errorf("%s: %w", path, err)
 		}
 
 		cfg.TrustedProxies, err = parseTrustedProxies("server.trusted_proxies", file.Server.TrustedProxies)
