@@ -207,8 +207,8 @@ func TestUnknownAPIAddresses(t *testing.T) {
 	storeOK(t, err)
 	check("sign-in-needed")
 
-	// The page belongs to everybody, and /apiary is a page and not the API.
-	for path, want := range map[string]string{"/": "", "/library/1": "", "/apiary": "", "/opds/x": "404", "/dav": "404"} {
+	// The page belongs to everybody, and /apiary is a page and not the API. Everything below /opds asks for an app password, see opds_test.go.
+	for path, want := range map[string]string{"/": "", "/library/1": "", "/apiary": "", "/dav": "404"} {
 		if w := a.send("GET", path, ""); (w.Code == http.StatusNotFound) != (want == "404") || w.Code == http.StatusUnauthorized {
 			t.Errorf("GET %s = %d", path, w.Code)
 		}

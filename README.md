@@ -218,6 +218,19 @@ cache:
 
 You may delete `/data/blobs` while Almagest is stopped. Books are copied again when somebody asks for them.
 
+### Use an e-reader app
+
+Apps that read OPDS, such as KOReader, can show your library and download books.
+
+1. In Almagest, open Settings, Your devices, and make an app password. It is shown once.
+2. In the app, add a catalog with the address `http://<this computer>:5200/opds/v1.2/catalog` (or your HTTPS
+   address), your user name and the app password.
+
+An app password opens the catalog and nothing else. Each account makes its own, and each can be ended by itself.
+**Over plain HTTP it is sent with every request without protection**, so use HTTPS or a VPN. The catalog has no
+search, because the standard puts the searched words in the address, where logs can keep them. Browse by title,
+author, series or library instead. This was not yet tried with a real e-reader app.
+
 | To | Run |
 |---|---|
 | Stop it and keep the data | `docker compose down` |

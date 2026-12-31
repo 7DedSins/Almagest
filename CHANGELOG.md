@@ -13,6 +13,9 @@ download them. Books cannot be read in the browser yet.
 - **Download books.** The page of a book has a Download button for each file, in every listed ebook format. A
   book is copied into `/data` once and checked. After that it also downloads while its storage is off. A broken
   copy never arrives as a whole book. The new setting `cache` says how much room the copies may take.
+- **E-reader apps** can browse and download your library through OPDS, at `/opds/v1.2/catalog`. They sign in with an
+  app password that you make under Settings, Your devices. It opens the catalog and nothing else. There is no search
+  in the catalog, so that searched words never stand in an address.
 - The web page leads you through the first start: the code from `almagest setup`, your account, the folder
   with your books, and the first scan while you watch. It works on a phone, on a tablet, with the keyboard
   only, and with large text.

@@ -131,7 +131,7 @@ test('the owner ends a device, and makes a token for scans', async ({ page, serv
 	await expect(row).toBeHidden();
 	expect((await server.ask('GET', '/home', undefined, phone.data.token)).status).toBe(401);
 
-	await page.getByLabel('Name', { exact: true }).fill('uploads');
+	await page.getByRole('form', { name: 'Make a scan token' }).getByLabel('Name', { exact: true }).fill('uploads');
 	await page.getByRole('button', { name: 'Make a token' }).click();
 	const token = (await page.getByLabel('Scan token for uploads').textContent()) ?? '';
 	expect(token).toMatch(/^alm_scan_/);
@@ -140,4 +140,28 @@ test('the owner ends a device, and makes a token for scans', async ({ page, serv
 	expect(server.log()).not.toContain(token);
 	await page.getByRole('button', { name: 'I have it' }).click();
 	await expect(page.getByRole('listitem').filter({ hasText: 'uploads' })).toContainText('Scan token');
+});
+
+test('a person makes an app password, and an e-reader app opens the catalog with it', async ({ page, server }) => {
+	await signIn(page, server.owner);
+	await page.goto('/settings');
+	// The tests use plain HTTP, so the page warns.
+	await expect(page.getByText('This page has no HTTPS.', { exact: false })).toBeVisible();
+	await page.getByRole('form', { name: 'Use an e-reader app' }).getByLabel('Name', { exact: true }).fill('my e-reader');
+	await page.getByRole('button', { name: 'Make an app password' }).click();
+	const password = (await page.getByLabel('App password for my e-reader').textContent()) ?? '';
+	expect(password).toMatch(/^[a-z2-9]{4}(-[a-z2-9]{4}){3}$/);
+	await expect(page.getByText(server.url + '/opds/v1.2/catalog')).toBeVisible();
+	const open = (secret: string) => fetch(server.url + '/opds/v1.2/catalog', { headers: { Authorization: 'Basic ' + Buffer.from(`${server.owner.username}:${secret}`).toString('base64') } });
+	const answer = await open(password);
+	expect(answer.status).toBe(200);
+	expect(await answer.text()).toContain('Recently added');
+	expect(server.log()).not.toContain(password);
+	await page.getByRole('button', { name: 'I have it' }).click();
+	const row = page.getByRole('listitem').filter({ hasText: 'my e-reader' });
+	await expect(row).toContainText('App password');
+	await row.getByRole('button', { name: 'End my e-reader' }).click();
+	await page.getByRole('dialog').getByRole('button', { name: 'End' }).click();
+	await expect(row).toBeHidden();
+	expect((await open(password)).status).toBe(401);
 });

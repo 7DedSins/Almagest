@@ -202,7 +202,8 @@ func TestWebTypesKnowsEveryAddress(t *testing.T) {
 
 	for path, item := range ref.doc.Paths.Map() {
 		for method := range item.Operations() {
-			if !strings.Contains(text, "'"+method+" "+path+"'") {
+			// The OPDS catalog answers with XML for e-reader apps. The page does not call it.
+			if !strings.HasPrefix(path, "/opds/") && !strings.Contains(text, "'"+method+" "+path+"'") {
 				missing = append(missing, method+" "+path)
 			}
 		}

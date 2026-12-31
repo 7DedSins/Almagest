@@ -4,6 +4,7 @@
 	import { explain } from '#lib/api/explain.js';
 	import { load } from '#lib/api/loader.svelte.js';
 	import { session } from '#lib/api/session.svelte.js';
+	import AppPassword from '#lib/settings/AppPassword.svelte';
 	import ChangePassword from '#lib/settings/ChangePassword.svelte';
 	import DeviceList from '#lib/settings/DeviceList.svelte';
 	import ScanToken from '#lib/settings/ScanToken.svelte';
@@ -78,6 +79,7 @@
 			<DeviceList items={devices.data.items} onchange={() => devices.run()} />
 		{/if}
 
+		<AppPassword onchange={() => devices.run()} />
 		{#if session.isOwner}
 			<ScanToken onchange={() => devices.run()} />
 		{/if}

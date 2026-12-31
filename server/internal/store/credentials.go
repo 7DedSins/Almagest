@@ -15,6 +15,8 @@ const (
 	KindAppToken = "app_token"
 	// KindScanToken is "scan_token", a sign-in for scan addresses only.
 	KindScanToken = "scan_token"
+	// KindAppPassword is "app_password", for the OPDS catalog.
+	KindAppPassword = "app_password"
 	// A browser is signed out after 30 days without a visit, and after one year in any case. Tokens have no end.
 	SessionIdle = 30 * 24 * time.Hour
 	SessionMax  = 365 * 24 * time.Hour

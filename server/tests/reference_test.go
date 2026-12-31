@@ -119,7 +119,7 @@ func checkReference(t *testing.T, r *http.Request, body string, w *httptest.Resp
 	}
 
 	// A downloaded book has any media type, and the checker only knows how to read a few.
-	if w.Header().Get("Content-Disposition") != "" {
+	if w.Header().Get("Content-Disposition") != "" || strings.HasPrefix(w.Header().Get("Content-Type"), "application/atom+xml") {
 		request.Options.ExcludeResponseBody = true
 	}
 
@@ -140,7 +140,7 @@ func checkReference(t *testing.T, r *http.Request, body string, w *httptest.Resp
 func TestReferenceHasAllAddresses(t *testing.T) {
 	ref := loadReference()
 	storeOK(t, ref.err)
-	names := map[api.Access]string{api.Public: "Public", api.SignedIn: "SignedIn", api.Owner: "Owner", api.Scan: "Scan"}
+	names := map[api.Access]string{api.Public: "Public", api.SignedIn: "SignedIn", api.Owner: "Owner", api.Scan: "Scan", api.AppPassword: "AppPassword"}
 	var want, got []string
 
 	for _, route := range newAPITest(t).server.Routes() {

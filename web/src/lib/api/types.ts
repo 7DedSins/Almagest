@@ -82,7 +82,7 @@ export type Credential = {
 	createdAt: string;
 	expiresAt: string | null;
 	id: string;
-	kind: 'session' | 'app_token' | 'scan_token';
+	kind: 'session' | 'app_token' | 'scan_token' | 'app_password';
 	label: string;
 	lastUsedAt: string | null;
 };
@@ -92,7 +92,7 @@ export type CredentialItem = {
 	current: boolean;
 	expiresAt: string | null;
 	id: string;
-	kind: 'session' | 'app_token' | 'scan_token';
+	kind: 'session' | 'app_token' | 'scan_token' | 'app_password';
 	label: string;
 	lastUsedAt: string | null;
 };
@@ -305,7 +305,7 @@ export type Operations = {
 		items: Array<CredentialItem>;
 	} };
 	createCredential: { body: {
-		kind: 'scan_token';
+		kind: 'scan_token' | 'app_password';
 		label: string;
 	}; answer: CreatedCredential };
 	deleteCredential: { path: { id: string }; answer: undefined };

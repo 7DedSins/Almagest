@@ -7,10 +7,11 @@
 
 	let { items, onchange }: { items: CredentialItem[]; onchange: () => void } = $props();
 
-	const kinds = { session: 'Browser', app_token: 'App', scan_token: 'Scan token' };
+	const kinds = { session: 'Browser', app_token: 'App', scan_token: 'Scan token', app_password: 'App password' };
 	// The device for which the question is open.
 	let selected = $state.raw<CredentialItem>();
 
+	// End the selected device and refresh the list.
 	async function end() {
 		try {
 			await ask('deleteCredential', { path: { id: selected?.id ?? '' } });
@@ -55,6 +56,8 @@
 	<Confirm title={`Sign out ${selected.label}?`} action="End" onconfirm={end} onclose={() => (selected = undefined)}>
 		{#if selected.kind === 'scan_token'}
 			<p>Programs with this token can no longer start scans.</p>
+		{:else if selected.kind === 'app_password'}
+			<p>The app can no longer open your library.</p>
 		{:else}
 			<p>This device must sign in again.</p>
 		{/if}

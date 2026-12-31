@@ -134,6 +134,10 @@ describe('the devices', () => {
 		expect(body).not.toContain('<b>Phone');
 	});
 
+	it('calls an app password by its name', () => {
+		expect(list([{ ...device, id: 'c4', kind: 'app_password', label: 'e-reader' }])).toContain('App password');
+	});
+
 	// Ending the own sign-in is "Sign out" above. A second button with another name for it would confuse.
 	it('can end every device but this one', () => {
 		expect(list([{ ...device, current: true }])).not.toMatch(/<button/);

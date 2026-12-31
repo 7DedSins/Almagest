@@ -222,9 +222,13 @@ paths:
         "500": {$ref: '#/components/responses/Internal'}
     post:
       operationId: createCredential
-      summary: Make a scan token
+      summary: Make a scan token or an app password
+      description: |-
+        A scan token starts scans and nothing else. Only the owner can make one. An app password is for e-reader apps: it opens the
+        OPDS catalog below /opds and nothing else, and every account can make its own. It is 16 letters and numbers in four groups.
+        The dashes and capitals do not matter when it is typed.
       tags: [Sign-in]
-      x-almagest-access: Owner
+      x-almagest-access: SignedIn
       requestBody:
         required: true
         content:
@@ -233,7 +237,7 @@ paths:
               type: object
               required: [kind, label]
               properties:
-                kind: {type: string, enum: [scan_token]}
+                kind: {type: string, enum: [scan_token, app_password]}
                 label: {type: string}
       responses:
         "201":
@@ -993,6 +997,273 @@ paths:
         "401": {$ref: '#/components/responses/Unauthorized'}
         "403": {$ref: '#/components/responses/Refused'}
         "500": {$ref: '#/components/responses/Internal'}
+  /opds/v1.2/catalog:
+    get:
+      operationId: opdsCatalog
+      summary: The start of the OPDS catalog
+      description: Give an e-reader app this address. There is no search, because its words would stand in the address.
+      tags: [OPDS]
+      x-almagest-access: AppPassword
+      security: [{basic: []}]
+      responses:
+        "200":
+          description: An OPDS 1.2 feed. A list that is longer than 50 has a link with rel next.
+          content:
+            application/atom+xml:
+              schema: {type: string}
+        "400": {$ref: '#/components/responses/BadQuery'}
+        "401": {$ref: '#/components/responses/AppPasswordNeeded'}
+        "403": {$ref: '#/components/responses/Refused'}
+        "429": {$ref: '#/components/responses/RateLimited'}
+        "500": {$ref: '#/components/responses/Internal'}
+  /opds/v1.2/new:
+    get:
+      operationId: opdsNew
+      summary: Books by the time they were added
+      tags: [OPDS]
+      x-almagest-access: AppPassword
+      security: [{basic: []}]
+      parameters:
+        - {name: after, in: query, required: false, description: The id of the last entry of the page before., schema: {type: string}}
+        - {name: limit, in: query, required: false, schema: {type: integer, minimum: 1, maximum: 100, default: 50}}
+      responses:
+        "200":
+          description: An OPDS 1.2 feed. A list that is longer than 50 has a link with rel next.
+          content:
+            application/atom+xml:
+              schema: {type: string}
+        "400": {$ref: '#/components/responses/BadQuery'}
+        "401": {$ref: '#/components/responses/AppPasswordNeeded'}
+        "403": {$ref: '#/components/responses/Refused'}
+        "429": {$ref: '#/components/responses/RateLimited'}
+        "500": {$ref: '#/components/responses/Internal'}
+  /opds/v1.2/letters:
+    get:
+      operationId: opdsLetters
+      summary: The first letters of the titles
+      tags: [OPDS]
+      x-almagest-access: AppPassword
+      security: [{basic: []}]
+      responses:
+        "200":
+          description: An OPDS 1.2 feed. A list that is longer than 50 has a link with rel next.
+          content:
+            application/atom+xml:
+              schema: {type: string}
+        "400": {$ref: '#/components/responses/BadQuery'}
+        "401": {$ref: '#/components/responses/AppPasswordNeeded'}
+        "403": {$ref: '#/components/responses/Refused'}
+        "429": {$ref: '#/components/responses/RateLimited'}
+        "500": {$ref: '#/components/responses/Internal'}
+  /opds/v1.2/books:
+    get:
+      operationId: opdsBooks
+      summary: Books by title
+      tags: [OPDS]
+      x-almagest-access: AppPassword
+      security: [{basic: []}]
+      parameters:
+        - {name: letter, in: query, required: false, description: "A first letter such as A, or # for everything else.", schema: {type: string}}
+        - {name: after, in: query, required: false, description: The id of the last entry of the page before., schema: {type: string}}
+        - {name: limit, in: query, required: false, schema: {type: integer, minimum: 1, maximum: 100, default: 50}}
+      responses:
+        "200":
+          description: An OPDS 1.2 feed. A list that is longer than 50 has a link with rel next.
+          content:
+            application/atom+xml:
+              schema: {type: string}
+        "400": {$ref: '#/components/responses/BadQuery'}
+        "401": {$ref: '#/components/responses/AppPasswordNeeded'}
+        "403": {$ref: '#/components/responses/Refused'}
+        "429": {$ref: '#/components/responses/RateLimited'}
+        "500": {$ref: '#/components/responses/Internal'}
+  /opds/v1.2/authors:
+    get:
+      operationId: opdsAuthors
+      summary: Authors by first letter
+      description: Without letter, the list of first letters. With it, the authors.
+      tags: [OPDS]
+      x-almagest-access: AppPassword
+      security: [{basic: []}]
+      parameters:
+        - {name: letter, in: query, required: false, description: "A first letter such as A, or # for everything else.", schema: {type: string}}
+        - {name: after, in: query, required: false, description: The id of the last entry of the page before., schema: {type: string}}
+        - {name: limit, in: query, required: false, schema: {type: integer, minimum: 1, maximum: 100, default: 50}}
+      responses:
+        "200":
+          description: An OPDS 1.2 feed. A list that is longer than 50 has a link with rel next.
+          content:
+            application/atom+xml:
+              schema: {type: string}
+        "400": {$ref: '#/components/responses/BadQuery'}
+        "401": {$ref: '#/components/responses/AppPasswordNeeded'}
+        "403": {$ref: '#/components/responses/Refused'}
+        "429": {$ref: '#/components/responses/RateLimited'}
+        "500": {$ref: '#/components/responses/Internal'}
+  /opds/v1.2/authors/{id}:
+    get:
+      operationId: opdsAuthor
+      summary: The books of one author
+      tags: [OPDS]
+      x-almagest-access: AppPassword
+      security: [{basic: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+        - {name: after, in: query, required: false, description: The id of the last entry of the page before., schema: {type: string}}
+        - {name: limit, in: query, required: false, schema: {type: integer, minimum: 1, maximum: 100, default: 50}}
+      responses:
+        "200":
+          description: An OPDS 1.2 feed. A list that is longer than 50 has a link with rel next.
+          content:
+            application/atom+xml:
+              schema: {type: string}
+        "400": {$ref: '#/components/responses/BadQuery'}
+        "401": {$ref: '#/components/responses/AppPasswordNeeded'}
+        "403": {$ref: '#/components/responses/Refused'}
+        "404": {$ref: '#/components/responses/NotFound'}
+        "429": {$ref: '#/components/responses/RateLimited'}
+        "500": {$ref: '#/components/responses/Internal'}
+  /opds/v1.2/series:
+    get:
+      operationId: opdsSeriesList
+      summary: All series
+      tags: [OPDS]
+      x-almagest-access: AppPassword
+      security: [{basic: []}]
+      parameters:
+        - {name: after, in: query, required: false, description: The id of the last entry of the page before., schema: {type: string}}
+        - {name: limit, in: query, required: false, schema: {type: integer, minimum: 1, maximum: 100, default: 50}}
+      responses:
+        "200":
+          description: An OPDS 1.2 feed. A list that is longer than 50 has a link with rel next.
+          content:
+            application/atom+xml:
+              schema: {type: string}
+        "400": {$ref: '#/components/responses/BadQuery'}
+        "401": {$ref: '#/components/responses/AppPasswordNeeded'}
+        "403": {$ref: '#/components/responses/Refused'}
+        "429": {$ref: '#/components/responses/RateLimited'}
+        "500": {$ref: '#/components/responses/Internal'}
+  /opds/v1.2/series/{id}:
+    get:
+      operationId: opdsSeries
+      summary: The books of one series, in its order
+      tags: [OPDS]
+      x-almagest-access: AppPassword
+      security: [{basic: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+        - {name: after, in: query, required: false, description: The id of the last entry of the page before., schema: {type: string}}
+        - {name: limit, in: query, required: false, schema: {type: integer, minimum: 1, maximum: 100, default: 50}}
+      responses:
+        "200":
+          description: An OPDS 1.2 feed. A list that is longer than 50 has a link with rel next.
+          content:
+            application/atom+xml:
+              schema: {type: string}
+        "400": {$ref: '#/components/responses/BadQuery'}
+        "401": {$ref: '#/components/responses/AppPasswordNeeded'}
+        "403": {$ref: '#/components/responses/Refused'}
+        "404": {$ref: '#/components/responses/NotFound'}
+        "429": {$ref: '#/components/responses/RateLimited'}
+        "500": {$ref: '#/components/responses/Internal'}
+  /opds/v1.2/libraries:
+    get:
+      operationId: opdsLibraries
+      summary: All libraries with ebooks
+      tags: [OPDS]
+      x-almagest-access: AppPassword
+      security: [{basic: []}]
+      responses:
+        "200":
+          description: An OPDS 1.2 feed. A list that is longer than 50 has a link with rel next.
+          content:
+            application/atom+xml:
+              schema: {type: string}
+        "400": {$ref: '#/components/responses/BadQuery'}
+        "401": {$ref: '#/components/responses/AppPasswordNeeded'}
+        "403": {$ref: '#/components/responses/Refused'}
+        "429": {$ref: '#/components/responses/RateLimited'}
+        "500": {$ref: '#/components/responses/Internal'}
+  /opds/v1.2/libraries/{id}:
+    get:
+      operationId: opdsLibrary
+      summary: The books of one library
+      tags: [OPDS]
+      x-almagest-access: AppPassword
+      security: [{basic: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+        - {name: after, in: query, required: false, description: The id of the last entry of the page before., schema: {type: string}}
+        - {name: limit, in: query, required: false, schema: {type: integer, minimum: 1, maximum: 100, default: 50}}
+      responses:
+        "200":
+          description: An OPDS 1.2 feed. A list that is longer than 50 has a link with rel next.
+          content:
+            application/atom+xml:
+              schema: {type: string}
+        "400": {$ref: '#/components/responses/BadQuery'}
+        "401": {$ref: '#/components/responses/AppPasswordNeeded'}
+        "403": {$ref: '#/components/responses/Refused'}
+        "404": {$ref: '#/components/responses/NotFound'}
+        "429": {$ref: '#/components/responses/RateLimited'}
+        "500": {$ref: '#/components/responses/Internal'}
+  /opds/v1.2/download/{id}:
+    get:
+      operationId: opdsDownload
+      summary: Download a book file in an e-reader app
+      description: The same as GET /api/v1/files/{id}/download, with an app password.
+      tags: [OPDS]
+      x-almagest-access: AppPassword
+      security: [{basic: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+        - {name: Range, in: header, required: false, schema: {type: string}}
+      responses:
+        "200":
+          description: The file.
+          content:
+            "*/*":
+              schema: {type: string, format: binary}
+        "206":
+          description: The part that Range asked for.
+          content:
+            "*/*":
+              schema: {type: string, format: binary}
+        "304": {description: The file is still the one that you have.}
+        "416": {description: The Range lies outside the file.}
+        "400": {$ref: '#/components/responses/BadQuery'}
+        "401": {$ref: '#/components/responses/AppPasswordNeeded'}
+        "403": {$ref: '#/components/responses/Refused'}
+        "404": {$ref: '#/components/responses/FileNotFound'}
+        "409": {$ref: '#/components/responses/FileChanged'}
+        "503": {$ref: '#/components/responses/StorageOff'}
+        "507": {$ref: '#/components/responses/NoSpace'}
+        "429": {$ref: '#/components/responses/RateLimited'}
+        "500": {$ref: '#/components/responses/Internal'}
+  /opds/v1.2/covers/{key}/{file}:
+    get:
+      operationId: opdsCover
+      summary: A cover image for an e-reader app
+      tags: [OPDS]
+      x-almagest-access: AppPassword
+      security: [{basic: []}]
+      parameters:
+        - {name: key, in: path, required: true, schema: {type: string, pattern: '^[0-9a-f]{32}$'}}
+        - {name: file, in: path, required: true, schema: {type: string, enum: [160.jpg, 320.jpg, 640.jpg]}}
+      responses:
+        "200":
+          description: JPEG cover.
+          content:
+            image/jpeg:
+              schema: {type: string, format: binary}
+        "304": {description: The picture is still the one that you have.}
+        "400": {$ref: '#/components/responses/BadQuery'}
+        "401": {$ref: '#/components/responses/AppPasswordNeeded'}
+        "403": {$ref: '#/components/responses/Refused'}
+        "404": {$ref: '#/components/responses/NotFound'}
+        "429": {$ref: '#/components/responses/RateLimited'}
+        "500": {$ref: '#/components/responses/Internal'}
 components:
   securitySchemes:
     bearer:
@@ -1002,6 +1273,10 @@ components:
       type: apiKey
       in: cookie
       name: almagest_session
+    basic:
+      type: http
+      scheme: basic
+      description: The user name and an app password. Only for the addresses below /opds.
   responses:
     BadScanRequest:
       description: "bad-accept: accept is negative or a positive number was given without choosing exactly one folder. bad-query: a parameter is unknown. bad-request: the body cannot be read."
@@ -1035,6 +1310,11 @@ components:
           schema: {$ref: '#/components/schemas/Problem'}
     Unauthorized:
       description: "setup-needed: the server has no account yet. sign-in-needed: there is no sign-in, or it has ended."
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+    AppPasswordNeeded:
+      description: "sign-in-needed or setup-needed: there is no user name and app password, or they are wrong or ended. The answer has WWW-Authenticate Basic."
       content:
         application/problem+json:
           schema: {$ref: '#/components/schemas/Problem'}
@@ -1248,7 +1528,7 @@ components:
       required: [id, kind, label, createdAt, lastUsedAt, expiresAt]
       properties:
         id: {type: string}
-        kind: {type: string, enum: [session, app_token, scan_token]}
+        kind: {type: string, enum: [session, app_token, scan_token, app_password]}
         label: {type: string}
         createdAt: {type: string, format: date-time}
         lastUsedAt: {type: string, format: date-time, nullable: true}
@@ -1258,7 +1538,7 @@ components:
       required: [id, kind, label, createdAt, lastUsedAt, expiresAt, current]
       properties:
         id: {type: string}
-        kind: {type: string, enum: [session, app_token, scan_token]}
+        kind: {type: string, enum: [session, app_token, scan_token, app_password]}
         label: {type: string}
         createdAt: {type: string, format: date-time}
         lastUsedAt: {type: string, format: date-time, nullable: true}

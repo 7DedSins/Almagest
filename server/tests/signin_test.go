@@ -314,7 +314,7 @@ func TestScanToken(t *testing.T) {
 	body := `{"kind":"scan_token","label":"upload watcher"}`
 	wantProblem(t, a.send("POST", credentialsPath, body, "Authorization", reader), 403, "not-allowed")
 
-	for _, kind := range []string{"", "app_token", "session", "app_password"} {
+	for _, kind := range []string{"", "app_token", "session", "password"} {
 		wantProblem(t, a.send("POST", credentialsPath, `{"kind":"`+kind+`","label":"x"}`, "Authorization", owner), 422, "bad-kind")
 	}
 
