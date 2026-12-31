@@ -2,7 +2,9 @@
 	import { onMount, untrack, type Snippet } from 'svelte';
 	import favicon from '#lib/assets/favicon.svg';
 	import { live } from '#lib/api/live.svelte.js';
+	import { forgetPages } from '#lib/api/pages.svelte.js';
 	import { session } from '#lib/api/session.svelte.js';
+	import { libraries } from '#lib/library/libraries.svelte.js';
 	import Button from '#lib/ui/Button.svelte';
 	import Icon from '#lib/ui/Icon.svelte';
 	import Loading from '#lib/ui/Loading.svelte';
@@ -36,8 +38,20 @@
 				live.start();
 			} else {
 				live.stop();
+				// Nothing of this person may be left for the next one at this computer.
+				libraries.forget();
+				forgetPages();
 			}
 		});
+	});
+
+	$effect(() => {
+		// Runs after a sign-in, and again whenever the server says that something changed.
+		void live.version;
+
+		if (session.state === 'signed-in') {
+			untrack(() => void libraries.refresh());
+		}
 	});
 
 	async function retry() {
@@ -122,7 +136,11 @@
 		text-wrap: balance;
 	}
 
-	/* Like the title in Page.svelte: a long word must fit on a small phone at twice the text size. */
+	/* Smaller on a phone, so that a long word such as "Settings" or "Appearance" fits at twice the text size too. */
+	:global(h1) {
+		font-size: clamp(1.75rem, 8vw, var(--text-display));
+	}
+
 	:global(h2) {
 		font-size: clamp(1.25rem, 6.5vw, var(--text-title));
 	}

@@ -5,6 +5,7 @@
 	import type { ActiveScan } from '#lib/api/types.js';
 	import Button from '#lib/ui/Button.svelte';
 	import Notice from '#lib/ui/Notice.svelte';
+	import { count } from '#lib/ui/words.js';
 
 	let { scan }: { scan: ActiveScan } = $props();
 
@@ -14,7 +15,6 @@
 		COMPARING: 'Comparing new files',
 		OPENING: 'Reading titles and covers'
 	};
-	const numbers = new Intl.NumberFormat('en');
 	let busy = $state(false);
 	let errorText = $state('');
 	const stopping = $derived(scan.stopping || busy);
@@ -44,7 +44,7 @@
 	<p id={phaseId}>{phases[scan.phase]}</p>
 	{#if scan.total}
 		<progress aria-labelledby={phaseId} max={scan.total} value={scan.done}></progress>
-		<p>{numbers.format(scan.done)} of {numbers.format(scan.total)}</p>
+		<p>{count(scan.done)} of {count(scan.total)}</p>
 	{:else}
 		<!-- Without a value, the bar only says that something is going on. -->
 		<progress aria-labelledby={phaseId} max="1"></progress>

@@ -45,12 +45,6 @@
 	h1 {
 		margin: 0;
 		color: var(--accent-soft);
-		font-family: var(--font-display);
-		/* Smaller on a phone, so that a long word such as "Settings" fits at twice the text size too. */
-		font-size: clamp(1.75rem, 8vw, var(--text-display));
-		font-weight: 500;
-		line-height: var(--leading-tight);
-		text-wrap: balance;
 	}
 
 	.lead {

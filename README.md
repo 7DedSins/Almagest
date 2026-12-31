@@ -12,8 +12,8 @@ a cloud drive. A storage outage never looks like an empty library, and never
 costs you your place in a book.
 
 > **Status: early development. There is nothing to install yet.**
-> Almagest finds your books, and offers them to apps over an API. In the web page you can
-> make your account and your first library. Books cannot be opened yet.
+> Almagest finds your books, and offers them to apps over an API. In the web page you make
+> your account, add your books and look through them. Books cannot be opened yet.
 
 ---
 
