@@ -199,9 +199,10 @@
 		place-items: center;
 		min-width: var(--tap-min);
 		min-height: var(--tap-min);
-		padding: var(--space-1) var(--space-3);
+		/* Less room at the sides on a small phone, so that the word stays in one piece at twice the text size. */
+		padding: var(--space-1) min(var(--space-3), 3vw);
 		border-radius: var(--radius-pill);
-		overflow-wrap: anywhere;
+		overflow-wrap: normal;
 	}
 
 	.option input:checked + span {
