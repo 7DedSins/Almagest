@@ -277,6 +277,29 @@ func TestStatusAndFavourite(t *testing.T) {
 	}
 }
 
+func TestAFavouriteStartsWithItsFirstPlaceAndKeepsItsEnd(t *testing.T) {
+	s := newStateTest(t)
+
+	// The favourite makes a row with UNREAD before any place is saved.
+	if got := s.set(t, s.bob, s.dune, `{"favorite":true}`); got.Status != "UNREAD" {
+		t.Fatalf("favourite: %+v", got)
+	}
+
+	s.mustSave(t, s.bob, s.epub, "one.xhtml", 0.1, 0)
+
+	if got := s.state(t, s.bob, s.dune); got.Status != "READING" || got.StartedAt == nil || !got.Favorite {
+		t.Fatalf("after the first place: %+v", got)
+	}
+
+	finished := s.set(t, s.bob, s.dune, `{"status":"FINISHED"}`)
+	time.Sleep(2 * time.Millisecond)
+	again := s.set(t, s.bob, s.dune, `{"status":"FINISHED"}`)
+
+	if finished.FinishedAt == nil || again.FinishedAt == nil || *again.FinishedAt != *finished.FinishedAt {
+		t.Fatalf("the end moved: %v then %v", finished.FinishedAt, again.FinishedAt)
+	}
+}
+
 func TestContinueReading(t *testing.T) {
 	s := newStateTest(t)
 	home := func(bearer string) []string {

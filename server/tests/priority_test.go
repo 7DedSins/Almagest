@@ -42,7 +42,11 @@ func TestSomebodyWaitingGoesFirst(t *testing.T) {
 			}
 
 			ask(t.Context(), "scan running", release)
-			ask(t.Context(), "scan next", nil)
+
+			for range 10 {
+				ask(t.Context(), "scan next", nil)
+			}
+
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			ask(mountio.Waiting(ctx), "person", nil)
@@ -55,11 +59,13 @@ func TestSomebodyWaitingGoesFirst(t *testing.T) {
 
 			close(release)
 			wait.Wait()
-			want := []string{"scan running", "person", "scan next"}
+			want := []string{"scan running", "person"}
 
 			if leaves {
-				want = []string{"scan running", "scan next"}
+				want = []string{"scan running"}
 			}
+
+			want = append(want, slices.Repeat([]string{"scan next"}, 10)...)
 
 			if !slices.Equal(order, want) {
 				t.Errorf("order = %v, want %v", order, want)

@@ -754,7 +754,8 @@ func TestStopEndsCopiesAndStartTidies(t *testing.T) {
 
 func TestOneCopyAtATimeFromACloud(t *testing.T) {
 	c := newCopyTest(t, copySettings{})
-	c.gate = mustDoor(t, mountio.LimitsFor(source.ProfileSlow)).Source(slowFake{c.fake})
+	// This door lets 4 calls in at once, so only the cache keeps the second copy waiting.
+	c.gate = mustDoor(t, mountio.LimitsFor(source.ProfileLocal)).Source(slowFake{c.fake})
 	one := c.book("one", content('1', 300_000))
 	two := c.book("two", content('2', 300_000))
 	release := make(chan struct{})
@@ -826,5 +827,44 @@ func TestGoneFolderIsNotAMissingBook(t *testing.T) {
 		if _, err := c.download(file); !errors.Is(err, blobs.ErrStorageOff) || errors.Is(err, blobs.ErrMissing) {
 			t.Fatalf("%s: %v", gone, err)
 		}
+	}
+}
+
+func TestStartingTwiceIsOneCopy(t *testing.T) {
+	c := newCopyTest(t, copySettings{})
+	file := c.book("twice.epub", content('D', 300_000))
+	release := make(chan struct{})
+	c.fake.setSequence("ReadAt", fakePlan{hang: release}, fakePlan{})
+	storeOK(t, c.cache.Start(file))
+	eventually(t, "the copy reads", func() bool { return c.fake.callCount("ReadAt", 0) == 1 })
+	storeOK(t, c.cache.Start(file))
+	time.Sleep(100 * time.Millisecond)
+	opens := c.fake.callCount("Open", 0)
+	close(release)
+	c.wantState(t, file, blobs.Ready)
+
+	if opens != 1 || c.fake.callCount("Open", 0) != 2 {
+		t.Fatalf("opened %d times while the copy ran and %d times in all, want 1 and 2", opens, c.fake.callCount("Open", 0))
+	}
+}
+
+// A copy larger than the cache goes before an older small one.
+func TestTooLargeCopyIsDeletedBeforeOlderOnes(t *testing.T) {
+	c := newCopyTest(t, copySettings{max: 1500})
+	small, large, next := content('E', 1000), content('F', 4000), content('G', 400)
+	fileSmall, fileLarge, fileNext := c.book("small", small), c.book("large", large), c.book("next", next)
+	held, err := c.cache.Open(t.Context(), fileLarge)
+	storeOK(t, err)
+	_, err = io.ReadAll(held)
+	storeOK(t, err)
+	// The large one is being read, so the small one can live beside it.
+	c.mustDownload(t, fileSmall, small)
+	storeOK(t, held.Close())
+	c.used(t, small, 9)
+	c.used(t, large, 1)
+	c.mustDownload(t, fileNext, next)
+
+	if c.hasBlob(large) || !c.hasBlob(small) || !c.hasBlob(next) {
+		t.Fatalf("large %v, small %v, next %v", c.hasBlob(large), c.hasBlob(small), c.hasBlob(next))
 	}
 }

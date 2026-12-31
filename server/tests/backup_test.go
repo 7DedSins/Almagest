@@ -206,7 +206,21 @@ func TestRestoreRefusesAndKeepsTheDatabase(t *testing.T) {
 	catalogExec(t, foreignDB, "CREATE TABLE notes (text TEXT)")
 	storeOK(t, foreignDB.Close())
 
-	for _, file := range []string{newer, foreign, write("text.db", "not a database"), write("empty.db", ""), write("half.db", string(data[:len(data)/2])), filepath.Join(other, "gone.db"), other} {
+	// An index that does not fit its table. Only a check of the whole database sees it.
+	damaged := write("damaged.db", string(data))
+	damagedDB, err := sql.Open("sqlite", damaged)
+	storeOK(t, err)
+	damagedDB.SetMaxOpenConns(1)
+	// The index is made empty, and then the database is told that it has every row.
+	catalogExec(t, damagedDB, `DROP INDEX editions_book;
+		CREATE INDEX editions_book ON editions(book_id) WHERE 0;
+		INSERT INTO books (id, library_id, title, sort_title, added_at) VALUES ('b', 'l', 'T', 'T', '`+catalogTime+`');
+		INSERT INTO editions (id, book_id, format, added_at) VALUES ('e', 'b', 'EPUB', '`+catalogTime+`');
+		PRAGMA writable_schema = ON;
+		UPDATE sqlite_master SET sql = 'CREATE INDEX editions_book ON editions(book_id)' WHERE name = 'editions_book'`)
+	storeOK(t, damagedDB.Close())
+
+	for _, file := range []string{damaged, newer, foreign, write("text.db", "not a database"), write("empty.db", ""), write("half.db", string(data[:len(data)/2])), filepath.Join(other, "gone.db"), other} {
 		if _, err := store.Restore(t.Context(), dir, file, at.Add(time.Hour)); err == nil {
 			t.Errorf("restore %s worked", filepath.Base(file))
 		}

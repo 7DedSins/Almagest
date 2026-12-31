@@ -1,12 +1,15 @@
 package tests
 
 import (
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"encoding/xml"
 	"net/http"
 	"net/http/httptest"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -367,6 +370,16 @@ func TestCatalogFeeds(t *testing.T) {
 		}
 	}
 
+	b.shelf.add(t, store.Book{Title: "Dust"})
+	first := books("/opds/v1.2/books?letter=D&limit=1")
+	second := books(link(first.Links, "next"))
+
+	if first.titles() != "Dune" || second.titles() != "Dust" || link(second.Links, "next") != "" {
+		t.Errorf("pages of the letter D = %q then %q, next %q", first.titles(), second.titles(), link(second.Links, "next"))
+	}
+
+	catalogExec(t, b.db, "DELETE FROM books WHERE title = 'Dust'")
+
 	if got := books("/opds/v1.2/books?letter=Z").titles(); got != "" {
 		t.Errorf("a letter without books = %q", got)
 	}
@@ -479,5 +492,23 @@ func TestCatalogDownload(t *testing.T) {
 
 	if !found["application/octet-stream"] || !found["application/epub+zip"] {
 		t.Fatalf("types in the feed: %v, feed %+v", found, newest)
+	}
+}
+
+// The kind of a sign-in decides, also when its secret looks like an app password. Real tokens have capitals, and this one does not.
+func TestOnlyAnAppPasswordOpensTheCatalog(t *testing.T) {
+	b := newBrowseTest(t)
+	const secret = "abcdefghjkmnpqrs"
+	sum := sha256.Sum256([]byte(secret))
+
+	for _, kind := range []string{"app_token", "scan_token", "session", "app_password"} {
+		catalogExec(t, b.db, "DELETE FROM credentials WHERE id = 'planted'")
+		catalogExec(t, b.db, "INSERT INTO credentials (id, user_id, kind, secret_hash, label, created_at, expires_at) VALUES ('planted', 'u2', ?, ?, 'x', ?, ?)",
+			kind, hex.EncodeToString(sum[:]), "2026-12-30T23:00:00.000Z", "2027-12-30T23:00:00.000Z")
+		w := b.send("GET", "/opds/v1.2/catalog", "", "Authorization", basic("Bob", secret), "from", "198.51.100."+strconv.Itoa(len(kind))+":1")
+
+		if want := kind == "app_password"; (w.Code == 200) != want {
+			t.Errorf("%s = %d", kind, w.Code)
+		}
 	}
 }

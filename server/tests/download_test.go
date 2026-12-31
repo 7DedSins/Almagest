@@ -409,7 +409,7 @@ func TestDownloadNamesAreSafe(t *testing.T) {
 		}
 	}
 
-	catalogExec(t, d.db, "UPDATE books SET title = ? WHERE id = ?", strings.Repeat("é", 400), bookID)
+	catalogExec(t, d.db, "UPDATE books SET title = ? WHERE id = ?", "x"+strings.Repeat("é", 400), bookID)
 
 	if got, _ := name(id); len(got) > 150 || len(got) < 140 || !utf8.ValidString(got) || !strings.HasSuffix(got, "é.kfx") {
 		t.Errorf("a long title gives %d bytes: %q", len(got), got)
