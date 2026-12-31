@@ -855,6 +855,84 @@ paths:
         "403": {$ref: '#/components/responses/Refused'}
         "404": {$ref: '#/components/responses/NotFound'}
         "500": {$ref: '#/components/responses/Internal'}
+  /api/v1/files/{id}/copy:
+    get:
+      operationId: getCopy
+      summary: Ask how far the copy of a book file is
+      description: Almagest copies a book from its storage into its own data folder once. This asks about that copy. It never touches the storage.
+      tags: [Download]
+      x-almagest-access: SignedIn
+      parameters:
+        - {name: id, in: path, required: true, description: The id of a file of a book., schema: {type: string}}
+      responses:
+        "200":
+          description: The state of the copy.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Copy'}
+              example: {state: COPYING, copied: 1310720, reason: null}
+        "400": {$ref: '#/components/responses/BadQuery'}
+        "401": {$ref: '#/components/responses/Unauthorized'}
+        "403": {$ref: '#/components/responses/Refused'}
+        "404": {$ref: '#/components/responses/NotFound'}
+        "500": {$ref: '#/components/responses/Internal'}
+    post:
+      operationId: startCopy
+      summary: Copy a book file into the data folder
+      description: |-
+        The answer comes at once. Ask with GET until the state is READY or FAILED. A copy that exists or runs already is left as it is.
+        A download does this by itself, so this call is only for a page or an app that wants to show how far the copy is.
+      tags: [Download]
+      x-almagest-access: SignedIn
+      parameters:
+        - {name: id, in: path, required: true, description: The id of a file of a book., schema: {type: string}}
+      responses:
+        "200":
+          description: The state of the copy. It is FAILED with a reason when no copy can start now.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Copy'}
+              example: {state: COPYING, copied: 0, reason: null}
+        "400": {$ref: '#/components/responses/BadQuery'}
+        "401": {$ref: '#/components/responses/Unauthorized'}
+        "403": {$ref: '#/components/responses/Refused'}
+        "404": {$ref: '#/components/responses/NotFound'}
+        "500": {$ref: '#/components/responses/Internal'}
+  /api/v1/files/{id}/download:
+    get:
+      operationId: downloadFile
+      summary: Download a book file
+      description: |-
+        Also when the file is not copied yet: it is copied and sent at the same time. The last byte comes only after the whole copy was
+        checked, so a broken copy always arrives too short, and the connection is cut. Never keep a download that is shorter than
+        Content-Length. Range requests work, to continue a download. The ETag is the SHA-256 of the file, and it is there only when the copy
+        was complete before this request. HEAD answers without starting a copy.
+      tags: [Download]
+      x-almagest-access: SignedIn
+      parameters:
+        - {name: id, in: path, required: true, description: The id of a file of a book., schema: {type: string}}
+        - {name: Range, in: header, required: false, description: "For example bytes=1000-.", schema: {type: string}}
+      responses:
+        "200":
+          description: The file, with its media type and a safe name in Content-Disposition.
+          content:
+            "*/*":
+              schema: {type: string, format: binary}
+        "206":
+          description: The part that Range asked for.
+          content:
+            "*/*":
+              schema: {type: string, format: binary}
+        "304": {description: The file is still the one that you have (If-None-Match).}
+        "400": {$ref: '#/components/responses/BadQuery'}
+        "401": {$ref: '#/components/responses/Unauthorized'}
+        "403": {$ref: '#/components/responses/Refused'}
+        "404": {$ref: '#/components/responses/FileNotFound'}
+        "409": {$ref: '#/components/responses/FileChanged'}
+        "416": {description: The Range lies outside the file.}
+        "500": {$ref: '#/components/responses/Internal'}
+        "503": {$ref: '#/components/responses/StorageOff'}
+        "507": {$ref: '#/components/responses/NoSpace'}
   /api/v1/events:
     get:
       operationId: streamEvents
@@ -1020,6 +1098,21 @@ components:
       content:
         application/problem+json:
           schema: {$ref: '#/components/schemas/Problem'}
+    FileNotFound:
+      description: "not-found: there is no book file with this id. file-missing: the file is not in its folder any more, and there is no copy."
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+    FileChanged:
+      description: "file-changed: the file is another one than at the last scan. Scan the library again."
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+    NoSpace:
+      description: "no-space: the data folder has no room for a copy of this file."
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
     TooManyLines:
       description: "too-many-lines: the server already has 20 event connections open."
       headers:
@@ -1122,6 +1215,9 @@ components:
             - urn:almagest:problem:bad-accept
             - urn:almagest:problem:scan-running
             - urn:almagest:problem:scan-not-running
+            - urn:almagest:problem:no-space
+            - urn:almagest:problem:file-changed
+            - urn:almagest:problem:file-missing
         title: {type: string}
         status: {type: integer}
         detail: {type: string}
@@ -1302,10 +1398,22 @@ components:
         items: {type: array, items: {$ref: '#/components/schemas/Group'}}
         next: {type: string, nullable: true}
         sources: {type: array, items: {$ref: '#/components/schemas/Source'}}
+    Copy:
+      type: object
+      required: [state, copied, reason]
+      properties:
+        state: {type: string, enum: [NONE, COPYING, READY, FAILED], description: "NONE: not copied yet. COPYING: the copy runs or waits for its turn. READY: the copy is there. FAILED: see reason."}
+        copied: {type: integer, description: Bytes that are copied. The size of the file when READY.}
+        reason:
+          type: string
+          nullable: true
+          enum: [storage-off, no-space, file-changed, file-missing, failed, null]
+          description: Why, when FAILED. null in every other state.
     File:
       type: object
-      required: [id, position, size, missing, problem]
+      required: [id, position, size, missing, problem, copy]
       properties:
+        copy: {$ref: '#/components/schemas/Copy'}
         id: {type: string}
         position: {type: integer}
         size: {type: integer}

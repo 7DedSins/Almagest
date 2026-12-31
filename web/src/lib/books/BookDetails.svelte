@@ -11,6 +11,7 @@
 	import Page from '#lib/ui/Page.svelte';
 	import { count, date, language, published, role, size } from '#lib/ui/words.js';
 	import Cover from './Cover.svelte';
+	import Download from './Download.svelte';
 	import SeriesForm from './SeriesForm.svelte';
 
 	let { book, onchange }: { book: Book; onchange: (book: Book) => void } = $props();
@@ -77,6 +78,11 @@
 				{#if book.missing}
 					<Notice kind="warning">File not found. The last scans did not see any file of this book. The book and your place in it stay.</Notice>
 				{/if}
+				<!-- This is what most people come for, so it stands above the long text. -->
+				{#each files as file (file.id)}
+					<Download {file} format={file.format} />
+				{/each}
+				<Notice>Reading in the browser comes with a later version.</Notice>
 				{#if book.description}
 					<p class="description">{book.description}</p>
 				{/if}
@@ -106,8 +112,6 @@
 				{:else if session.isOwner}
 					<div><Button bind:this={changeButton} onclick={() => (editing = true)}>Change the series</Button></div>
 				{/if}
-
-				<Notice>Almagest cannot open or download books yet. That comes with a later version.</Notice>
 
 				<details>
 					<summary>Files</summary>

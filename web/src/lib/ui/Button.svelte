@@ -7,6 +7,7 @@
 		type = 'button',
 		busy = false,
 		href,
+		download,
 		onclick,
 		children
 	}: {
@@ -14,6 +15,7 @@
 		type?: 'button' | 'submit';
 		busy?: boolean;
 		href?: string;
+		download?: boolean;
 		onclick?: (event: MouseEvent) => void;
 		children: Snippet;
 	} = $props();
@@ -37,7 +39,7 @@
 </script>
 
 {#if href !== undefined}
-	<a class={kind} {href} {onclick} bind:this={element}>
+	<a class={kind} {href} download={download ? '' : undefined} {onclick} bind:this={element}>
 		{@render children()}
 	</a>
 {:else}

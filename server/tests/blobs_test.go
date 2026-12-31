@@ -791,3 +791,40 @@ func TestLargeCopyDoesNotBlockOthers(t *testing.T) {
 	close(release)
 	c.wantState(t, large, blobs.Ready)
 }
+
+// After the folder was gone, the next try must reach it again, without a scan in between.
+func TestStorageComesBack(t *testing.T) {
+	c := newCopyTest(t, copySettings{})
+	text := content('C', 1000)
+	file := c.book("back.epub", text)
+	c.fake.change(func() { c.fake.unreachable = true })
+	_, err := c.gate.Probe(t.Context())
+	storeOK(t, err)
+
+	if status := c.cache.Status(file); status.State != blobs.Failed || !errors.Is(status.Err, blobs.ErrStorageOff) {
+		t.Fatalf("while the folder is gone: %+v", status)
+	}
+
+	c.fake.change(func() { c.fake.unreachable = false })
+	c.mustDownload(t, file, text)
+}
+
+// A drive that is off can leave no folder at all, or an empty one. A book is then not "missing".
+func TestGoneFolderIsNotAMissingBook(t *testing.T) {
+	for _, gone := range []string{"no folder", "empty folder"} {
+		c := newCopyTest(t, copySettings{})
+		file := c.book("here.epub", "content")
+		c.fake.change(func() {
+			if gone == "no folder" {
+				c.fake.unreachable = true
+			} else {
+				c.fake.memorySource.nodes = map[string]memoryNode{".": c.fake.memorySource.nodes["."]}
+			}
+		})
+		c.fake.setSequence("Open", fakePlan{err: fs.ErrNotExist, remaining: -1})
+
+		if _, err := c.download(file); !errors.Is(err, blobs.ErrStorageOff) || errors.Is(err, blobs.ErrMissing) {
+			t.Fatalf("%s: %v", gone, err)
+		}
+	}
+}

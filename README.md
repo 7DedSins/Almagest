@@ -13,7 +13,7 @@ costs you your place in a book.
 
 > **Status: early development. There is nothing to install yet.**
 > Almagest finds your books, and offers them to apps over an API. In the web page you make
-> your account, add your books and look through them. Books cannot be opened yet.
+> your account, add your books, look through them and download them. Books cannot be read in the browser yet.
 
 ---
 
@@ -30,7 +30,7 @@ costs you your place in a book.
 | **0.7** | KOReader sync, highlights and notes, search inside books |
 | **1.0** | Hardened, documented, with a tested upgrade path |
 
-Nothing in this table works yet. A source or format is listed as supported only
+Of this table, only the list, the search and the download work. A source or format is listed as supported only
 once a test proves it.
 
 ## Why another book server
@@ -201,6 +201,23 @@ storages:
 Folders on the same drive should name the same storage. This was tested with a pretend slow
 storage, not yet with a real cloud drive.
 
+### Download a book
+
+The page of a book has a Download button for each of its files. The first time, Almagest copies the file into
+`/data/blobs` and then sends the copy. Later downloads do not touch your storage, so they also work while a
+drive is off. A download that stopped can be continued.
+
+The copies take at most 4 GiB, and Almagest keeps 2 GiB free on the disk of `/data`. When there is no more room,
+the copy that was used longest ago is deleted first. You can change both in the settings file:
+
+```yaml
+cache:
+  max_size: 20GiB
+  min_free: 5GiB
+```
+
+You may delete `/data/blobs` while Almagest is stopped. Books are copied again when somebody asks for them.
+
 | To | Run |
 |---|---|
 | Stop it and keep the data | `docker compose down` |
@@ -292,6 +309,7 @@ Only the file can have these:
 | `library_roots` | Folders below which you can make libraries in the web page, without this file. Default `/library` |
 | `storages` | Cloud and network drives, by name, with `speed` (`slow` or `fast`), `type` and `scan` |
 | `scan` | When to scan by itself: `off`, `every 6h` or `daily 02:00`. Default `off` |
+| `cache` | Space for copies of books: `max_size` (default `4GiB`) and `min_free` (default `2GiB`) |
 
 A library that you remove from the file is not scanned any more. Nothing about it is deleted.
 

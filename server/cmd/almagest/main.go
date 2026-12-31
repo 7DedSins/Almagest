@@ -15,6 +15,7 @@ import (
 
 	"github.com/7DedSins/Almagest/server/internal/account"
 	"github.com/7DedSins/Almagest/server/internal/api"
+	"github.com/7DedSins/Almagest/server/internal/blobs"
 	"github.com/7DedSins/Almagest/server/internal/config"
 	"github.com/7DedSins/Almagest/server/internal/events"
 	"github.com/7DedSins/Almagest/server/internal/httpx"
@@ -138,15 +139,25 @@ func serve() (err error) {
 		return err
 	}
 
+	copies, err := blobs.New(ctx, blobs.Options{
+		DataDir: cfg.DataDir, Hashes: catalog, Source: libraries.Source,
+		MaxSize: cfg.Cache.MaxSize, MinFree: cfg.Cache.MinFree, Logger: logger,
+	})
+
+	if err != nil {
+		return fmt.Errorf("cannot prepare the folder for copies of books: %w", err)
+	}
+
 	scanCtx, cancelScans := context.WithCancel(ctx)
 	scansDone := make(chan struct{})
-	// Deferred functions run in reverse order, so this one runs before db.Close above. A scan still writes to the database until then.
+	// Deferred functions run in reverse order, so this one runs before db.Close above. Scans and copies can still write to the database until then.
 	defer func() {
 		cancelScans()
 		<-scansDone
 		// ctx has ended, so the scans that were started over the API end too.
 		stop()
 		libraries.Wait()
+		copies.Wait()
 	}()
 
 	go func() {
@@ -165,6 +176,7 @@ func serve() (err error) {
 		DB:             db,
 		Accounts:       accounts,
 		Catalog:        catalog,
+		Copies:         copies,
 		Libraries:      libraries,
 		Events:         hub,
 		Stopping:       ctx.Done(),

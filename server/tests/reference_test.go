@@ -118,6 +118,11 @@ func checkReference(t *testing.T, r *http.Request, body string, w *httptest.Resp
 		}
 	}
 
+	// A downloaded book has any media type, and the checker only knows how to read a few.
+	if w.Header().Get("Content-Disposition") != "" {
+		request.Options.ExcludeResponseBody = true
+	}
+
 	answer := &openapi3filter.ResponseValidationInput{RequestValidationInput: request, Status: w.Code, Header: w.Header(), Options: request.Options}
 	answer.Body = io.NopCloser(bytes.NewReader(w.Body.Bytes()))
 

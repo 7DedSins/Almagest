@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/7DedSins/Almagest/server/internal/account"
+	"github.com/7DedSins/Almagest/server/internal/blobs"
 	"github.com/7DedSins/Almagest/server/internal/events"
 	"github.com/7DedSins/Almagest/server/internal/library"
 	"github.com/7DedSins/Almagest/server/internal/store"
@@ -45,6 +46,7 @@ type Options struct {
 	DB       *sql.DB
 	Accounts *account.Service
 	Catalog  *store.Catalog
+	Copies   *blobs.Cache
 	// Libraries adds, changes and scans them.
 	Libraries *library.Service
 	// Events is the same hub that Libraries has.
@@ -120,6 +122,9 @@ func (s *Server) Routes() []Route {
 		{"GET", "/api/v1/shelf", SignedIn, s.shelf},
 		{"GET", "/api/v1/books/{id}", SignedIn, s.book},
 		{"PATCH", "/api/v1/books/{id}", Owner, s.editBook},
+		{"GET", "/api/v1/files/{id}/copy", SignedIn, s.getCopy},
+		{"POST", "/api/v1/files/{id}/copy", SignedIn, s.startCopy},
+		{"GET", "/api/v1/files/{id}/download", SignedIn, s.download},
 		{"GET", "/api/v1/authors", SignedIn, s.groups((*store.Catalog).Authors)},
 		{"GET", "/api/v1/series", SignedIn, s.groups((*store.Catalog).SeriesList)},
 		{"POST", "/api/v1/search", SignedIn, s.search},

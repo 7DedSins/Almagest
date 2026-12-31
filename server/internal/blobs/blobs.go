@@ -163,7 +163,9 @@ func (c *Cache) start(file store.File) (*entry, error) {
 		return nil, ErrChanged
 	}
 
+	// Status shows this failure until the next try.
 	if err := c.makeRoom(file.Size); err != nil {
+		c.remember(version{file.ID, file.Tag}, err)
 		return nil, err
 	}
 
@@ -179,10 +181,7 @@ func (c *Cache) start(file store.File) (*entry, error) {
 
 	key := version{file.ID, file.Tag}
 
-	if last, ok := c.results[key]; ok {
-		last.err = nil
-		c.results[key] = last
-	}
+	c.remember(key, nil)
 
 	c.running[file.ID] = e
 	c.background.Add(1)
@@ -218,11 +217,26 @@ func (c *Cache) Status(file store.File) Status {
 		return Status{State: Failed, Err: last.err}
 	}
 
-	if _, err := c.source(file); err != nil {
+	src, err := c.source(file)
+
+	// The door of the storage knows that it failed lately. Only Status says so. Start tries all the same, because only a try can find
+	// that the storage is back, and the door itself refuses at once while it is closed.
+	if err == nil && unreachable(src) {
+		err = ErrStorageOff
+	}
+
+	if err != nil {
 		return Status{State: Failed, Err: err}
 	}
 
 	return Status{State: None}
+}
+
+// remember keeps how the last try of a file ended. err is nil when a new try begins. The caller holds mu.
+func (c *Cache) remember(key version, err error) {
+	last := c.results[key]
+	last.err = err
+	c.results[key] = last
 }
 
 func (c *Cache) source(file store.File) (source.Source, error) {
@@ -236,7 +250,7 @@ func (c *Cache) source(file store.File) (source.Source, error) {
 
 	src, ok := c.options.Source(file.SourceID)
 
-	if !ok || src == nil || unreachable(src) {
+	if !ok || src == nil {
 		return nil, ErrStorageOff
 	}
 
@@ -298,13 +312,18 @@ func localError(err error) error {
 	return err
 }
 
-func sourceError(src source.Source, err error) error {
+// sourceError sorts an error of the storage.
+func sourceError(ctx context.Context, src source.Source, err error) error {
 	if errors.Is(err, ErrChanged) {
 		return err
 	}
 
-	if errors.Is(err, fs.ErrNotExist) && !unreachable(src) {
-		return errors.Join(ErrMissing, err)
+	// "No such file" is true only when the folder itself answers and has something in it. A drive that is off can leave an empty folder,
+	// or no folder at all, and then every book looks deleted.
+	if errors.Is(err, fs.ErrNotExist) {
+		if probe, probeErr := src.Probe(ctx); probeErr == nil && probe.Reachable && !probe.Empty {
+			return errors.Join(ErrMissing, err)
+		}
 	}
 
 	return errors.Join(ErrStorageOff, err)

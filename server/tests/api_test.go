@@ -16,6 +16,7 @@ import (
 
 	"github.com/7DedSins/Almagest/server/internal/account"
 	"github.com/7DedSins/Almagest/server/internal/api"
+	"github.com/7DedSins/Almagest/server/internal/blobs"
 	"github.com/7DedSins/Almagest/server/internal/config"
 	"github.com/7DedSins/Almagest/server/internal/events"
 	"github.com/7DedSins/Almagest/server/internal/library"
@@ -44,7 +45,7 @@ func newAPITest(t *testing.T, proxies ...string) *apiTest {
 	stopping, stop := context.WithCancel(context.Background())
 	a.stopping = stop
 	t.Cleanup(stop)
-	options := api.Options{DB: a.db, Libraries: libraries, Events: events.NewHub(), Stopping: stopping.Done(), Catalog: a.catalog, DataDir: a.dataDir, Accounts: a.s, Pages: webHandler(t, webSite()), Logger: slog.New(slog.NewJSONHandler(a.log, nil)), Now: a.now}
+	options := api.Options{Copies: a.newCopies(t, libraries, 0), DB: a.db, Libraries: libraries, Events: events.NewHub(), Stopping: stopping.Done(), Catalog: a.catalog, DataDir: a.dataDir, Accounts: a.s, Pages: webHandler(t, webSite()), Logger: slog.New(slog.NewJSONHandler(a.log, nil)), Now: a.now}
 
 	for _, proxy := range proxies {
 		options.TrustedProxies = append(options.TrustedProxies, netip.MustParsePrefix(proxy))
@@ -61,8 +62,21 @@ func (a *apiTest) start(options api.Options) {
 	a.handler = a.server.Handler()
 }
 
+// newCopies makes the cache of book copies. minFree is the room that must stay free on the disk.
+func (a *apiTest) newCopies(t *testing.T, libraries *library.Service, minFree int64) *blobs.Cache {
+	t.Helper()
+	cache, err := blobs.New(t.Context(), blobs.Options{DataDir: a.dataDir, Hashes: a.catalog, Source: libraries.Source, MaxSize: 1 << 30, MinFree: minFree,
+		Logger: slog.New(slog.NewJSONHandler(a.log, nil))})
+	storeOK(t, err)
+	// t.Context() has ended when this runs, so every copy stops. The database is closed after it.
+	t.Cleanup(cache.Wait)
+
+	return cache
+}
+
 func (a *apiTest) useLibraries(libraries *library.Service) {
 	a.options.Libraries = libraries
+	a.options.Copies = a.newCopies(a.t, libraries, 0)
 	a.start(a.options)
 }
 

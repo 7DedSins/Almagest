@@ -114,7 +114,7 @@ func (c *Cache) copy(ctx context.Context, file store.File, src source.Source, e 
 	}
 
 	if closeErr != nil {
-		return "", sourceError(src, closeErr)
+		return "", sourceError(ctx, src, closeErr)
 	}
 
 	// The file is opened once more. When it was replaced while the pieces arrived, its size or tag is another one now.
@@ -125,7 +125,7 @@ func (c *Cache) copy(ctx context.Context, file store.File, src source.Source, e 
 	}
 
 	if err := check.Close(); err != nil {
-		return "", sourceError(src, err)
+		return "", sourceError(ctx, src, err)
 	}
 
 	if err := ctx.Err(); err != nil {
@@ -154,7 +154,7 @@ func checkedOpen(ctx context.Context, src source.Source, file store.File) (sourc
 	input, err := src.Open(ctx, file.Path)
 
 	if err != nil {
-		return nil, sourceError(src, err)
+		return nil, sourceError(ctx, src, err)
 	}
 
 	if input.Size() != file.Size || input.Tag() != file.Tag {
@@ -185,7 +185,7 @@ func (c *Cache) transfer(ctx context.Context, src source.Source, input source.Fi
 
 		// The last piece may come with io.EOF although it is whole.
 		if err != nil && !(n == len(piece) && errors.Is(err, io.EOF)) {
-			return "", sourceError(src, err)
+			return "", sourceError(ctx, src, err)
 		}
 
 		if err := c.write(e, tmp, piece); err != nil {
