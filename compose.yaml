@@ -14,7 +14,7 @@ services:
       - almagest-data:/data
       # Your books, always read-only.
       # - /path/to/your/books:/library:ro
-      # Your settings file, always read-only. It says which folders hold your books. See "List your books" in the README.
+      # Your settings file, always read-only. It says which folders hold your books. See "Libraries in a settings file" in the README.
       # - ./almagest.yml:/config/almagest.yml:ro
     # environment:
     #   ALMAGEST_CONFIG: /config/almagest.yml

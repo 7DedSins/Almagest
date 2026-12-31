@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 )
@@ -55,6 +56,7 @@ type Details struct {
 	People                                      []Credit
 	Subjects                                    []string
 	Editions                                    []Edition
+	SeriesByHand                                bool // The owner has set the series, so a scan leaves it.
 }
 
 // ErrCursor means the last item of the previous page has gone away.
@@ -424,7 +426,8 @@ func (c *Catalog) Details(ctx context.Context, id string) (details Details, err 
 		}
 
 		details = Details{Summary: page[0], Description: b.Description, Language: b.Language,
-			Publisher: b.Publisher, Published: b.Published, Identifiers: b.Identifiers}
+			Publisher: b.Publisher, Published: b.Published, Identifiers: b.Identifiers,
+			SeriesByHand: slices.Contains(b.LockedFields, "series")}
 		rows, err := tx.QueryContext(ctx, `SELECT p.id, p.name, bp.role FROM book_people bp
 			JOIN people p ON p.id = bp.person_id WHERE bp.book_id = ? ORDER BY bp.position, bp.rowid`, id)
 		details.People, err = readRows(rows, err, func(row scanner) (Credit, error) {

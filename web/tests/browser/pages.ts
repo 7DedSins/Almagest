@@ -1,0 +1,80 @@
+import type { Page } from '@playwright/test';
+import type { BookPage, BookSummary } from '../../src/lib/api/types';
+import { expect } from './fixtures';
+import type { Almagest } from './server';
+
+let book: BookSummary;
+let inSeries: BookSummary;
+
+// prepare makes a small library with every kind of page: a very long title, and a book in a series.
+export async function prepare(server: Almagest): Promise<void> {
+	server.books('Novels', 60);
+	const token = await server.ready('Novels');
+	const answer = await server.ask('GET', '/books?limit=100', undefined, token);
+	expect(answer.status).toBe(200);
+	const { items } = answer.data as BookPage;
+	const longTitle = items.find(({ title }) => title.startsWith('Beyond the Lantern River '));
+	const seriesBook = items.find(({ series }) => series.length > 0);
+
+	if (!longTitle || !seriesBook) {
+		throw new Error('The library needs a long title and a book in a series');
+	}
+
+	book = longTitle;
+	inSeries = seriesBook;
+}
+
+type Destination = {
+	name: string;
+	path: () => string;
+	heading: () => string;
+	ready: (page: Page) => Promise<void>;
+};
+
+const main = (page: Page) => page.getByRole('main');
+const list = async (page: Page) => expect(main(page).getByRole('listitem').first()).toBeVisible();
+
+// path and heading are functions, because the ids are known only after prepare.
+export const pages: Destination[] = [
+	{
+		name: 'Home', path: () => '/', heading: () => 'Your library',
+		ready: async (page) => expect(main(page).getByRole('region', { name: 'Recently added' }).getByRole('listitem').first()).toBeVisible()
+	},
+	{ name: 'Books', path: () => '/books', heading: () => 'Library', ready: list },
+	{ name: 'Library', path: () => '/library/' + encodeURIComponent(book.libraryId), heading: () => 'Novels', ready: list },
+	{
+		name: 'Book', path: () => '/book/' + encodeURIComponent(book.id), heading: () => book.title,
+		ready: async (page) => expect(main(page).getByRole('button', { name: 'Change the series' })).toBeVisible()
+	},
+	{ name: 'Series detail', path: () => '/series/' + encodeURIComponent(inSeries.series[0].id), heading: () => inSeries.series[0].name, ready: list },
+	{ name: 'Authors', path: () => '/authors', heading: () => 'Authors', ready: list },
+	{ name: 'Series list', path: () => '/series', heading: () => 'Series', ready: list },
+	{
+		name: 'Search results', path: () => '/search', heading: () => 'Search',
+		ready: async (page) => {
+			await page.getByLabel('Title, author or series').fill('lantern');
+			await expect(main(page).getByRole('region', { name: 'Books' }).getByRole('link').first()).toBeVisible();
+		}
+	},
+	{
+		name: 'Settings', path: () => '/settings', heading: () => 'Settings',
+		ready: async (page) => expect(main(page).getByRole('button', { name: 'Sign out' })).toBeVisible()
+	},
+	{
+		name: 'Libraries and scans', path: () => '/settings/libraries', heading: () => 'Libraries and scans',
+		ready: async (page) => expect(main(page).getByRole('heading', { name: 'Novels' })).toBeVisible()
+	},
+	{
+		name: 'Readers', path: () => '/settings/readers', heading: () => 'Readers',
+		ready: async (page) => expect(main(page).getByRole('button', { name: 'Add reader' })).toBeVisible()
+	}
+];
+
+// visit opens a page and waits until its content and the fonts are there.
+export async function visit(page: Page, destination: Destination) {
+	await page.goto(destination.path());
+	await expect(main(page).getByRole('heading', { name: destination.heading(), exact: true, level: 1 })).toBeVisible();
+	await destination.ready(page);
+	// Font metrics can change the width after the words first appear.
+	await page.evaluate(async () => { await document.fonts.ready; });
+}

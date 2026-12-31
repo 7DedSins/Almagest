@@ -6,6 +6,7 @@ import (
 
 	"github.com/7DedSins/Almagest/server/internal/account"
 	"github.com/7DedSins/Almagest/server/internal/library"
+	"github.com/7DedSins/Almagest/server/internal/store"
 )
 
 // problem is the one form of every mistake, from the internet standard RFC 9457. Apps compare Type, which never changes.
@@ -34,6 +35,9 @@ var (
 	tooLarge         = newProblem(413, "too-large", "The request is too large", "At most 16 KB are allowed here.")
 	notJSON          = newProblem(415, "not-json", "The request is not JSON", "Send JSON with the header Content-Type: application/json.")
 	badUsername      = newProblem(422, "bad-username", "This user name is not possible", account.ErrUsername.Error()+".")
+	usernameUsed     = newProblem(409, "username-used", "This user name is taken", "Choose a different user name.")
+	notBlocked       = newProblem(409, "not-blocked", "This reader can still sign in", "Block the reader before deleting the account.")
+	notReader        = newProblem(409, "not-a-reader", "This account belongs to an owner", "This change is only for reader accounts.")
 	badPassword      = newProblem(422, "bad-password", "This password is not possible", account.ErrPassword.Error()+".")
 	csrfNeeded       = newProblem(403, "csrf-needed", "The header X-Almagest-CSRF is missing", "Changes from a browser need this header with any value. It shows that the request comes from the page of Almagest.")
 	notAllowed       = newProblem(403, "not-allowed", "This sign-in may not do that", "It needs the owner, and not a scan token.")
@@ -43,6 +47,7 @@ var (
 	badLabel         = newProblem(422, "bad-label", "This name is not possible", account.ErrLabel.Error()+".")
 	badKind          = newProblem(422, "bad-kind", "This kind is not possible", "A library is EBOOK or AUDIOBOOK. A sign-in made here is scan_token, and an app gets its token from /api/v1/auth/token.")
 	badName          = newProblem(422, "bad-name", "This name is not possible", library.ErrName.Error()+".")
+	badSeries        = newProblem(422, "bad-series", "This series is not possible", store.ErrSeries.Error()+".")
 	folderPlace      = newProblem(422, "folder-place", "This folder is not allowed", "It must be a full path below /library, or below a folder from the setting library_roots, and away from the data folder. Links count with the place they lead to.")
 	folderMissing    = newProblem(422, "folder-missing", "This folder does not exist", "Perhaps its disk is not connected.")
 	folderUsed       = newProblem(409, "folder-used", "This folder is used already", "A library of the same kind has this folder, a folder in it, or one around it.")

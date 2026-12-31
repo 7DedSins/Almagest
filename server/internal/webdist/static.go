@@ -1,12 +1,14 @@
 package webdist
 
 import (
+	"bytes"
 	"embed"
 	"fmt"
 	"io/fs"
 	"net/http"
 	"path"
 	"strings"
+	"time"
 )
 
 // dist is the copied web/build tree, packed into the binary at compile time.
@@ -47,13 +49,34 @@ func New(files fs.FS) (http.Handler, error) {
 	}
 
 	policy := pagePolicy(pages...)
+	copies, err := packFiles(files)
+
+	if err != nil {
+		return nil, fmt.Errorf("pack the web build: %w", err)
+	}
+
 	serveFile := func(w http.ResponseWriter, r *http.Request, name string) {
 		// index.html and other .html files get the page policy. Other files keep the strict policy.
 		if strings.HasSuffix(name, ".html") {
 			w.Header().Set("Content-Security-Policy", policy)
 		}
 
-		http.ServeFileFS(w, r, files, name)
+		// A cache between us and the browser must keep both forms apart.
+		w.Header().Set("Vary", "Accept-Encoding")
+		file := copies[name]
+		w.Header().Set("ETag", `"`+file.tag+`"`)
+
+		// "/index.html" only leads to "/", and Go does that below.
+		if file.packed == nil || !acceptsGzip(r) || r.URL.Path == "/index.html" {
+			http.ServeFileFS(w, r, files, name)
+			return
+		}
+
+		w.Header().Set("Content-Encoding", "gzip")
+		// The packed form is another text, so it needs another tag.
+		w.Header().Set("ETag", `"`+file.tag+`-gzip"`)
+		// ServeContent takes the type from the name. The zero time means that nobody knows when the file was changed.
+		http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(file.packed))
 	}
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

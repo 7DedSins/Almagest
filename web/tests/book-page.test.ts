@@ -1,0 +1,143 @@
+import { render } from 'svelte/server';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const mocked = vi.hoisted(() => ({
+	page: { status: 200, url: new URL('http://host/book/b1'), params: { id: 'b1' } as Record<string, string> },
+	session: { state: 'signed-in', isOwner: false, user: { id: 'u', username: 'anna', role: 'reader' } },
+	live: { version: 0, scan: null },
+	libraries: { list: undefined, problem: undefined, nameOf: () => 'Novels' }
+}));
+
+vi.mock('$app/state', () => ({ page: mocked.page }));
+vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
+vi.mock('../src/lib/api/session.svelte', () => ({ session: mocked.session }));
+vi.mock('../src/lib/api/live.svelte', () => ({ live: mocked.live }));
+vi.mock('../src/lib/library/libraries.svelte', () => ({ libraries: mocked.libraries }));
+
+import BookDetails from '../src/lib/books/BookDetails.svelte';
+import GroupList from '../src/lib/books/GroupList.svelte';
+import SeriesForm from '../src/lib/books/SeriesForm.svelte';
+
+const file = { id: 'f1', position: 1, size: 1_572_864, missing: false, problem: null };
+const book = {
+	id: 'b1', libraryId: 'l', title: 'Dune', subtitle: 'A desert', authors: [{ id: 'a1', name: 'Mira Vale' }],
+	series: [{ id: 's1', name: 'Sand', number: '2.5' }], cover: null, formats: ['EPUB'], addedAt: '2026-12-28T10:00:00Z', missing: false,
+	description: 'First line.\nSecond line.', language: 'en', publisher: 'Thimble Press', published: '2019-05-01', identifiers: { isbn: '978-1', uuid: '0000-4a7e' },
+	people: [{ id: 'a1', name: 'Mira Vale', role: 'author' }, { id: 'p2', name: 'Jon Hale', role: 'translator' }], subjects: ['Sand', 'Water'],
+	editions: [{ id: 'e1', format: 'EPUB', pages: null, files: [file] }, { id: 'e2', format: 'PDF', pages: 412, files: [{ ...file, id: 'f2' }] }],
+	sources: [{ id: 'x', libraryId: 'l', state: 'OK', lastGoodScanAt: null }], seriesByHand: false
+} as const;
+const page = (changes: object = {}) => render(BookDetails, { props: { book: { ...book, ...changes } as never, onchange: () => {} } });
+
+beforeEach(() => {
+	mocked.session.isOwner = false;
+});
+
+describe('the book page', () => {
+	it('shows what the book is', () => {
+		const { head, body } = page();
+
+		expect(head).toContain('<title>Dune - Almagest</title>');
+
+		for (const words of ['A desert', 'EPUB', 'PDF', '412', 'English', 'Thimble Press', '2019', '28 December 2026', 'Water', 'Novels', '978-1', '1.5 MB']) {
+			expect(body, words).toContain(words);
+		}
+	});
+
+	it('leads to the author, the series and the library', () => {
+		const { body } = page();
+
+		expect(body).toMatch(/<a[^>]*href="\/author\/a1"[^>]*>\s*Mira Vale/);
+		expect(body).toMatch(/<a[^>]*href="\/series\/s1"[^>]*>\s*Sand/);
+		expect(body).toMatch(/<a[^>]*href="\/library\/l"/);
+		expect(body).toContain('2.5');
+		expect(body).not.toContain('4a7e');
+	});
+
+	// The list of authors only knows people who wrote a book, so the address of a translator would be empty.
+	it('names other people without a link', () => {
+		const { body } = page();
+
+		expect(body).toContain('Jon Hale');
+		expect(body).toContain('Translator');
+		expect(body).not.toContain('/author/p2');
+	});
+
+	it('leaves out what is not known', () => {
+		const { body } = page({ subtitle: '', series: [], description: '', language: '', publisher: '', published: '', identifiers: {}, subjects: [], people: [], authors: [] });
+
+		for (const words of ['Series', 'Language', 'Publisher', 'Published', 'Subjects', 'undefined', 'null']) {
+			expect(body, words).not.toContain(words);
+		}
+	});
+
+	it('says honestly that the book cannot be opened yet, without dead buttons', () => {
+		const { body } = page();
+
+		expect(body).toContain('Almagest cannot open or download books yet.');
+		expect(body).not.toMatch(/<button/);
+		expect(body).not.toMatch(/href="[^"]*(download|read)/i);
+	});
+
+	it('shows text from strangers as letters', () => {
+		const bad = '<script>alert(1)</script>';
+		const { head, body } = page({ title: bad, subtitle: bad, description: bad, publisher: bad, subjects: [bad], identifiers: { [bad]: bad }, language: bad, published: bad });
+
+		expect(head + body).not.toContain(bad);
+		expect(body).toContain('&lt;script>');
+	});
+
+	it('explains a file that is missing or cannot be read', () => {
+		expect(page({ missing: true }).body).toContain('File not found');
+		const broken = page({ editions: [{ ...book.editions[0], files: [{ ...file, problem: 'The ZIP ends too early' }] }] }).body;
+		expect(broken).toContain('The ZIP ends too early');
+	});
+
+	it('shows the place of the file only when the server tells it, which is for the owner', () => {
+		expect(page().body).not.toContain('Path');
+		expect(page({ editions: [{ ...book.editions[0], files: [{ ...file, path: 'Mira Vale/Dune.epub' }] }] }).body).toContain('Mira Vale/Dune.epub');
+	});
+
+	it('lets only the owner change the series', () => {
+		expect(page().body).not.toContain('Change the series');
+		mocked.session.isOwner = true;
+		expect(page().body).toContain('Change the series');
+		expect(page({ seriesByHand: true }).body).toContain('Set by hand');
+	});
+
+	it('knows odd values', () => {
+		// "xx-klingon" is no language that the browser can name, and "in the year of the cat" is no date.
+		const { body } = page({ language: 'xx-klingon', published: 'in the year of the cat' });
+
+		expect(body).toContain('xx-klingon');
+		expect(body).toContain('in the year of the cat');
+	});
+});
+
+describe('the form for the series', () => {
+	it('begins with what is there now', () => {
+		const { body } = render(SeriesForm, { props: { book: book as never, ondone: () => {} } });
+
+		expect(body).toMatch(/<input[^>]*name="series"[^>]*value="Sand"|<input[^>]*value="Sand"[^>]*name="series"/);
+		expect(body).toMatch(/value="2.5"/);
+		expect(body).toContain('No series');
+		expect(body).not.toContain('Use the series from the file');
+	});
+
+	it('offers the way back only after a change by hand', () => {
+		expect(render(SeriesForm, { props: { book: { ...book, seriesByHand: true } as never, ondone: () => {} } }).body).toContain('Use the series from the file');
+	});
+});
+
+describe('the list of authors or series', () => {
+	it('leads to each one with its number of books', () => {
+		const items = [{ id: 'a/1', name: '<b>Mira</b>', books: 1 }, { id: 'a2', name: 'Jon', books: 1200 }];
+		const { body } = render(GroupList, { props: { items, kind: 'author' } });
+
+		expect(body).toMatch(/href="\/author\/a%2F1"/);
+		expect(body).toContain('1 book');
+		expect(body).not.toContain('1 books');
+		expect(body).toContain('1,200 books');
+		expect(body).not.toContain('<b>Mira');
+	});
+});

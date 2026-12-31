@@ -11,9 +11,10 @@ const allowedLicences = ['MIT', 'Apache-2.0', 'ISC', 'BSD-2-Clause', 'BSD-3-Clau
 // "left-pad" 1.3.0 with GPL-3.0 gives ["left-pad 1.3.0: GPL-3.0"]. No problems gives [].
 function findProblems(packages: Package[]): string[] {
 	return packages.flatMap(({ name, version, license }) => {
-		// lightningcss is MPL-2.0. It only runs while the web app is built and is not in the finished app.
+		// These two are MPL-2.0. lightningcss only runs while the web app is built, and axe-core only in the browser tests on GitHub.
+		// Neither is in the finished app.
 		const allowed = allowedLicences.includes(license ?? '') ||
-			(license === 'MPL-2.0' && (name === 'lightningcss' || name.startsWith('lightningcss-')));
+			(license === 'MPL-2.0' && (name === 'axe-core' || name === 'lightningcss' || name.startsWith('lightningcss-')));
 
 		return allowed ? [] : [`${name} ${version}: ${license ?? 'no licence'}`];
 	});
@@ -26,13 +27,16 @@ it('finds packages with licences that need review', () => {
 		{ name: 'left-pad', version: '1.3.0', license: 'GPL-3.0' },
 		{ name: 'missing', version: '2.0.0' },
 		{ name: 'other', version: '3.0.0', license: 'MPL-2.0' },
-		{ name: 'lightningcss-linux-x64-gnu', version: '1.0.0', license: 'MPL-2.0' }
+		{ name: 'lightningcss-linux-x64-gnu', version: '1.0.0', license: 'MPL-2.0' },
+		{ name: 'axe-core', version: '1.0.0', license: 'MPL-2.0' },
+		{ name: 'axe-core-plugin', version: '1.0.0', license: 'MPL-2.0' }
 	];
 
 	expect(findProblems(packages)).toEqual([
 		'left-pad 1.3.0: GPL-3.0',
 		'missing 2.0.0: no licence',
-		'other 3.0.0: MPL-2.0'
+		'other 3.0.0: MPL-2.0',
+		'axe-core-plugin 1.0.0: MPL-2.0'
 	]);
 });
 

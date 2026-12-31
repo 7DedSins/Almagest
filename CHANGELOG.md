@@ -6,10 +6,25 @@ as `## 0.1.0 - 2027-01-31`.
 ## Unreleased
 
 Almagest is in early development. It finds your ebooks and offers them to apps over an API. The web
-page is a placeholder, and books cannot be opened yet.
+page is being built, and books cannot be opened yet.
 
 ### Added
 
+- The web page leads you through the first start: the code from `almagest setup`, your account, the folder
+  with your books, and the first scan while you watch. It works on a phone, on a tablet, with the keyboard
+  only, and with large text.
+- Your library with covers. A series is one card with the number of its books, and a book without a series has
+  its own card. You can also show all books, and sort by title or by time. When a storage is off, you still see
+  the books, and a notice says why the list may be old.
+- A page for each book, author and series, and a search that answers while you type. Its words are never in an address
+  or in a log.
+- You can set the series of a book by hand, also for PDF and MOBI files. A scan does not change it again, and your
+  files stay as they are.
+- Accounts for other readers. Almagest makes the password and shows it once. A reader sees all libraries and nothing
+  about the server. You can block a reader and undo it, with all places in the books kept, or delete the account.
+- Pages for your libraries, scans, devices and password. When many files are gone at once, the page asks you before
+  anything changes.
+- Four themes: dark blue, black, light, or like your device.
 - One image for amd64 and arm64. It runs as a normal user, never as root.
 - `docker compose up -d` starts it. `compose.hardened.yaml` is a stricter way, for a server
   that runs all day.
@@ -29,7 +44,7 @@ page is a placeholder, and books cannot be opened yet.
 - The number of pages, the title and the author come from inside PDF files. Titles such as
   "Microsoft Word - final3.doc" are left out, and the file name stays.
 - Covers come from inside EPUB files, or from a picture such as `cover.jpg` in the folder of the
-  book. Small copies are saved in `/data/derived`. They are not shown anywhere yet.
+  book. Small copies are saved in `/data/derived`.
 - A renamed or moved ebook keeps its book, with your place in it. A renamed folder does too.
 - Your account: `almagest setup` prints a code, and with it you choose your user name and password. The
   password is saved as an Argon2id hash.

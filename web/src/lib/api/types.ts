@@ -1,0 +1,353 @@
+// Made from server/internal/api/openapi.yaml by TestWebTypes in server/tests. Do not change it by hand.
+
+export type Account = {
+	blocked: boolean;
+	createdAt: string;
+	id: string;
+	role: 'owner' | 'reader';
+	username: string;
+};
+
+export type ActiveScan = {
+	done: number;
+	folderId: string;
+	libraryId: string;
+	phase: 'LISTING' | 'COMPARING' | 'OPENING';
+	startedAt: string;
+	stopping: boolean;
+	total: number;
+};
+
+export type Book = {
+	addedAt: string;
+	authors: Array<Named>;
+	cover: Cover | null;
+	description: string;
+	editions: Array<Edition>;
+	formats: Array<string>;
+	id: string;
+	identifiers: Record<string, string>;
+	language: string;
+	libraryId: string;
+	missing: boolean;
+	people: Array<Credit>;
+	published: string;
+	publisher: string;
+	series: Array<Series>;
+	seriesByHand: boolean;
+	sources: Array<Source>;
+	subjects: Array<string>;
+	subtitle: string;
+	title: string;
+};
+
+export type BookPage = {
+	items: Array<BookSummary>;
+	next: string | null;
+	sources: Array<Source>;
+};
+
+export type BookSummary = {
+	addedAt: string;
+	authors: Array<Named>;
+	cover: Cover | null;
+	formats: Array<string>;
+	id: string;
+	libraryId: string;
+	missing: boolean;
+	series: Array<Series>;
+	subtitle: string;
+	title: string;
+};
+
+export type Cover = {
+	colors: Array<string>;
+	key: string;
+	ratio: number;
+	thumbHash: string;
+};
+
+export type CreatedCredential = {
+	credential: Credential;
+	token: string;
+};
+
+export type Credential = {
+	createdAt: string;
+	expiresAt: string | null;
+	id: string;
+	kind: 'session' | 'app_token' | 'scan_token';
+	label: string;
+	lastUsedAt: string | null;
+};
+
+export type CredentialItem = {
+	createdAt: string;
+	current: boolean;
+	expiresAt: string | null;
+	id: string;
+	kind: 'session' | 'app_token' | 'scan_token';
+	label: string;
+	lastUsedAt: string | null;
+};
+
+export type Credit = {
+	id: string;
+	name: string;
+	role: string;
+};
+
+export type Edition = {
+	files: Array<File>;
+	format: string;
+	id: string;
+	pages: number | null;
+};
+
+export type File = {
+	id: string;
+	missing: boolean;
+	path?: string;
+	position: number;
+	problem: string | null;
+	size: number;
+};
+
+export type FolderList = {
+	folders: Array<{
+		name: string;
+		path: string;
+	}>;
+	more: boolean;
+	parent: string;
+	path: string;
+};
+
+export type Group = {
+	books: number;
+	id: string;
+	name: string;
+};
+
+export type GroupPage = {
+	items: Array<Group>;
+	next: string | null;
+	sources: Array<Source>;
+};
+
+export type Library = {
+	books: number;
+	editable: boolean;
+	id: string;
+	kind: 'EBOOK' | 'AUDIOBOOK';
+	name: string;
+	sources: Array<Source>;
+};
+
+export type Named = {
+	id: string;
+	name: string;
+};
+
+export type NewAccount = {
+	password: string;
+	user: Account;
+};
+
+export type Problem = {
+	detail: string;
+	status: number;
+	title: string;
+	type: 'urn:almagest:problem:bad-query' | 'urn:almagest:problem:bad-cursor' | 'urn:almagest:problem:bad-request' | 'urn:almagest:problem:bad-series' | 'urn:almagest:problem:setup-needed' | 'urn:almagest:problem:sign-in-needed' | 'urn:almagest:problem:wrong-code' | 'urn:almagest:problem:proxy-not-trusted' | 'urn:almagest:problem:method-not-allowed' | 'urn:almagest:problem:setup-done' | 'urn:almagest:problem:too-large' | 'urn:almagest:problem:not-json' | 'urn:almagest:problem:bad-username' | 'urn:almagest:problem:username-used' | 'urn:almagest:problem:not-blocked' | 'urn:almagest:problem:not-a-reader' | 'urn:almagest:problem:bad-password' | 'urn:almagest:problem:csrf-needed' | 'urn:almagest:problem:not-allowed' | 'urn:almagest:problem:wrong-password' | 'urn:almagest:problem:too-many-tries' | 'urn:almagest:problem:not-found' | 'urn:almagest:problem:bad-label' | 'urn:almagest:problem:bad-kind' | 'urn:almagest:problem:bad-name' | 'urn:almagest:problem:folder-place' | 'urn:almagest:problem:folder-missing' | 'urn:almagest:problem:folder-used' | 'urn:almagest:problem:from-file' | 'urn:almagest:problem:storage-off' | 'urn:almagest:problem:too-many-lines' | 'urn:almagest:problem:internal' | 'urn:almagest:problem:bad-accept' | 'urn:almagest:problem:scan-running' | 'urn:almagest:problem:scan-not-running';
+};
+
+export type ScanRun = {
+	changed: number;
+	detail: string;
+	finishedAt: string | null;
+	folderId: string;
+	id: string;
+	lost: number;
+	new: number;
+	outcome: 'OK' | 'PARTIAL' | 'REJECTED_SHRINK' | 'REJECTED_EMPTY' | 'FAILED' | null;
+	seen: number;
+	startedAt: string;
+};
+
+export type SearchResult = {
+	authors: Array<Group>;
+	books: Array<BookSummary>;
+	series: Array<Group>;
+	sources: Array<Source>;
+};
+
+export type Series = {
+	id: string;
+	name: string;
+	number: string;
+};
+
+export type ShelfCard = {
+	book: BookSummary;
+	books: number;
+	id: string;
+	series: Named | null;
+};
+
+export type ShelfPage = {
+	items: Array<ShelfCard>;
+	next: string | null;
+	sources: Array<Source>;
+};
+
+export type SignIn = {
+	credential: Credential;
+	user: User;
+};
+
+export type SignInRequest = {
+	label?: string;
+	password: string;
+	username: string;
+};
+
+export type Source = {
+	detail?: string;
+	id: string;
+	lastGoodScanAt: string | null;
+	libraryId: string;
+	path?: string;
+	state: 'OK' | 'DEGRADED' | 'UNREACHABLE' | 'STALE' | 'NEVER_SCANNED';
+};
+
+export type TokenSignIn = {
+	credential: Credential;
+	token: string;
+	user: User;
+};
+
+export type User = {
+	id: string;
+	role: 'owner' | 'reader';
+	username: string;
+};
+
+// The method and the path of each address.
+export const addresses = {
+	logIn: 'POST /api/v1/auth/login',
+	logOut: 'POST /api/v1/auth/logout',
+	getCurrentSignIn: 'GET /api/v1/auth/me',
+	changePassword: 'POST /api/v1/auth/password',
+	setUpOwner: 'POST /api/v1/auth/setup',
+	getAppToken: 'POST /api/v1/auth/token',
+	listAuthors: 'GET /api/v1/authors',
+	listBooks: 'GET /api/v1/books',
+	getBook: 'GET /api/v1/books/{id}',
+	editBook: 'PATCH /api/v1/books/{id}',
+	listCredentials: 'GET /api/v1/credentials',
+	createCredential: 'POST /api/v1/credentials',
+	deleteCredential: 'DELETE /api/v1/credentials/{id}',
+	listFolders: 'POST /api/v1/folders',
+	getHome: 'GET /api/v1/home',
+	listLibraries: 'GET /api/v1/libraries',
+	addLibrary: 'POST /api/v1/libraries',
+	removeLibrary: 'DELETE /api/v1/libraries/{id}',
+	getLibrary: 'GET /api/v1/libraries/{id}',
+	renameLibrary: 'PATCH /api/v1/libraries/{id}',
+	listScans: 'GET /api/v1/scans',
+	startScan: 'POST /api/v1/scans',
+	stopScan: 'DELETE /api/v1/scans/running',
+	searchCatalog: 'POST /api/v1/search',
+	listSeries: 'GET /api/v1/series',
+	listShelf: 'GET /api/v1/shelf',
+	listUsers: 'GET /api/v1/users',
+	addReader: 'POST /api/v1/users',
+	deleteReader: 'DELETE /api/v1/users/{id}',
+	editReader: 'PATCH /api/v1/users/{id}',
+	newReaderPassword: 'POST /api/v1/users/{id}/password',
+} as const;
+
+// What each address wants and answers.
+export type Operations = {
+	logIn: { body: SignInRequest; answer: SignIn };
+	logOut: { answer: undefined };
+	getCurrentSignIn: { answer: SignIn };
+	changePassword: { body: {
+		newPassword: string;
+		oldPassword: string;
+	}; answer: undefined };
+	setUpOwner: { body: {
+		code: string;
+		password: string;
+		username: string;
+	}; answer: User };
+	getAppToken: { body: SignInRequest; answer: TokenSignIn };
+	listAuthors: { query?: { library?: string; after?: string; limit?: number }; answer: GroupPage };
+	listBooks: { query?: { library?: string; author?: string; series?: string; order?: 'title' | 'added' | 'series'; after?: string; limit?: number }; answer: BookPage };
+	getBook: { path: { id: string }; answer: Book };
+	editBook: { path: { id: string }; body: {
+		series?: {
+			name: string;
+			number?: string;
+		} | null;
+		seriesFromFile?: boolean;
+	}; answer: Book };
+	listCredentials: { answer: {
+		items: Array<CredentialItem>;
+	} };
+	createCredential: { body: {
+		kind: 'scan_token';
+		label: string;
+	}; answer: CreatedCredential };
+	deleteCredential: { path: { id: string }; answer: undefined };
+	listFolders: { body: {
+		path?: string;
+	}; answer: FolderList };
+	getHome: { answer: {
+		libraries: Array<Library>;
+		newest: Array<BookSummary>;
+	} };
+	listLibraries: { answer: {
+		items: Array<Library>;
+	} };
+	addLibrary: { body: {
+		kind: 'EBOOK' | 'AUDIOBOOK';
+		name: string;
+		path: string;
+		textFiles?: boolean;
+	}; answer: Library };
+	removeLibrary: { path: { id: string }; answer: undefined };
+	getLibrary: { path: { id: string }; answer: Library };
+	renameLibrary: { path: { id: string }; body: {
+		name: string;
+	}; answer: Library };
+	listScans: { answer: {
+		items: Array<ScanRun>;
+		running: ActiveScan | null;
+	} };
+	startScan: { body: {
+		accept?: number;
+		id?: string;
+	}; answer: {
+		running: ActiveScan | null;
+	} };
+	stopScan: { answer: undefined };
+	searchCatalog: { body: {
+		library?: string;
+		limit?: number;
+		text: string;
+	}; answer: SearchResult };
+	listSeries: { query?: { library?: string; after?: string; limit?: number }; answer: GroupPage };
+	listShelf: { query?: { library?: string; order?: 'title' | 'added'; after?: string; limit?: number }; answer: ShelfPage };
+	listUsers: { answer: {
+		items: Array<Account>;
+	} };
+	addReader: { body: {
+		username: string;
+	}; answer: NewAccount };
+	deleteReader: { path: { id: string }; answer: undefined };
+	editReader: { path: { id: string }; body: {
+		blocked: boolean;
+	}; answer: Account };
+	newReaderPassword: { path: { id: string }; answer: NewAccount };
+};
