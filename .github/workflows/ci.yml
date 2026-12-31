@@ -202,8 +202,8 @@ jobs:
         timeout-minutes: 20
         needs: web
         env:
-            RCLONE_VERSION: 1.76.1
-            RCLONE_SHA256: 76e009a1d5d9325eeec3f9e0f6140c48f7b06a8cc66cec4d8ce8f1024ffa6c31
+            DRILL_RCLONE: 1.76.1
+            DRILL_SHA256: 76e009a1d5d9325eeec3f9e0f6140c48f7b06a8cc66cec4d8ce8f1024ffa6c31
         steps:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
@@ -216,13 +216,14 @@ jobs:
               with:
                 go-version-file: server/go.mod
                 cache-dependency-path: server/go.sum
+            # rclone reads every variable that begins with RCLONE_ as one of its options, so these two begin with DRILL_.
             # --allow-other lets the user of the container read the mount.
             - name: get rclone
               run: |
-                curl -sSfL --retry 3 -o /tmp/rclone.zip "https://github.com/rclone/rclone/releases/download/v$RCLONE_VERSION/rclone-v$RCLONE_VERSION-linux-amd64.zip"
-                echo "$RCLONE_SHA256  /tmp/rclone.zip" | sha256sum --check
+                curl -sSfL --retry 3 -o /tmp/rclone.zip "https://github.com/rclone/rclone/releases/download/v$DRILL_RCLONE/rclone-v$DRILL_RCLONE-linux-amd64.zip"
+                echo "$DRILL_SHA256  /tmp/rclone.zip" | sha256sum --check
                 unzip -q /tmp/rclone.zip -d /tmp
-                sudo install "/tmp/rclone-v$RCLONE_VERSION-linux-amd64/rclone" /usr/local/bin/rclone
+                sudo install "/tmp/rclone-v$DRILL_RCLONE-linux-amd64/rclone" /usr/local/bin/rclone
                 command -v fusermount3 || sudo apt-get install -y fuse3
                 echo user_allow_other | sudo tee -a /etc/fuse.conf
             - name: build the programs and the image
