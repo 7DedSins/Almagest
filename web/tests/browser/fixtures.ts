@@ -26,7 +26,7 @@ export function watch(context: BrowserContext, server: Almagest): string[] {
 	context.on('console', (message) => {
 		// "Refused to load ..." and "Content-Security-Policy: ..." are the words of the browsers when the page breaks its own policy.
 		if (/content.security.policy|refused to/i.test(message.text()) && !(scanner && message.text().includes(scanner))) {
-			bad.push('the page policy: ' + message.text());
+			bad.push(`the page policy on ${message.page()?.url()}, ${message.location().url}: ${message.text()}`);
 		}
 	});
 	context.on('weberror', (error) => bad.push('a mistake in a script: ' + error.error().message));
@@ -90,7 +90,12 @@ export async function checkAccess(page: Page): Promise<string[]> {
 	await page.evaluate(axe);
 
 	return page.evaluate(async () => {
-		const { violations } = await (globalThis as any).axe.run(document, { runOnly: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'] });
+		const { violations } = await (globalThis as any).axe.run(document, {
+			runOnly: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'],
+			// With preload, axe-core makes a <style> of its own, and WebKit reports that as a break of the page policy.
+			// Only its rule about sound that starts by itself needs it, and no page has sound.
+			preload: false
+		});
 
 		return violations.flatMap((rule: any) => rule.nodes.map((node: any) => `${rule.id}: ${node.target.join(' ')} (${rule.help})`));
 	});

@@ -1,0 +1,3 @@
+# Findings of the secret scan that are not secrets. Each line is one exact place in one commit, so nothing else is let through.
+# A made-up password in a test. No account ever had it, and the test builds it from parts now.
+493961be5a1690bf031654cad7cfc27177e9987f:web/tests/session.test.ts:generic-api-key:155
