@@ -89,7 +89,12 @@ func (m *mount) start(t *testing.T, limit string) {
 			t.Logf("rclone said:\n%s", log)
 		}
 	})
-	eventually(t, "the mount is there", 30*time.Second, func() bool { return exec.Command("mountpoint", "-q", m.at).Run() == nil })
+	// A dead mount is in the list too, so the folder must also answer.
+	eventually(t, "the mount is there", 30*time.Second, func() bool {
+		entries, err := os.ReadDir(m.at)
+
+		return m.mounted() && err == nil && len(entries) > 0
+	})
 }
 
 // kill ends rclone without any chance to say goodbye, as a crash would. The folder stays mounted and answers every question with an error.
@@ -103,11 +108,33 @@ func (m *mount) kill() {
 	m.process = nil
 }
 
+// mounted asks the list of the system. A dead mount is still in it.
+func (m *mount) mounted() bool {
+	list, err := os.ReadFile("/proc/self/mounts")
+
+	return err == nil && strings.Contains(string(list), " "+m.at+" ")
+}
+
 // unmount removes the dead mount. An ordinary, empty folder is left, as after a restart of the computer without the cloud.
-func (m *mount) unmount() {
+func (m *mount) unmount(t *testing.T) {
+	t.Helper()
 	m.kill()
-	// -z also removes a mount that somebody still uses. It fails when there is none, which is fine.
-	exec.Command("fusermount3", "-u", "-z", m.at).Run()
+
+	if !m.mounted() {
+		return
+	}
+
+	// -z also removes a mount that somebody still uses.
+	output, err := exec.Command("fusermount3", "-u", "-z", m.at).CombinedOutput()
+
+	if m.mounted() {
+		t.Logf("fusermount3 did not remove the mount: %v %s", err, output)
+		run(t, nil, "sudo", "umount", "-l", m.at)
+	}
+
+	if m.mounted() {
+		t.Fatalf("%s is still mounted", m.at)
+	}
 }
 
 // client talks to one running Almagest.
@@ -398,7 +425,7 @@ func TestKilledMount(t *testing.T) {
 	cloud := filepath.Join(root, "cloud")
 	big := makeBooks(t, cloud, 30)
 	m := &mount{source: cloud, at: filepath.Join(root, "mount")}
-	t.Cleanup(m.unmount)
+	t.Cleanup(func() { m.unmount(t) })
 	m.start(t, "2M")
 	settings(t, filepath.Join(root, "almagest.yml"), m.at)
 	c := serve(t, filepath.Join(root, "data"), filepath.Join(root, "almagest.yml"))
@@ -407,7 +434,7 @@ func TestKilledMount(t *testing.T) {
 	c.nothingLost(t, "after the first scan", first)
 
 	// New books arrive, and opening them is slow. rclone dies while the scan does that.
-	m.unmount()
+	m.unmount(t)
 	run(t, nil, *madeup, "-dir", cloud, "-books", "80")
 	m.start(t, "64k")
 	c.startScan(t)
@@ -426,7 +453,7 @@ func TestKilledMount(t *testing.T) {
 	c.nothingLost(t, "rclone died during a scan", first)
 	c.scan(t)
 	c.nothingLost(t, "a scan of the dead mount", first)
-	m.unmount()
+	m.unmount(t)
 	// Two scans, because a file is missing only when two scans do not find it.
 	c.scan(t)
 	c.scan(t)
@@ -487,7 +514,7 @@ func TestKilledMount(t *testing.T) {
 		t.Fatalf("an uncopied book with a dead mount = %d %s", status, data)
 	}
 
-	m.unmount()
+	m.unmount(t)
 	m.start(t, "100M")
 	// The server notices with the next question that the folder is back. The door may wait 30 seconds after three failures.
 	var data []byte
@@ -517,7 +544,7 @@ func TestReplacedMountInContainer(t *testing.T) {
 	cloud := filepath.Join(root, "cloud")
 	makeBooks(t, cloud, 5)
 	m := &mount{source: cloud, at: filepath.Join(root, "parent", "books")}
-	t.Cleanup(m.unmount)
+	t.Cleanup(func() { m.unmount(t) })
 	m.start(t, "100M")
 	settings(t, filepath.Join(root, "config", "almagest.yml"), "/library/books")
 
@@ -556,7 +583,7 @@ func TestReplacedMountInContainer(t *testing.T) {
 	other := c.fileNamed(t, "other.mobi")
 
 	// rclone starts again and makes a new mount at the same place.
-	m.unmount()
+	m.unmount(t)
 	c.scan(t)
 	c.nothingLost(t, "without the mount", 8)
 
