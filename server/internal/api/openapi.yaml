@@ -591,6 +591,46 @@ paths:
         "403": {$ref: '#/components/responses/Refused'}
         "404": {$ref: '#/components/responses/NotFound'}
         "500": {$ref: '#/components/responses/Internal'}
+    patch:
+      operationId: editBook
+      summary: Set the series of a book
+      description: |-
+        Send one of three things. A series puts the book into it, and no scan changes that again. series null takes the book out of
+        every series. seriesFromFile true forgets both, and the next scan reads the series from the file. The file itself is never changed.
+      tags: [Library]
+      x-almagest-access: Owner
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                series:
+                  type: object
+                  nullable: true
+                  required: [name]
+                  properties:
+                    name: {type: string, description: 1 to 200 characters.}
+                    number: {type: string, description: "The place in the series, for example 2 or 2.5. It can be left out."}
+                seriesFromFile: {type: boolean, description: "Only true."}
+            example: {series: {name: "Orchard Tales", number: "2.5"}}
+      responses:
+        "200":
+          description: The full book after the edit.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Book'}
+        "400": {$ref: '#/components/responses/BadRequest'}
+        "401": {$ref: '#/components/responses/Unauthorized'}
+        "403": {$ref: '#/components/responses/Refused'}
+        "404": {$ref: '#/components/responses/NotFound'}
+        "413": {$ref: '#/components/responses/TooLarge'}
+        "415": {$ref: '#/components/responses/NotJSON'}
+        "422": {$ref: '#/components/responses/BadSeries'}
+        "500": {$ref: '#/components/responses/Internal'}
   /api/v1/authors:
     get:
       operationId: listAuthors
@@ -787,6 +827,11 @@ components:
       content:
         application/problem+json:
           schema: {$ref: '#/components/schemas/Problem'}
+    BadSeries:
+      description: "bad-series: the name or number of the series is not allowed. The detail says what is allowed."
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
     Unauthorized:
       description: "setup-needed: the server has no account yet. sign-in-needed: there is no sign-in, or it has ended."
       content:
@@ -907,6 +952,7 @@ components:
             - urn:almagest:problem:bad-query
             - urn:almagest:problem:bad-cursor
             - urn:almagest:problem:bad-request
+            - urn:almagest:problem:bad-series
             - urn:almagest:problem:setup-needed
             - urn:almagest:problem:sign-in-needed
             - urn:almagest:problem:wrong-code
@@ -1127,7 +1173,7 @@ components:
         role: {type: string}
     Book:
       type: object
-      required: [id, libraryId, title, subtitle, authors, series, cover, formats, addedAt, missing, description, language, publisher, published, identifiers, people, subjects, editions, sources]
+      required: [id, libraryId, title, subtitle, authors, series, cover, formats, addedAt, missing, description, language, publisher, published, identifiers, people, subjects, editions, sources, seriesByHand]
       properties:
         id: {type: string}
         libraryId: {type: string}
@@ -1152,6 +1198,7 @@ components:
         subjects: {type: array, items: {type: string}}
         editions: {type: array, items: {$ref: '#/components/schemas/Edition'}}
         sources: {type: array, items: {$ref: '#/components/schemas/Source'}}
+        seriesByHand: {type: boolean, description: Whether the owner has set the series here. A scan does not change it then.}
     SearchResult:
       type: object
       required: [books, authors, series, sources]

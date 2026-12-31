@@ -1,7 +1,9 @@
 package api
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/url"
@@ -292,6 +294,66 @@ func (s *Server) book(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	s.writeBook(w, r)
+}
+
+// editBook is PATCH /api/v1/books/{id}. Today only the series can be changed. The file itself stays as it is.
+func (s *Server) editBook(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		// nil when the field is not there, and the four letters null for "in no series". A pointer could not tell these two apart.
+		Series         json.RawMessage `json:"series"`
+		SeriesFromFile bool            `json:"seriesFromFile"`
+	}
+
+	if !readJSON(w, r, &body) {
+		return
+	}
+
+	// Exactly one of the two must be there.
+	if (body.Series != nil) == body.SeriesFromFile {
+		writeProblem(w, badRequest)
+		return
+	}
+
+	ctx, id := r.Context(), r.PathValue("id")
+	var err error
+
+	if body.SeriesFromFile {
+		err = s.options.Catalog.SeriesFromFile(ctx, id)
+	} else {
+		// The word null leaves the pointer nil.
+		var series *struct {
+			Name   string `json:"name"`
+			Number string `json:"number"`
+		}
+		decoder := json.NewDecoder(bytes.NewReader(body.Series))
+		decoder.DisallowUnknownFields()
+
+		if decoder.Decode(&series) != nil {
+			writeProblem(w, badRequest)
+			return
+		}
+
+		err = s.options.Catalog.SetSeries(ctx, id, (*store.Series)(series))
+	}
+
+	if errors.Is(err, store.ErrSeries) {
+		writeProblem(w, badSeries)
+		return
+	}
+
+	if !s.catalogOK(w, r, err) {
+		return
+	}
+
+	// Other open pages show the book too. Fingerprint does not see this change, so it is told here.
+	s.options.Events.Publish("library-changed", struct{}{})
+	s.options.Logger.Info("book edited")
+	s.writeBook(w, r)
+}
+
+// writeBook answers with everything about the book in the address.
+func (s *Server) writeBook(w http.ResponseWriter, r *http.Request) {
 	book, err := s.options.Catalog.Details(r.Context(), r.PathValue("id"))
 
 	if !s.catalogOK(w, r, err) {
@@ -318,18 +380,20 @@ func (s *Server) book(w http.ResponseWriter, r *http.Request) {
 
 	writeJSON(w, http.StatusOK, "application/json", struct {
 		summaryJSON
-		Description string            `json:"description"`
-		Language    string            `json:"language"`
-		Publisher   string            `json:"publisher"`
-		Published   string            `json:"published"`
-		Identifiers map[string]string `json:"identifiers"`
-		People      []creditJSON      `json:"people"`
-		Subjects    []string          `json:"subjects"`
-		Editions    []editionJSON     `json:"editions"`
-		Sources     []sourceJSON      `json:"sources"`
+		Description  string            `json:"description"`
+		Language     string            `json:"language"`
+		Publisher    string            `json:"publisher"`
+		Published    string            `json:"published"`
+		Identifiers  map[string]string `json:"identifiers"`
+		People       []creditJSON      `json:"people"`
+		Subjects     []string          `json:"subjects"`
+		Editions     []editionJSON     `json:"editions"`
+		Sources      []sourceJSON      `json:"sources"`
+		SeriesByHand bool              `json:"seriesByHand"`
 	}{
 		describeSummary(book.Summary), book.Description, book.Language, book.Publisher, book.Published,
 		identifiers, people, book.Subjects, describeEditions(book.Editions, callerOf(r).may(Owner)), describeSources(r, sources),
+		book.SeriesByHand,
 	})
 }
 

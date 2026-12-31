@@ -26,6 +26,7 @@ export type Book = {
 	published: string;
 	publisher: string;
 	series: Array<Series>;
+	seriesByHand: boolean;
 	sources: Array<Source>;
 	subjects: Array<string>;
 	subtitle: string;
@@ -144,7 +145,7 @@ export type Problem = {
 	detail: string;
 	status: number;
 	title: string;
-	type: 'urn:almagest:problem:bad-query' | 'urn:almagest:problem:bad-cursor' | 'urn:almagest:problem:bad-request' | 'urn:almagest:problem:setup-needed' | 'urn:almagest:problem:sign-in-needed' | 'urn:almagest:problem:wrong-code' | 'urn:almagest:problem:proxy-not-trusted' | 'urn:almagest:problem:method-not-allowed' | 'urn:almagest:problem:setup-done' | 'urn:almagest:problem:too-large' | 'urn:almagest:problem:not-json' | 'urn:almagest:problem:bad-username' | 'urn:almagest:problem:bad-password' | 'urn:almagest:problem:csrf-needed' | 'urn:almagest:problem:not-allowed' | 'urn:almagest:problem:wrong-password' | 'urn:almagest:problem:too-many-tries' | 'urn:almagest:problem:not-found' | 'urn:almagest:problem:bad-label' | 'urn:almagest:problem:bad-kind' | 'urn:almagest:problem:bad-name' | 'urn:almagest:problem:folder-place' | 'urn:almagest:problem:folder-missing' | 'urn:almagest:problem:folder-used' | 'urn:almagest:problem:from-file' | 'urn:almagest:problem:storage-off' | 'urn:almagest:problem:too-many-lines' | 'urn:almagest:problem:internal' | 'urn:almagest:problem:bad-accept' | 'urn:almagest:problem:scan-running' | 'urn:almagest:problem:scan-not-running';
+	type: 'urn:almagest:problem:bad-query' | 'urn:almagest:problem:bad-cursor' | 'urn:almagest:problem:bad-request' | 'urn:almagest:problem:bad-series' | 'urn:almagest:problem:setup-needed' | 'urn:almagest:problem:sign-in-needed' | 'urn:almagest:problem:wrong-code' | 'urn:almagest:problem:proxy-not-trusted' | 'urn:almagest:problem:method-not-allowed' | 'urn:almagest:problem:setup-done' | 'urn:almagest:problem:too-large' | 'urn:almagest:problem:not-json' | 'urn:almagest:problem:bad-username' | 'urn:almagest:problem:bad-password' | 'urn:almagest:problem:csrf-needed' | 'urn:almagest:problem:not-allowed' | 'urn:almagest:problem:wrong-password' | 'urn:almagest:problem:too-many-tries' | 'urn:almagest:problem:not-found' | 'urn:almagest:problem:bad-label' | 'urn:almagest:problem:bad-kind' | 'urn:almagest:problem:bad-name' | 'urn:almagest:problem:folder-place' | 'urn:almagest:problem:folder-missing' | 'urn:almagest:problem:folder-used' | 'urn:almagest:problem:from-file' | 'urn:almagest:problem:storage-off' | 'urn:almagest:problem:too-many-lines' | 'urn:almagest:problem:internal' | 'urn:almagest:problem:bad-accept' | 'urn:almagest:problem:scan-running' | 'urn:almagest:problem:scan-not-running';
 };
 
 export type ScanRun = {
@@ -229,6 +230,7 @@ export const addresses = {
 	listAuthors: 'GET /api/v1/authors',
 	listBooks: 'GET /api/v1/books',
 	getBook: 'GET /api/v1/books/{id}',
+	editBook: 'PATCH /api/v1/books/{id}',
 	listCredentials: 'GET /api/v1/credentials',
 	createCredential: 'POST /api/v1/credentials',
 	deleteCredential: 'DELETE /api/v1/credentials/{id}',
@@ -265,6 +267,13 @@ export type Operations = {
 	listAuthors: { query?: { library?: string; after?: string; limit?: number }; answer: GroupPage };
 	listBooks: { query?: { library?: string; author?: string; series?: string; order?: 'title' | 'added' | 'series'; after?: string; limit?: number }; answer: BookPage };
 	getBook: { path: { id: string }; answer: Book };
+	editBook: { path: { id: string }; body: {
+		series?: {
+			name: string;
+			number?: string;
+		} | null;
+		seriesFromFile?: boolean;
+	}; answer: Book };
 	listCredentials: { answer: {
 		items: Array<CredentialItem>;
 	} };

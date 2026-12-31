@@ -24,6 +24,7 @@ const messages: Record<ProblemKind, string> = {
 	'bad-label': 'Almagest cannot use this label. Try a short, readable label.',
 	'bad-kind': 'Almagest cannot use this type. Choose one of the types shown on the page.',
 	'bad-name': 'A library needs a name with 1 to 100 characters. Enter a name and try again.',
+	'bad-series': 'A series needs a name of 1 to 200 characters. Its number can be 2 or 2.5, or empty.',
 	'folder-place': 'Almagest cannot use this folder. Choose a folder from the list.',
 	'folder-missing': 'Almagest could not find this folder. Check that its storage is connected.',
 	'folder-used': 'This folder is already part of a library of this type. Choose a different folder.',

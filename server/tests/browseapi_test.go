@@ -104,7 +104,7 @@ func TestBooksAnswer(t *testing.T) {
 	wantJSON(t, b.get(t, b.bob, "/api/v1/books?limit=1&order=added"), `{"items":[{`+omensSummary+`}],"next":"OMENS","sources":[`+emptyReader+`,`+novelsReader+`]}`)
 	wantJSON(t, b.get(t, b.bob, "/api/v1/books?limit=1&order=added&after="+b.omens+"&library=&author="), `{"items":[{`+duneSummary+`}],"next":null,"sources":[`+emptyReader+`,`+novelsReader+`]}`)
 
-	const details = `,"description":"Sand.","language":"","publisher":"","published":"","identifiers":{"isbn":"9780441172719"},"people":[{"id":"people1","name":"Frank Herbert","role":"author"}],"subjects":["Desert"],`
+	const details = `,"description":"Sand.","seriesByHand":false,"language":"","publisher":"","published":"","identifiers":{"isbn":"9780441172719"},"people":[{"id":"people1","name":"Frank Herbert","role":"author"}],"subjects":["Desert"],`
 	file := `{"id":"file2","position":1,"size":10,"missing":false,"problem":null`
 	wantJSON(t, b.get(t, b.anna, "/api/v1/books/"+b.dune), `{`+duneSummary+details+`"editions":[{"id":"editions1","format":"EPUB","pages":null,"files":[`+file+`,"path":"file2.x"}]}],"sources":[`+novelsOwner+`]}`)
 	catalogExec(t, b.db, "UPDATE editions SET page_count = 412; UPDATE files SET meta_error = 'locked by a shop', presence = 'MISSING'")

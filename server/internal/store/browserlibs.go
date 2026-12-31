@@ -17,9 +17,14 @@ import (
 // ValidName is the rule for names that people give, such as "Novels" or "Galaxy S23": 1 to 100 characters. What cannot be seen, for example a line end or
 // a sign without width, could hide in a list, so it is refused.
 func ValidName(name string) bool {
-	invisible := strings.ContainsFunc(name, func(char rune) bool { return !unicode.IsPrint(char) })
+	return validText(name, 100)
+}
 
-	return !invisible && strings.TrimSpace(name) != "" && utf8.RuneCountInString(name) <= 100
+// validText is true for a text with 1 to most characters that can all be seen. A line break, or a sign that turns the direction of writing, is not one.
+func validText(text string, most int) bool {
+	invisible := strings.ContainsFunc(text, func(char rune) bool { return !unicode.IsPrint(char) })
+
+	return !invisible && strings.TrimSpace(text) != "" && utf8.RuneCountInString(text) <= most
 }
 
 // FolderSettings is the JSON in sources.settings for a folder that was added in the browser, for example {"root":"/library/cloud","slow":true,"type":"fuse.rclone"}.
