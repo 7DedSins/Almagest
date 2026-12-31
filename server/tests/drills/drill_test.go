@@ -74,10 +74,12 @@ type mount struct {
 }
 
 // start mounts with a speed limit such as "2M", which is 2 MiB a second.
-func (m *mount) start(t *testing.T, limit string) {
+func (m *mount) start(t *testing.T, limit string, options ...string) {
 	t.Helper()
 	log := &bytes.Buffer{}
-	m.process = exec.Command("rclone", "mount", m.source, m.at, "--read-only", "--dir-cache-time", "1s", "--vfs-cache-mode", "off", "--bwlimit", limit, "--allow-other")
+	args := []string{"mount", m.source, m.at, "--read-only", "--dir-cache-time", "1s", "--vfs-cache-mode", "off", "--bwlimit", limit, "--allow-other"}
+	// A later option wins, so options can change the ones above.
+	m.process = exec.Command("rclone", append(args, options...)...)
 	m.process.Stdout, m.process.Stderr = log, log
 
 	if err := m.process.Start(); err != nil {
@@ -271,12 +273,13 @@ func (c *client) scan(t *testing.T) {
 	c.scanEnded(t)
 }
 
-func (c *client) sourceState(t *testing.T) string {
+// source gives the state of the library folder, and why it is not OK.
+func (c *client) source(t *testing.T) (state, detail string) {
 	t.Helper()
-	var page struct{ Sources []struct{ State string } }
+	var page struct{ Sources []struct{ State, Detail string } }
 	c.ask(t, "GET", "/api/v1/books?limit=1", nil, 200, &page)
 
-	return page.Sources[0].State
+	return page.Sources[0].State, page.Sources[0].Detail
 }
 
 type bookFile struct {
@@ -454,13 +457,16 @@ func TestKilledMount(t *testing.T) {
 	c.scan(t)
 	c.nothingLost(t, "a scan of the dead mount", first)
 	m.unmount(t)
+	// After three failures in a row, Almagest leaves a storage alone for 30 seconds. Without this wait the scans below would not ask it.
+	time.Sleep(31 * time.Second)
 	// Two scans, because a file is missing only when two scans do not find it.
 	c.scan(t)
 	c.scan(t)
 	c.nothingLost(t, "scans of the empty folder", first)
 
-	if state := c.sourceState(t); state != "UNREACHABLE" {
-		t.Fatalf("an empty folder in the place of the mount: state %s, want UNREACHABLE", state)
+	// The detail names the kind of storage that should be there, so the scans really looked at the empty folder.
+	if state, detail := c.source(t); state != "UNREACHABLE" || !strings.Contains(detail, "fuse.rclone") {
+		t.Fatalf("an empty folder in the place of the mount: state %s %q", state, detail)
 	}
 
 	// The mount comes back at the same place. The server was not restarted.
@@ -468,7 +474,7 @@ func TestKilledMount(t *testing.T) {
 	c.scan(t)
 	c.nothingLost(t, "after the mount came back", 83)
 
-	if state := c.sourceState(t); state != "OK" {
+	if state, _ := c.source(t); state != "OK" {
 		t.Fatalf("state %s after the mount came back", state)
 	}
 
@@ -597,4 +603,52 @@ func TestReplacedMountInContainer(t *testing.T) {
 
 		return status == 200 && err == nil && string(data) == "another small book"
 	})
+}
+
+// TestRefreshThenScan runs the example script against a mount that keeps its list of folders for an hour, like a real PikPak mount.
+func TestRefreshThenScan(t *testing.T) {
+	if *program == "" || *madeup == "" {
+		t.Fatal("this test needs -program and -madeup")
+	}
+
+	root := t.TempDir()
+	folders(t, root, "cloud", "mount", "data")
+	cloud := filepath.Join(root, "cloud")
+	makeBooks(t, cloud, 3)
+	control := freeAddress(t)
+	m := &mount{source: cloud, at: filepath.Join(root, "mount")}
+	t.Cleanup(func() { m.unmount(t) })
+	m.start(t, "100M", "--dir-cache-time", "1h", "--rc", "--rc-addr", control, "--rc-no-auth")
+	settings(t, filepath.Join(root, "almagest.yml"), m.at)
+	c := serve(t, filepath.Join(root, "data"), filepath.Join(root, "almagest.yml"))
+	c.scan(t)
+	const first = 6
+	c.nothingLost(t, "after the first scan", first)
+	var made struct{ Token string }
+	c.ask(t, "POST", "/api/v1/credentials", map[string]string{"kind": "scan_token", "label": "uploads"}, 201, &made)
+	token := filepath.Join(root, "token")
+
+	if err := os.WriteFile(token, []byte(made.Token+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.WriteFile(filepath.Join(cloud, "new-upload.mobi"), []byte("a new book"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// Without a refresh, the mount still shows its old list.
+	c.scan(t)
+
+	if got := len(c.books(t)); got != first {
+		t.Fatalf("the mount showed the new file without a refresh: %d books", got)
+	}
+
+	output := run(t, []string{"MOUNT_DIR=" + m.at, "SCAN_URL=" + c.address + "/", "SCAN_TOKEN_FILE=" + token, "RC_URL=http://" + control, "WAIT_SECONDS=2"},
+		"sh", "../../../scripts/refresh-then-scan.sh")
+
+	if strings.Contains(output, made.Token) {
+		t.Fatalf("the script printed the token: %s", output)
+	}
+
+	eventually(t, "the new book is there", time.Minute, func() bool { return len(c.books(t)) == first+1 })
 }

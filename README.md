@@ -333,6 +333,12 @@ with all its books.
 **A program can start a scan**, for example after new books were uploaded. Make a token that can do nothing
 else under Settings, Your devices. The program then calls `POST /api/v1/scans` with it.
 
+**New uploads on a cloud drive** often do not show in an rclone mount until rclone reads its list again. The
+script [scripts/refresh-then-scan.sh](scripts/refresh-then-scan.sh) does that, waits until the upload is
+complete and starts a scan. Run it on the computer with the mount, by hand or from a timer. rclone must run with
+its remote control (`--rc`) on an address that only this computer can reach. The settings are explained at the
+top of the script.
+
 Almagest does not start with a setting it does not know, so a typing mistake is
 not missed.
 
