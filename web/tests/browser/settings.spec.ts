@@ -68,6 +68,8 @@ test('the owner finds a damaged file and searches the API reference', async ({ p
 	await page.goto('/settings/problems');
 	// The label lies over its radio, so a person clicks the label.
 	await page.getByText(/^Damaged \(/).click();
+	// This book has no cover and no author either, so its path stands there three times until the shorter list has come.
+	await expect(page.getByRole('heading', { name: 'No cover' })).toBeHidden();
 	await expect(page.getByText('special/book-6.epub', { exact: true })).toBeVisible();
 	await expect(page.getByText(/Replace the file and scan again\.$/)).toBeVisible();
 
