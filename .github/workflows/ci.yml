@@ -175,7 +175,9 @@ jobs:
                 cache-dependency-path: server/go.sum
             - name: programs
               working-directory: server
-              run: go build -o /tmp/programs/ ./cmd/almagest ./tests/madeup
+              run: |
+                go run ./cmd/notices -out internal/webdist/dist/licences/server.txt
+                go build -o /tmp/programs/ ./cmd/almagest ./tests/madeup
             - name: get the browser
               working-directory: web
               run: |
@@ -234,11 +236,33 @@ jobs:
               working-directory: server
               run: go test -tags drills ./tests/drills -count=1 -v -timeout 15m -args -program /tmp/programs/almagest -madeup /tmp/programs/madeup -image almagest:test
 
+    # A real ARM computer, like the one in a Raspberry Pi. It builds its own image and runs the same container test as amd64.
+    image-arm64:
+        runs-on: ubuntu-24.04-arm
+        timeout-minutes: 30
+        env:
+            VERSION: ${{ inputs.version || 'dev' }}
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                persist-credentials: false
+            - name: build the image
+              run: |
+                test "$(uname -m)" = aarch64
+                docker build --tag almagest:test --build-arg "VERSION=$VERSION" --build-arg "COMMIT=$GITHUB_SHA" .
+            - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+              with:
+                go-version-file: server/go.mod
+                cache: false
+            - name: container test
+              working-directory: server
+              run: go test -tags container ./tests/container -count=1 -v -image almagest:test
+
     # main waits for the name "go". This job is green only when all the jobs in "needs" are.
     go:
         runs-on: ubuntu-latest
         timeout-minutes: 5
-        needs: [web, docs, go-tests, go-race, browser, drills]
+        needs: [web, docs, go-tests, go-race, browser, drills, image-arm64]
         # Without always(), one red job above would skip this one, and a skipped check does not stop a merge.
         if: always()
         steps:
@@ -246,8 +270,8 @@ jobs:
               env:
                 RESULTS: ${{ join(needs.*.result, ' ') }}
               run: |
-                echo "web, docs, go-tests, go-race, browser, drills: $RESULTS"
-                test "$RESULTS" = "success success success success success success"
+                echo "web, docs, go-tests, go-race, browser, drills, image-arm64: $RESULTS"
+                test "$RESULTS" = "success success success success success success success"
 
     # The Dockerfile builds the web app itself, so this job does not wait for the others.
     image:

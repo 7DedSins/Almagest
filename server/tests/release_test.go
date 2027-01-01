@@ -93,6 +93,59 @@ func TestReleaseNotes(t *testing.T) {
 	}
 }
 
+// TestReleaseNotesOfATrial: 0.1.0-rc.1 uses its own section, then that of 0.1.0, then Unreleased. An empty one stops it.
+func TestReleaseNotesOfATrial(t *testing.T) {
+	for _, tc := range []struct{ changelog, notes, section string }{
+		{"## Unreleased\nLater\n## 0.1.0 - 2027-01-31\nFull\n## 0.1.0-rc.1\nTrial", "Trial", "0.1.0-rc.1"},
+		{"## Unreleased\nLater\n## 0.1.0 - 2027-01-31\nFull\n## 0.1.0-rc.2\nTrial", "Full", "0.1.0"},
+		{"## Unreleased\nLater\n## 0.1.1\nOther", "Later", "Unreleased"},
+		{"## Unreleased\nLater\n## 0.1.0\n\n## 0.0.9\nOld", "", ""},
+	} {
+		notes, section, err := release.Notes(tc.changelog, "0.1.0-rc.1")
+
+		if (err != nil) != (tc.notes == "") || notes != tc.notes || tc.notes != "" && section != tc.section {
+			t.Errorf("Notes(%q) = %q, %q, %v, want %q from %q", tc.changelog, notes, section, err, tc.notes, tc.section)
+		}
+	}
+}
+
+// TestReleaseIsNewer: "latest" must never go back to an older version, so only the newest one is ever repaired.
+func TestReleaseIsNewer(t *testing.T) {
+	const big = "99999999999999999999999"
+
+	for _, tc := range []struct {
+		version string
+		tags    []string
+		newest  string // "" when the release is allowed
+	}{
+		{"0.1.0", nil, ""},
+		{"0.1.0", []string{"v0.1.0"}, ""},
+		{"0.1.0-rc.1", []string{"v0.1.0-rc.1"}, ""},
+		{"0.1.0", []string{"v0.1.0-rc.1", "v0.1.0-rc.2", "v0.1.0"}, ""},
+		{"0.1.0-rc.2", []string{"v0.1.0-rc.2", "v0.1.0"}, "0.1.0"},
+		{"0.1.1", []string{"v0.1.0", "v0.2.0", "v0.1.9"}, "0.2.0"},
+		{"0.1.1", []string{"v0.1.0", "v0.2.0-rc.1"}, ""},
+		{"0.10.0", []string{"v0.9.0"}, ""},
+		{"0.9.0", []string{"v0.10.0"}, "0.10.0"},
+		{"1.0.0", []string{"v0.99.99"}, ""},
+		{"0.99.99", []string{"v1.0.0"}, "1.0.0"},
+		{"0.1.10", []string{"v0.1.9"}, ""},
+		{"0.1.0", []string{"v" + big + ".0.0"}, big + ".0.0"},
+		{big + ".0.1", []string{"v" + big + ".0.0"}, ""},
+		{"0.1.0", []string{"0.2.0", "v0.2", "vv0.2.0", "v0.2.0+x", "version", "", " v0.3.0"}, ""},
+	} {
+		err := release.Newer(tc.version, tc.tags)
+
+		if (err != nil) != (tc.newest != "") || err != nil && !strings.Contains(err.Error(), tc.newest) {
+			t.Errorf("Newer(%q, %q) = %v, want %q in the error", tc.version, tc.tags, err, tc.newest)
+		}
+	}
+
+	if err := release.Newer("0.1", nil); err == nil {
+		t.Error("an incomplete version was accepted")
+	}
+}
+
 // TestReleaseCommand checks that "0.1.0" writes notes and tags, and "1.2" exits 1 without either.
 func TestReleaseCommand(t *testing.T) {
 	dir := testDir(t)
@@ -157,6 +210,46 @@ func TestReleaseCommand(t *testing.T) {
 
 		if err != nil || string(notes) != "Fix the parser\n" {
 			t.Fatalf("notes file = %q, %v, want %q", notes, err, "Fix the parser\n")
+		}
+	}
+
+	// run uses the flags of a real release. It gives the tags, the error text, and whether notes were written.
+	run := func(changelogText, tags, version string, flags ...string) (string, string, bool) {
+		storeOK(t, os.WriteFile(changelog, []byte(changelogText), 0o644))
+		tagsPath, notesPath := filepath.Join(dir, "tags.txt"), filepath.Join(dir, "real.md")
+		storeOK(t, os.WriteFile(tagsPath, []byte(tags), 0o644))
+		os.Remove(notesPath)
+		args := append([]string{"-version", version, "-changelog", changelog, "-notes", notesPath, "-tags", tagsPath}, flags...)
+		cmd := exec.CommandContext(t.Context(), exe, args...)
+		var stderr bytes.Buffer
+		cmd.Stderr = &stderr
+		stdout, err := cmd.Output()
+		_, statErr := os.Stat(notesPath)
+
+		if (err == nil) != (len(stdout) != 0) || (err == nil) != (statErr == nil) {
+			t.Errorf("%q: error %v, tags %q, notes %v, want all or nothing", args, err, stdout, statErr)
+		}
+
+		return string(stdout), stderr.String(), err == nil
+	}
+	const own, unreleased = "## Unreleased\n\n## 0.1.0 - 2027-01-31\nFirst", "## Unreleased\nLater"
+
+	for _, tc := range []struct {
+		changelog, tags, version string
+		flags                    []string
+		want, problem            string
+	}{
+		{own, "v0.1.0-rc.1\nv0.1.0\n", "0.1.0", []string{"-publish"}, "0.1.0\n0.1\nlatest\n", ""},
+		{own, "v0.1.0\r\nv0.2.0\r\n", "0.1.0", []string{"-publish"}, "", "0.2.0"},
+		{own, "v0.2.0", "0.1.0", nil, "", "0.2.0"},
+		{unreleased, "", "0.1.0", []string{"-publish"}, "", `changelog has no section for "0.1.0"`},
+		{unreleased, "", "0.1.0", nil, "0.1.0\n0.1\nlatest\n", ""},
+		{unreleased, "v0.1.0-rc.1\n", "0.1.0-rc.1", []string{"-publish"}, "0.1.0-rc.1\n", ""},
+	} {
+		got, problem, ok := run(tc.changelog, tc.tags, tc.version, tc.flags...)
+
+		if got != tc.want || ok != (tc.problem == "") || !strings.Contains(problem, tc.problem) {
+			t.Errorf("%s with tags %q and %q = %q, %q, want %q, %q", tc.version, tc.tags, tc.flags, got, problem, tc.want, tc.problem)
 		}
 	}
 }
