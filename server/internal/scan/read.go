@@ -112,6 +112,12 @@ func Read(ctx context.Context, catalog *store.Catalog, src source.Source, covers
 		return report, err
 	}
 
+	if report.Opened > 0 {
+		if err := catalog.TidyFolders(ctx, sourceID); err != nil {
+			return report, err
+		}
+	}
+
 	return report, report.readFolderCovers(ctx, catalog, src, covers)
 }
 

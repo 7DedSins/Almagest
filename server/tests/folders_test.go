@@ -86,6 +86,19 @@ func TestFolderIsTheSeries(t *testing.T) {
 	f.read(t, "Ann One/A.epub", store.Book{Title: "A", People: by("One, Ann"), Series: in("Saga 1")})
 	f.read(t, "Ann One/B.epub", store.Book{Title: "B", People: by("ANN ONE"), Series: in("Saga 2")})
 	storeWant(t, f.at(t, "Ann One/A.epub"), "Saga 1, A")
+	// A book without an author in the folder of a known author changes nothing.
+	saveFound(t, f.c, f.source.ID, "tag", "One, Ann/C.pdf", "One, Ann/D.pdf")
+	f.read(t, "One, Ann/C.pdf", store.Book{Title: "C"})
+	storeWant(t, f.at(t, "One, Ann/C.pdf"), "none, C")
+	catalogExec(t, f.db, "UPDATE books SET hidden_at = '"+catalogTime+"' WHERE title = 'C'")
+	// An author who is known only later: the end of the scan sets the folder right.
+	saveFound(t, f.c, f.source.ID, "tag", "Zed Late/E.pdf", "Zed Late/F.pdf", "z.epub")
+	f.read(t, "Zed Late/E.pdf", store.Book{Title: "E"})
+	storeWant(t, f.at(t, "Zed Late/E.pdf"), "Zed Late -, E")
+	f.read(t, "z.epub", store.Book{Title: "Z", People: by("Zed Late")})
+	storeOK(t, f.c.TidyFolders(t.Context(), f.source.ID))
+	storeWant(t, f.at(t, "Zed Late/E.pdf"), "none, E")
+	catalogExec(t, f.db, "UPDATE books SET hidden_at = '"+catalogTime+"' WHERE title IN ('E', 'Z')")
 	f.read(t, "root.epub", store.Book{Title: "Root", Series: in("Own 4")})
 	storeWant(t, f.at(t, "root.epub"), "Own 4, Root")
 

@@ -112,19 +112,23 @@ func folderSeries(ctx context.Context, tx *sql.Tx, id string) (string, error) {
 		return "", nil
 	}
 
-	type authorBooks struct {
-		name  string
-		books int
+	// "Jane Austen" and "Austen, Jane" are folders of an author and no series, also when only a book in another folder names her.
+	var isAuthor bool
+	err = tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM people p JOIN book_people bp ON bp.person_id = p.id
+		WHERE p.name_key = ? AND bp.role = 'author')`, names.PersonKey(name)).Scan(&isAuthor)
+
+	if err != nil || isAuthor {
+		return "", err
 	}
 
-	rows, err = tx.QueryContext(ctx, `SELECT p.name, COUNT(DISTINCT e.book_id) FROM files f JOIN edition_files ef ON ef.file_id = f.id
+	rows, err = tx.QueryContext(ctx, `SELECT COUNT(DISTINCT e.book_id) FROM files f JOIN edition_files ef ON ef.file_id = f.id
 		JOIN editions e ON e.id = ef.edition_id JOIN book_people bp ON bp.book_id = e.book_id
 		JOIN books b ON b.id = e.book_id JOIN people p ON p.id = bp.person_id
 		WHERE f.folder_id = ? AND bp.role = 'author' AND f.id = `+bookFileID+` GROUP BY p.id`, id)
-	authors, err := readRows(rows, err, func(row scanner) (authorBooks, error) {
-		var a authorBooks
-		err := row.Scan(&a.name, &a.books)
-		return a, err
+	authors, err := readRows(rows, err, func(row scanner) (int, error) {
+		var books int
+		err := row.Scan(&books)
+		return books, err
 	})
 
 	if err != nil {
@@ -133,13 +137,9 @@ func folderSeries(ctx context.Context, tx *sql.Tx, id string) (string, error) {
 
 	most, all := 0, 0
 
-	for _, author := range authors {
-		if names.PersonKey(name) == names.PersonKey(author.name) {
-			return "", nil
-		}
-
-		most = max(most, author.books)
-		all += author.books
+	for _, books := range authors {
+		most = max(most, books)
+		all += books
 	}
 
 	// A folder such as "Novels" with one book each by Ann, Bob, Cy and Dan is a shelf and no series. In a series, one author wrote at least half of the books.
@@ -301,36 +301,58 @@ func tidyFolderListing(ctx context.Context, tx *sql.Tx, id string) error {
 	return nil
 }
 
-// Folders with unread files can qualify for a series before any of their books is saved.
+// TidyFolders looks at all folders of a storage again. The scan calls it at its end: a book that was read late can name an author, and the folder with the name
+// of this author is then no series any more.
+func (c *Catalog) TidyFolders(ctx context.Context, sourceID string) error {
+	var libraryID string
+	err := c.db.QueryRowContext(ctx, "SELECT library_id FROM sources WHERE id = ?", sourceID).Scan(&libraryID)
+
+	if err != nil {
+		return mustExist(err, "source", sourceID)
+	}
+
+	return c.tidyFolderNames(ctx, libraryID)
+}
+
+// tidyFolderNames decides for each folder whether it is a series, also when none of its books was read yet. Books are changed only where the answer is new.
 func (c *Catalog) tidyFolderNames(ctx context.Context, libraryID string) error {
 	after := ""
 
 	for {
 		done := false
 		err := c.inTx(ctx, false, func(tx *sql.Tx) error {
-			rows, err := tx.QueryContext(ctx, `SELECT d.id FROM library_folders d JOIN sources s ON s.id = d.source_id
-					WHERE d.id > ? AND (? = '' OR s.library_id = ?) ORDER BY d.id LIMIT ?`,
+			type savedFolder struct{ id, series string }
+			rows, err := tx.QueryContext(ctx, `SELECT d.id, COALESCE(n.name, '') FROM library_folders d JOIN sources s ON s.id = d.source_id
+				LEFT JOIN series n ON n.id = d.series_id
+				WHERE d.id > ? AND (? = '' OR s.library_id = ?) ORDER BY d.id LIMIT ?`,
 				after, libraryID, libraryID, tidyBatch)
-			ids, err := readRows(rows, err, scanString)
+			folders, err := readRows(rows, err, func(row scanner) (savedFolder, error) {
+				var f savedFolder
+				err := row.Scan(&f.id, &f.series)
+				return f, err
+			})
 
 			if err != nil {
 				return err
 			}
 
-			done = len(ids) < tidyBatch
+			done = len(folders) < tidyBatch
 
-			for _, id := range ids {
-				name, err := folderSeries(ctx, tx, id)
+			for _, folder := range folders {
+				after = folder.id
+				name, err := folderSeries(ctx, tx, folder.id)
 
 				if err != nil {
 					return err
 				}
 
-				if err := saveFolderSeries(ctx, tx, id, name); err != nil {
-					return err
+				if name == folder.series {
+					continue
 				}
 
-				after = id
+				if err := tidyFolder(ctx, tx, folder.id); err != nil {
+					return err
+				}
 			}
 
 			return nil

@@ -67,7 +67,8 @@ test('the folders have 500 books on 150 different cards, and the series are anot
 	expect(counts.reduce((sum, count) => sum + Number.parseInt(count, 10), books)).toBe(500);
 
 	await page.getByText('Series', { exact: true }).click();
-	await expect(cards).toHaveCount(55);
+	// 55 series that the books name, and three folders. No book names the authors of these three, so nobody can tell that they are no series.
+	await expect(cards).toHaveCount(58);
 	const series = await cards.getByRole('link').evaluateAll((links) => links.map((link) => link.getAttribute('href')));
 	expect(series.every((link) => link?.startsWith('/series/'))).toBe(true);
 });
