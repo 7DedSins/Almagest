@@ -6,9 +6,10 @@
 	import Icon from '#lib/ui/Icon.svelte';
 	import Loading from '#lib/ui/Loading.svelte';
 	import Notice from '#lib/ui/Notice.svelte';
+	import StepDots from '#lib/welcome/StepDots.svelte';
 	import { FolderChoice } from './folder-choice.svelte';
 
-	let { ondone }: { ondone?: () => void } = $props();
+	let { ondone, first = false }: { ondone?: () => void; first?: boolean } = $props();
 
 	const choice = new FolderChoice();
 	let folderHeading: HTMLParagraphElement | undefined = $state();
@@ -53,9 +54,13 @@
 	}
 </script>
 
-<section>
+<section class={[first && 'first']}>
 	<h2>Where are your books?</h2>
-	<p>Choose a folder. Books in the folders below it are found too. Almagest only reads. It never changes, moves or deletes your files.</p>
+	{#if first}
+		<p>Almagest only reads this folder. It never changes it.</p>
+	{:else}
+		<p>Choose a folder. Books in the folders below it are found too. Almagest only reads. It never changes, moves or deletes your files.</p>
+	{/if}
 
 	{#if choice.problem}
 		<Notice kind="danger">{explain(choice.problem)}</Notice>
@@ -102,9 +107,22 @@
 	{:else}
 		<Loading />
 	{/if}
+	{#if first}<StepDots step={2} />{/if}
 </section>
 
 <style>
+	.first {
+		width: min(100%, 26rem);
+		margin-inline: auto;
+		padding-block: clamp(1rem, 8vh, 5rem);
+		--field-fill: var(--surface-glass);
+		--button-primary-fill: linear-gradient(var(--primary-top), var(--primary-bottom));
+		--button-primary-shadow: 0 0 34px var(--glow-warm);
+	}
+
+	.first h2, .first h2 + p { text-align: center; }
+	.first ul { border: 1px solid var(--border-control); background: var(--surface-glass); padding: .75rem; border-radius: 18px; }
+
 	section, form {
 		display: grid;
 		grid-template-columns: minmax(0, 1fr);

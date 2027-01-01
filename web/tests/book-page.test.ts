@@ -21,7 +21,7 @@ import SeriesForm from '../src/lib/books/SeriesForm.svelte';
 
 const file = { id: 'f1', position: 1, size: 1_572_864, missing: false, problem: null, copy: { state: 'NONE', copied: 0, reason: null } };
 const book = {
-	id: 'b1', libraryId: 'l', title: 'Dune', subtitle: 'A desert', authors: [{ id: 'a1', name: 'Mira Vale' }],
+	id: 'b1', libraryId: 'l', title: 'Glass Hollow', subtitle: 'A desert', authors: [{ id: 'a1', name: 'Mira Vale' }],
 	series: [{ id: 's1', name: 'Sand', number: '2.5' }], cover: null, formats: ['EPUB'], addedAt: '2026-12-28T10:00:00Z', missing: false,
 	description: 'First line.\nSecond line.', language: 'en', publisher: 'Thimble Press', published: '2019-05-01', identifiers: { isbn: '978-1', uuid: '0000-4a7e' },
 	people: [{ id: 'a1', name: 'Mira Vale', role: 'author' }, { id: 'p2', name: 'Jon Hale', role: 'translator' }], subjects: ['Sand', 'Water'],
@@ -38,7 +38,7 @@ describe('the book page', () => {
 	it('shows what the book is', () => {
 		const { head, body } = page();
 
-		expect(head).toContain('<title>Dune - Almagest</title>');
+		expect(head).toContain('<title>Glass Hollow - Almagest</title>');
 
 		for (const words of ['A desert', 'EPUB', 'PDF', '412', 'English', 'Thimble Press', '2019', '28 December 2026', 'Water', 'Novels', '978-1', '1.5 MB']) {
 			expect(body, words).toContain(words);
@@ -51,7 +51,7 @@ describe('the book page', () => {
 		expect(body).toMatch(/<a[^>]*href="\/author\/a1"[^>]*>\s*Mira Vale/);
 		expect(body).toMatch(/<a[^>]*href="\/series\/s1"[^>]*>\s*Sand/);
 		expect(body).toMatch(/<a[^>]*href="\/library\/l"/);
-		expect(body).toContain('2.5');
+		expect(body).toContain('Sand, book 2.5');
 		expect(body).not.toContain('4a7e');
 	});
 
@@ -91,14 +91,14 @@ describe('the book page', () => {
 	});
 
 	it('explains a file that is missing or cannot be read', () => {
-		expect(page({ missing: true }).body).toContain('File not found');
+		expect(page({ missing: true }).body).toContain('The last scans found no files for this book.');
 		const broken = page({ editions: [{ ...book.editions[0], files: [{ ...file, problem: 'The ZIP ends too early' }] }] }).body;
 		expect(broken).toContain('The ZIP ends too early');
 	});
 
 	it('shows the place of the file only when the server tells it, which is for the owner', () => {
 		expect(page().body).not.toContain('Path');
-		expect(page({ editions: [{ ...book.editions[0], files: [{ ...file, path: 'Mira Vale/Dune.epub' }] }] }).body).toContain('Mira Vale/Dune.epub');
+		expect(page({ editions: [{ ...book.editions[0], files: [{ ...file, path: 'Mira Vale/Glass Hollow.epub' }] }] }).body).toContain('Mira Vale/Glass Hollow.epub');
 	});
 
 	it('lets only the owner change the series', () => {
@@ -132,16 +132,27 @@ describe('the form for the series', () => {
 	});
 });
 
-describe('the list of authors or series', () => {
+describe('the list of authors', () => {
 	it('leads to each one with its number of books', () => {
 		const items = [{ id: 'a/1', name: '<b>Mira</b>', books: 1 }, { id: 'a2', name: 'Jon', books: 1200 }];
-		const { body } = render(GroupList, { props: { items, kind: 'author' } });
+		const { body } = render(GroupList, { props: { items, grouped: true } });
 
 		expect(body).toMatch(/href="\/author\/a%2F1"/);
 		expect(body).toContain('1 book');
 		expect(body).not.toContain('1 books');
 		expect(body).toContain('1,200 books');
 		expect(body).not.toContain('<b>Mira');
+	});
+	it('keeps names from the same letter together in the order they arrive', () => {
+		const items = [
+			{ id: '1', name: 'Vale, Mira', books: 1 },
+			{ id: 'unknown', name: '<b>', books: 1 },
+			{ id: '2', name: 'Jon Vale', books: 2 }
+		];
+		const { body } = render(GroupList, { props: { items, grouped: true } });
+		expect(body.match(/aria-label="Authors under V"/g)).toHaveLength(1);
+		expect(body.indexOf('Vale, Mira')).toBeLessThan(body.indexOf('Jon Vale'));
+		expect(body.indexOf('Jon Vale')).toBeLessThan(body.indexOf('Authors under #'));
 	});
 });
 
@@ -160,7 +171,10 @@ describe('the download of one file', () => {
 	it('shows how far the copy is', () => {
 		const body = download({ state: 'COPYING', copied: 786_431 });
 
-		expect(body).toContain('Copying the book to this server: 49%');
+		expect(body).toContain('While a book is fetched');
+		expect(body).toContain('Fetching the book from its storage');
+		expect(body).toContain('768 KB of 1.5 MB');
+		expect(body).toContain('This happens once.');
 		expect(body).toMatch(/<progress[^>]*max="1572864"/);
 		expect(body).toMatch(/<progress[^>]*value="786431"/);
 		expect(body).not.toMatch(link);

@@ -5,6 +5,7 @@ import type { Almagest } from './server';
 
 let book: BookSummary;
 let inSeries: BookSummary;
+let newest: BookSummary;
 
 // prepare makes a small library with every kind of page: a very long title, and a book in a series.
 export async function prepare(server: Almagest): Promise<void> {
@@ -22,6 +23,7 @@ export async function prepare(server: Almagest): Promise<void> {
 
 	book = longTitle;
 	inSeries = seriesBook;
+	newest = (await server.ask('GET', '/home', undefined, token)).data.newest[0];
 }
 
 type Destination = {
@@ -37,8 +39,12 @@ const list = async (page: Page) => expect(main(page).getByRole('listitem').first
 // path and heading are functions, because the ids are known only after prepare.
 export const pages: Destination[] = [
 	{
-		name: 'Home', path: () => '/', heading: () => 'Your library',
-		ready: async (page) => expect(main(page).getByRole('region', { name: 'Recently added' }).getByRole('listitem').first()).toBeVisible()
+		name: 'Home', path: () => '/', heading: () => newest.title,
+		ready: async (page) => {
+			await main(page).getByRole('heading', { name: 'New series', exact: true }).scrollIntoViewIfNeeded();
+			await expect(main(page).getByRole('region', { name: 'New series' }).getByRole('listitem').first()).toBeVisible();
+			await page.getByRole('heading', { level: 1 }).scrollIntoViewIfNeeded();
+		}
 	},
 	{ name: 'Books', path: () => '/books', heading: () => 'Library', ready: list },
 	{ name: 'Library', path: () => '/library/' + encodeURIComponent(book.libraryId), heading: () => 'Novels', ready: list },
@@ -48,7 +54,14 @@ export const pages: Destination[] = [
 	},
 	{ name: 'Series detail', path: () => '/series/' + encodeURIComponent(inSeries.series[0].id), heading: () => inSeries.series[0].name, ready: list },
 	{ name: 'Authors', path: () => '/authors', heading: () => 'Authors', ready: list },
-	{ name: 'Series list', path: () => '/series', heading: () => 'Series', ready: list },
+	{
+		name: 'Series redirect', path: () => '/series', heading: () => 'Library',
+		ready: async (page) => {
+			await expect(page).toHaveURL(/\/books\?view=series$/);
+			await expect(main(page).getByRole('radio', { name: 'Series' })).toBeChecked();
+			await list(page);
+		}
+	},
 	{
 		name: 'Search results', path: () => '/search', heading: () => 'Search',
 		ready: async (page) => {

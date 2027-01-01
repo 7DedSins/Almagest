@@ -59,8 +59,12 @@ for (const width of [375, 820, 1280]) {
 		}
 
 		if (side === 'bottom') {
-			expect(box.y + box.height).toBeCloseTo(800, 0);
-			expect(box.width).toBeCloseTo(content.width, 0);
+			expect(box.y + box.height).toBeCloseTo(788, 0);
+			expect(box.x).toBeCloseTo(12, 0);
+			expect(box.width).toBeCloseTo(content.width - 24, 0);
+
+			await page.setViewportSize({ width, height: 400 });
+			await expect(page.locator('.menu')).toHaveCSS('position', 'static');
 		} else {
 			expect(box.x).toBe(0);
 			expect(box.y).toBe(0);

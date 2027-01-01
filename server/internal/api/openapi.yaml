@@ -770,7 +770,7 @@ paths:
         - {name: library, in: query, description: Only this library., schema: {type: string}}
         - {name: view, in: query, schema: {type: string, enum: [folders, series], default: series}}
         - {name: folder, in: query, description: "Open this folder in the folders view. Omit it to see the library roots.", schema: {type: string}}
-        - {name: order, in: query, description: "Folders come first in the folders view, followed by books in volume and title order. The added order puts the newest first.", schema: {type: string, enum: [title, added]}}
+        - {name: order, in: query, description: "Title order in the folders view puts folders with subfolders first, then other folders, then books in volume and title order. The added order puts the newest first.", schema: {type: string, enum: [title, added]}}
         - {name: after, in: query, description: The id of a card. Use the value of next from the page before., schema: {type: string}}
         - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 50}}
       responses:

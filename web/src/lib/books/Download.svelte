@@ -19,7 +19,6 @@
 
 	const address = $derived('/api/v1/files/' + encodeURIComponent(file.id) + '/download');
 	const label = $derived(`Download ${format} (${size(file.size)})`);
-	const percent = $derived(file.size > 0 ? Math.floor(100 * copy.copied / file.size) : 0);
 
 	const warning = $derived.by(() => {
 		switch (copy.reason) {
@@ -153,8 +152,12 @@
 	{:else}
 		<div><Button kind="primary" busy={starting || copy.state === 'COPYING'} onclick={start}>{label}</Button></div>
 		{#if copy.state === 'COPYING'}
-			<p>Copying the book to this server: {percent}%</p>
-			<progress aria-label={`Copying ${format} to this server`} max={file.size} value={copy.copied}></progress>
+			<div class="copy">
+				<p class="overline">While a book is fetched</p>
+				<p>Fetching the book from its storage &middot; {size(copy.copied)} of {size(file.size)}</p>
+				<progress aria-label={`Fetching the ${format} file`} max={file.size || 1} value={file.size ? copy.copied : undefined}></progress>
+				<p>This happens once.</p>
+			</div>
 		{:else}
 			<p>Not on this server yet. It is copied from its storage first.</p>
 		{/if}
@@ -162,7 +165,21 @@
 </div>
 
 <style>
+	.copy {
+		display: grid;
+		gap: var(--space-2);
+		max-width: 46rem;
+		padding: .8rem 1rem;
+		border: 1px solid var(--border-control);
+		border-radius: 18px;
+		background: var(--surface-glass);
+	}
+
+	.overline { text-transform: uppercase; letter-spacing: .14em; font-size: var(--text-overline); }
+
 	.download {
+		--button-primary-fill: linear-gradient(var(--primary-top), var(--primary-bottom));
+		--button-primary-shadow: 0 0 34px var(--glow-warm);
 		display: grid;
 		grid-template-columns: minmax(0, 1fr);
 		gap: var(--space-2);

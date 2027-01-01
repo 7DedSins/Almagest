@@ -72,7 +72,8 @@
 
 	.primary {
 		border-color: var(--accent);
-		background: var(--accent);
+		background: var(--button-primary-fill, var(--accent));
+		box-shadow: var(--button-primary-shadow, none);
 		color: var(--on-accent);
 	}
 

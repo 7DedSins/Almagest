@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { drawn } from '../src/lib/books/drawn';
 import tokens from '../../contracts/tokens.css?raw';
 
 type Colours = Record<string, string>;
@@ -26,6 +27,19 @@ function coloursIn(value: string, theme: Colours): string[] {
 	const plain = value.replace(/var\(--([\w-]+)\)/g, (_, name: string) => theme[name]);
 
 	return plain.match(/#[0-9a-f]{6}\b/gi) ?? [];
+}
+
+// "rgb(0 0 0 / .5)" over "#ffffff" gives "#808080". Both glass layers use this notation.
+function over(glass: string, background: string): string {
+	const [red, green, blue, alpha] = glass.match(/[\d.]+/g)!.map(Number);
+	const channels = [red, green, blue].map((channel, i) => {
+		const start = 1 + i * 2;
+		const base = parseInt(background.slice(start, start + 2), 16);
+
+		return Math.round(channel * alpha + base * (1 - alpha)).toString(16).padStart(2, '0');
+	});
+
+	return '#' + channels.join('');
 }
 
 // The formula of the web accessibility rules (WCAG 2). Black on white gives 21, two equal colours give 1.
@@ -68,11 +82,35 @@ describe.each(['celestial', 'amoled', 'parchment'])('the theme %s', (name) => {
 		}
 	});
 
+	it('has readable text and a visible inner line in the selected library view', () => {
+		const [text] = coloursIn(theme['accent-strong'], theme);
+		const [line] = coloursIn(theme.accent, theme);
+
+		for (const surface of surfaces) {
+			const control = over(theme['surface-glass'], surface);
+			const selected = over(theme['selection-glass'], control);
+
+			expect(contrast(text, selected), surface).toBeGreaterThanOrEqual(4.5);
+			expect(contrast(line, selected), surface).toBeGreaterThanOrEqual(3);
+		}
+	});
+
 	it('has readable text on the main button', () => {
 		const [text] = coloursIn(theme['on-accent'], theme);
 
-		for (const role of ['accent', 'accent-strong']) {
+		for (const role of ['accent', 'accent-strong', 'primary-top', 'primary-bottom']) {
 			expect(contrast(text, coloursIn(theme[role], theme)[0]), role).toBeGreaterThanOrEqual(4.5);
+		}
+	});
+
+	it('keeps cover lettering readable across titles', () => {
+		const [foot] = coloursIn(theme['cover-foot'], theme);
+		const artworks = Array.from({ length: 360 }, (_, i) => drawn('West of the Tin Orchard ' + i));
+		expect(new Set(artworks.map(({ top }) => top)).size).toBeGreaterThan(180);
+
+		// The title and author sit on an opaque foot, so no part of the art changes their contrast.
+		for (const role of ['cover-ink', 'cover-byline']) {
+			expect(contrast(coloursIn(theme[role], theme)[0], foot)).toBeGreaterThanOrEqual(4.5);
 		}
 	});
 });

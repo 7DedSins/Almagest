@@ -311,6 +311,7 @@ func folderCards(ctx context.Context, tx *sql.Tx, q ShelfQuery) ([]Card, error) 
 
 	// Each subtree row carries the card's folder id and the first child on the way to a book.
 	// When opening one folder, "inside" limits the book lookup to files in that part of the library.
+	// Kind 0 is a shelf, 1 is a folder without subfolders, and 2 is a book. Title order compares kind first.
 	// Ranking picks a cover from direct books first, then follows the sorted folders below them.
 	rows, err := tx.QueryContext(ctx, `WITH RECURSIVE
 		children AS MATERIALIZED (
@@ -349,7 +350,7 @@ func folderCards(ctx context.Context, tx *sql.Tx, q ShelfQuery) ([]Card, error) 
 			SELECT CASE WHEN a.books = 1 THEN 'b:' || v.id ELSE 'f:' || d.id END AS card_id,
 			CASE WHEN a.books = 1 THEN '' ELSE d.id END AS folder_id, d.name, a.folders, d.series_id,
 			a.books, v.id AS book_id, a.newest,
-			CASE WHEN a.books = 1 THEN 1 ELSE 0 END AS kind,
+			CASE WHEN a.books = 1 THEN 2 WHEN a.folders > 0 THEN 0 ELSE 1 END AS kind,
 			CASE WHEN a.books = 1 THEN bs.position IS NULL ELSE 0 END AS no_number,
 			CASE WHEN a.books = 1 THEN bs.position ELSE 0 END AS number,
 			CASE WHEN a.books = 1 THEN v.sort_title ELSE d.sort_name END AS sort_name
@@ -358,7 +359,7 @@ func folderCards(ctx context.Context, tx *sql.Tx, q ShelfQuery) ([]Card, error) 
 			LEFT JOIN library_folders parent ON parent.id = NULLIF(?1, '')
 			LEFT JOIN book_series bs ON bs.book_id = v.id AND bs.series_id = parent.series_id
 			UNION ALL
-			SELECT 'b:' || v.id, '', '', 0, NULL, 1, v.id, v.added_at, 1, bs.position IS NULL, bs.position, v.sort_title
+			SELECT 'b:' || v.id, '', '', 0, NULL, 1, v.id, v.added_at, 2, bs.position IS NULL, bs.position, v.sort_title
 			FROM visible v LEFT JOIN library_folders d ON d.id = v.folder_id
 			LEFT JOIN book_series bs ON bs.book_id = v.id AND bs.series_id = d.series_id
 			WHERE v.folder_id IS NULLIF(?1, '')

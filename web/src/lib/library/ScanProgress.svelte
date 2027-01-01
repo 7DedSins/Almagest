@@ -49,20 +49,29 @@
 		<!-- Without a value, the bar only says that something is going on. -->
 		<progress aria-labelledby={phaseId} max="1"></progress>
 	{/if}
-	{#if errorText}
-		<Notice kind="danger">{errorText}</Notice>
-	{/if}
 	{#if session.isOwner}
-		<div><Button busy={stopping} onclick={stop}>{stopping ? 'Stopping' : 'Stop'}</Button></div>
+		<div class="stop"><Button busy={stopping} onclick={stop}>{stopping ? 'Stopping' : 'Stop'}</Button></div>
+	{/if}
+	{#if errorText}
+		<div class="problem"><Notice kind="danger">{errorText}</Notice></div>
 	{/if}
 </section>
 
 <style>
 	section {
-		display: grid;
-		gap: var(--space-2);
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: var(--space-2) var(--space-3);
 		min-width: 0;
+		padding: .65rem .85rem;
+		border: 1px solid var(--border-control);
+		border-radius: 16px;
+		background: var(--surface-glass);
 	}
+
+	.stop { font-size: var(--text-label); }
+	.problem { flex-basis: 100%; min-width: 0; }
 
 	p {
 		margin: 0;
@@ -70,7 +79,7 @@
 
 	progress {
 		appearance: none;
-		width: 100%;
+		flex: 1 1 9rem;
 		min-width: 0;
 		height: var(--space-3);
 		border: 1px solid var(--border-control);

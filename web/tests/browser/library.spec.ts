@@ -125,6 +125,17 @@ test('view and order survive reload and go back one choice at a time', async ({ 
 });
 
 test('the desktop menu marks one page and the phone menu hides the library list', async ({ page, server }) => {
+	const response = await server.ask('GET', '/libraries', undefined, token);
+	const [novelLibrary] = response.data.items;
+	await page.route('**/api/v1/home', async (route) => {
+		const answer = await route.fetch();
+		const home = await answer.json();
+		await route.fulfill({ response: answer, json: { ...home, libraries: [novelLibrary, { ...novelLibrary, id: 'second', name: 'Other novels' }] } });
+	});
+	await page.route('**/api/v1/libraries', async (route) => {
+		const answer = await route.fetch();
+		await route.fulfill({ response: answer, json: { items: [novelLibrary, { ...novelLibrary, id: 'second', name: 'Other novels' }] } });
+	});
 	await page.setViewportSize({ width: 1280, height: 800 });
 	await signIn(page, server.owner);
 	const menu = page.getByRole('navigation', { name: 'Main' });

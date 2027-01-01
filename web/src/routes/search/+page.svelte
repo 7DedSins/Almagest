@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { resolve } from '$app/paths';
+	import SeriesRow from '#lib/books/SeriesRow.svelte';
 	import { onMount, untrack } from 'svelte';
 	import { explain } from '#lib/api/explain.js';
 	import { live } from '#lib/api/live.svelte.js';
@@ -72,6 +74,10 @@
 				{/snippet}
 			</Notice>
 		{/if}
+		{#if !search.text.trim()}
+			<a class="authors" href={resolve('/authors')}>Authors</a>
+			<SeriesRow />
+		{/if}
 		{#if result}
 			<SourceNotice sources={result.sources} />
 			{#if full}
@@ -80,7 +86,7 @@
 			{#if authors?.length}
 				<section aria-labelledby="search-authors">
 					<h2 id="search-authors">Authors</h2>
-					<GroupList items={authors} kind="author" />
+					<GroupList items={authors} />
 					{#if authors.length < result.authors.length}
 						<div><Button onclick={() => (allAuthors = result)}>Show all</Button></div>
 					{/if}
@@ -89,7 +95,11 @@
 			{#if series?.length}
 				<section aria-labelledby="search-series">
 					<h2 id="search-series">Series</h2>
-					<GroupList items={series} kind="series" />
+					<ul class="series" role="list">
+						{#each series as item (item.id)}
+							<li><a href={resolve('/') + 'series/' + encodeURIComponent(item.id)}>{item.name}</a> <span>{count(item.books, 'book')}</span></li>
+						{/each}
+					</ul>
 					{#if series.length < result.series.length}
 						<div><Button onclick={() => (allSeries = result)}>Show all</Button></div>
 					{/if}
@@ -118,6 +128,10 @@
 		gap: var(--space-3);
 		overflow-wrap: anywhere;
 	}
+
+	.series { padding: 0; margin: 0; list-style: none; }
+	.series a, .authors { display: inline-flex; align-items: center; min-height: var(--tap-min); min-width: var(--tap-min); color: var(--link); }
+	.series span { color: var(--text-muted); }
 
 	form {
 		max-width: 36rem;

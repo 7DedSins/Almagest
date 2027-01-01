@@ -60,7 +60,7 @@ describe('the menu', () => {
 		['/somewhere', undefined]
 	])('marks for %s the place %s', (path, place) => {
 		mocked.page.url = new URL('http://host' + path);
-		const marked = links(render(Menu).body).filter(([tag]) => tag.includes('aria-current="page"'));
+		const marked = links(render(Menu).body).filter(([tag]) => /aria-current="(?:page|location)"/.test(tag));
 
 		expect(marked.map(([, href]) => href)).toEqual(place ? [place] : []);
 	});

@@ -1,6 +1,10 @@
 <script lang="ts">
-	import { onMount, untrack, type Snippet } from 'svelte';
+	import { onMount, setContext, untrack, type Snippet } from 'svelte';
 	import { resolve } from '$app/paths';
+	import { page } from '$app/state';
+	import { ask } from '#lib/api/client.js';
+	import { load } from '#lib/api/loader.svelte.js';
+	import Sky from '#lib/ui/Sky.svelte';
 	import favicon from '#lib/assets/favicon.svg';
 	import { live } from '#lib/api/live.svelte.js';
 	import { forgetPages } from '#lib/api/pages.svelte.js';
@@ -23,6 +27,21 @@
 	let { children }: { children: Snippet } = $props();
 	// True while "Try again" waits for the server.
 	let retrying = $state(false);
+	let menuHeight = $state(0);
+	const atHome = $derived(page.url.pathname === resolve('/'));
+	const roots = load(async (signal) => {
+		if (session.state === 'signed-in') {
+			return ask('listShelf', { query: { view: 'folders', limit: 60 } }, signal);
+		}
+	});
+	const shelves = $derived(roots.data?.items.filter((card) => card.folder && card.folder.folders > 0) ?? []);
+
+	setContext('top shelves', () => shelves);
+
+	$effect(() => {
+		document.documentElement.style.setProperty('--menu-height', menuHeight + 'px');
+		return () => document.documentElement.style.removeProperty('--menu-height');
+	});
 
 	onMount(() => {
 		theme.start();
@@ -53,7 +72,8 @@
 		void live.version;
 
 		if (session.state === 'signed-in') {
-			untrack(() => void libraries.refresh());
+			const home = atHome;
+			untrack(() => void libraries.refresh(home));
 		}
 	});
 
@@ -75,10 +95,12 @@
 	{/if}
 </svelte:head>
 
+<Sky />
+
 {#if session.state === 'signed-in'}
 	<a class="skip" href="#content">Skip to the content</a>
 	<div class="frame">
-		<div class="menu"><Menu /></div>
+		<div class="menu" bind:offsetHeight={menuHeight}><Menu {shelves} /></div>
 		<main class="content" id="content" tabindex="-1">
 			{#if session.passwordIsMade}
 				<div class="password-notice">
@@ -183,7 +205,7 @@
 
 	.skip {
 		position: fixed;
-		z-index: 2;
+		z-index: 6;
 		top: max(var(--space-2), env(safe-area-inset-top));
 		left: max(var(--space-2), env(safe-area-inset-left));
 		display: flex;
@@ -205,6 +227,10 @@
 	/* The page itself has the focus after "Skip to the content". Its line must stay inside the window. */
 	.content:focus-visible {
 		outline-offset: calc(-1 * var(--space-1));
+	}
+
+	.frame, .welcome {
+		position: relative;
 	}
 
 	.frame {
@@ -263,28 +289,37 @@
 		justify-self: center;
 		margin: 0;
 		color: var(--accent-soft);
-		font-size: var(--text-hero);
+		font-size: clamp(2rem, 12vw, 3.2rem);
 	}
 
 	@media (width < 37.5em) and (height >= 30em) {
 		.menu {
-			position: sticky;
-			bottom: 0;
-			z-index: 1;
+			position: fixed;
+			inset-inline: max(.75rem, env(safe-area-inset-left)) max(.75rem, env(safe-area-inset-right));
+			bottom: max(.75rem, env(safe-area-inset-bottom));
+			z-index: 5;
+		}
+
+		.content {
+			padding-bottom: calc(var(--menu-height, 0px) + 1.5rem + env(safe-area-inset-bottom));
+		}
+
+		:global(html) {
+			scroll-padding-bottom: calc(var(--menu-height, 0px) + 1.5rem + env(safe-area-inset-bottom));
 		}
 	}
 
 	@media (width >= 37.5em) {
 		.frame {
 			grid-template-areas: 'menu content';
-			grid-template-columns: 6rem minmax(0, 1fr);
+			grid-template-columns: 5.5rem minmax(0, 1fr);
 			grid-template-rows: 1fr;
 		}
 	}
 
 	@media (width >= 68.75em) {
 		.frame {
-			grid-template-columns: 15rem minmax(0, 1fr);
+			grid-template-columns: 14.75rem minmax(0, 1fr);
 		}
 	}
 </style>

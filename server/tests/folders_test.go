@@ -58,7 +58,7 @@ func (f *folderTest) open(t *testing.T, name, order string) string {
 
 func TestFolderIsTheSeries(t *testing.T) {
 	f := newFolderTest(t, "Asia/Star [LN]/Star v02.epub", "Asia/Star [LN]/Star v10.epub", "Asia/Star [LN]/Star v01.epub", "Asia/Star [LN]/Extra/Short.epub", "Asia/Star [LN]/Extra/Side.epub",
-		"Asia/Moon/Moon 1.epub", "Asia/Moon/Moon 2.epub", "Alone/One.epub", "Both/Dune.epub", "Both/Dune.pdf", "Ann One/A.epub", "Ann One/B.epub", "root.epub")
+		"Asia/Moon/Moon 1.epub", "Asia/Moon/Moon 2.epub", "Alone/One.epub", "Both/Fern Hollow.epub", "Both/Fern Hollow.pdf", "Ann One/A.epub", "Ann One/B.epub", "root.epub")
 	f.read(t, "Asia/Star [LN]/Star v02.epub", store.Book{Title: "Star v02", Series: in("Something else 7")})
 	// The series is there although only one of its books was read.
 	storeWant(t, f.at(t, "Asia/Star [LN]/Star v02.epub"), "Star 2, Star v02")
@@ -81,8 +81,8 @@ func TestFolderIsTheSeries(t *testing.T) {
 	// These folders are no series: one book, one book in two formats, and the name of the author.
 	f.read(t, "Alone/One.epub", store.Book{Title: "One", Series: in("Own 3")})
 	storeWant(t, f.at(t, "Alone/One.epub"), "Own 3, One")
-	f.read(t, "Both/Dune.epub", store.Book{Title: "Dune"})
-	storeWant(t, f.at(t, "Both/Dune.epub"), "none, Dune")
+	f.read(t, "Both/Fern Hollow.epub", store.Book{Title: "Fern Hollow"})
+	storeWant(t, f.at(t, "Both/Fern Hollow.epub"), "none, Fern Hollow")
 	f.read(t, "Ann One/A.epub", store.Book{Title: "A", People: by("One, Ann"), Series: in("Saga 1")})
 	f.read(t, "Ann One/B.epub", store.Book{Title: "B", People: by("ANN ONE"), Series: in("Saga 2")})
 	storeWant(t, f.at(t, "Ann One/A.epub"), "Saga 1, A")
@@ -103,11 +103,11 @@ func TestFolderIsTheSeries(t *testing.T) {
 	storeWant(t, f.at(t, "root.epub"), "Own 4, Root")
 
 	// The three views. A folder with one book is shown as the book.
-	storeWant(t, f.open(t, "", ""), "[Ann One 0]*2(A), [Asia 2]*7(First), Dune, One, Root")
-	storeWant(t, f.open(t, "Asia", ""), "[Moon 0]*2(First), [Star 1]*5(Star v01)")
+	storeWant(t, f.open(t, "", ""), "[Asia 2]*7(First), [Ann One 0]*2(A), Fern Hollow, One, Root")
+	storeWant(t, f.open(t, "Asia", ""), "[Star 1]*5(Star v01), [Moon 0]*2(First)")
 	storeWant(t, f.open(t, "Star", ""), "[Extra 0]*2(Short), Star v01, Star v02, Star v10")
 	storeWant(t, f.cards(t, store.ShelfQuery{View: "series", Limit: 100}), "Moon*2(First), Own*2(One), Saga*2(A), Star*3(Star v01), Star: Extra*2(Short)")
-	storeWant(t, f.pages(t, store.BookQuery{Limit: 100}), "A, B, Dune, First, One, Root, Second, Short, Side, Star v01, Star v02, Star v10")
+	storeWant(t, f.pages(t, store.BookQuery{Limit: 100}), "A, B, Fern Hollow, First, One, Root, Second, Short, Side, Star v01, Star v02, Star v10")
 	// The search finds the series of the folder.
 	storeWant(t, strings.Contains(f.search(t, "moon"), "Moon 2"), true)
 }
@@ -383,4 +383,15 @@ func TestLibraryUnread(t *testing.T) {
 	storeWant(t, unread(), 2)
 	catalogExec(t, f.db, "UPDATE files SET presence = 'MISSING' WHERE path = 'c.pdf'")
 	storeWant(t, unread(), 1)
+}
+
+func TestFolderTitleOrderAcrossPages(t *testing.T) {
+	paths := []string{"Zebra/North/A.epub", "Zebra/North/B.epub", "Amber/C.epub", "Amber/D.epub", "Apex.epub"}
+	f := newFolderTest(t, paths...)
+
+	for _, path := range paths {
+		f.read(t, path, store.Book{})
+	}
+
+	storeWant(t, f.cards(t, store.ShelfQuery{View: "folders", Order: "title", Limit: 1}), "[Zebra 1]*2(A) | [Amber 0]*2(C) | Apex")
 }

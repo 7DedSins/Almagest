@@ -7,6 +7,7 @@
 	import Field from '#lib/ui/Field.svelte';
 	import Notice from '#lib/ui/Notice.svelte';
 	import Page from '#lib/ui/Page.svelte';
+	import StepDots from './StepDots.svelte';
 
 	let username = $state('');
 	let email = $state('');
@@ -55,8 +56,8 @@
 </script>
 
 <div class="setup">
-	<Page title="Welcome">
-		{#snippet lead()}Make the first account of this Almagest. It owns the server.{/snippet}
+	<Page title="Almagest">
+		{#snippet lead()}Make your account. It owns this library.{/snippet}
 		<form class="step" method="post" onsubmit={submit}>
 			<Field label="User name" name="username" autocomplete="username" bind:value={username} bind:this={fields.username} error={errorAt === 'username' ? error : undefined} required />
 			<Field label="Email" name="email" type="email" autocomplete="email" hint="Optional. Almagest never sends mail." bind:value={email} bind:this={fields.email} error={errorAt === 'email' ? error : undefined} />
@@ -65,16 +66,23 @@
 			{#if error && !errorAt}
 				<Notice kind="danger">{error}</Notice>
 			{/if}
-			<div><Button kind="primary" type="submit" {busy}>Make my account</Button></div>
+			<Button kind="primary" type="submit" {busy}>Go on</Button>
+			<StepDots step={1} />
 		</form>
 	</Page>
 </div>
 
 <style>
 	.setup {
+		--field-fill: var(--surface-glass);
+		--button-primary-fill: linear-gradient(var(--primary-top), var(--primary-bottom));
+		--button-primary-shadow: 0 0 34px var(--glow-warm);
 		width: 100%;
 		min-width: 0;
 	}
+
+	.setup :global(header) { text-align: center; }
+	.setup :global(h1) { font-size: clamp(2rem, 12vw, 3.2rem); }
 
 	.step {
 		display: grid;

@@ -100,7 +100,7 @@
 		min-height: var(--tap-min);
 		border: 1px solid var(--border-control);
 		border-radius: var(--radius-md);
-		background: var(--surface);
+		background: var(--field-fill, var(--surface));
 		color: var(--text);
 		font: inherit;
 	}

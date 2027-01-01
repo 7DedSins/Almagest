@@ -48,6 +48,9 @@ describe('the first account', () => {
 	// Nobody has to open a terminal to begin.
 	it('needs no command', () => {
 		expect(body).not.toContain('docker');
+		expect(body).toContain('Make your account. It owns this library.');
+		expect(body).toContain('Go on');
+		expect(body).toContain('Step 1 of 2');
 	});
 
 	it('asks for a name, an email that may stay empty, and a new password twice', () => {
@@ -93,6 +96,8 @@ describe('the first steps', () => {
 
 	it('lets the owner choose a folder', () => {
 		expect(steps([])).toContain('Where are your books?');
+		expect(steps([])).toContain('Almagest only reads this folder. It never changes it.');
+		expect(steps([])).toContain('Step 2 of 2');
 	});
 
 	it('tells a reader to wait for the owner', () => {

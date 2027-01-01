@@ -28,9 +28,11 @@ download them. Books cannot be read in the browser yet.
 - The web page leads you through the first start: your account, then the folder
   with your books, and the first scan while you watch. It works on a phone, on a tablet, with the keyboard
   only, and with large text.
-- Your library with covers. A series is one card with the number of its books, and a book without a series has
-  its own card. You can also show all books, and sort by title or by time. When a storage is off, you still see
-  the books, and a notice says why the list may be old.
+- The library looks like a night sky: stars that move slowly, covers joined by a line like a constellation, and
+  your newest book in the middle of the home page. It stands still when your device asks for less motion, and the
+  theme Paper has no sky. A book without a picture gets a small drawn cover of its own.
+- Your library is sorted like your folders. A folder with books is a series, and a folder of folders is a shelf.
+  Three views show folders, series or single books.
 - A page for each book, author and series, and a search that answers while you type. Its words are never in an address
   or in a log.
 - You can set the series of a book by hand, also for PDF and MOBI files. A scan does not change it again, and your

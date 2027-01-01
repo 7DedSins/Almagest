@@ -49,7 +49,7 @@
 		<p>Your books appear here while Almagest reads them.</p>
 	{:else if libraries.length === 0}
 		{#if session.isOwner}
-			<AddLibrary ondone={added} />
+			<AddLibrary ondone={added} first />
 		{:else}
 			<p>The owner of this server has not added any books yet.</p>
 		{/if}

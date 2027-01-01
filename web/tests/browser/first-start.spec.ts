@@ -9,7 +9,11 @@ test('a new owner gets to the books with the keyboard only', async ({ page, serv
 
 	// Somebody opens an address inside the app before there is an account. The page asks for the first account, and the address stays.
 	await page.goto('/settings');
-	await expect(page.getByRole('heading', { name: 'Welcome' })).toBeVisible();
+	await expect(page.getByRole('heading', { name: 'Almagest' })).toBeVisible();
+	await expect(page).toHaveTitle('Almagest');
+	await expect(page.getByText('Make your account. It owns this library.')).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Go on' })).toBeVisible();
+	await expect(page.getByRole('img', { name: 'Step 1 of 2' })).toBeVisible();
 	expect(await checkAccess(page)).toEqual([]);
 
 	await test.step('mistakes are shown at their field', async () => {
@@ -46,6 +50,9 @@ test('a new owner gets to the books with the keyboard only', async ({ page, serv
 		await page.getByRole('link', { name: 'Home' }).focus();
 		await press('Enter');
 		await expect(page.getByText('- /path/to/your/books:/library:ro')).toBeVisible();
+		await expect(page.getByRole('heading', { name: 'Where are your books?' })).toBeVisible();
+		await expect(page.getByText('Almagest only reads this folder. It never changes it.')).toBeVisible();
+		await expect(page.getByRole('img', { name: 'Step 2 of 2' })).toBeVisible();
 		expect(await checkAccess(page)).toEqual([]);
 		server.books('Novels', 60);
 		await page.getByRole('button', { name: 'Look again' }).focus();
@@ -60,7 +67,7 @@ test('a new owner gets to the books with the keyboard only', async ({ page, serv
 		await page.getByLabel('Name of the library').focus();
 		await press('Enter');
 		await expect(page.getByText('60 books in 1 library')).toBeVisible({ timeout: 30_000 });
-		await expect(page.getByRole('heading', { name: 'Recently added' })).toBeVisible();
+		await page.getByRole('heading', { name: 'New series' }).scrollIntoViewIfNeeded();
 		await expect(page.getByRole('main').getByRole('listitem').first()).toBeVisible();
 		expect(await sideways(page)).toBe(0);
 	});
@@ -68,6 +75,8 @@ test('a new owner gets to the books with the keyboard only', async ({ page, serv
 
 test('a sign-in that fails says so, and nothing typed is left in the address', async ({ page, server }) => {
 	await page.goto('/books?order=added');
+	await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible();
+	await expect(page).toHaveTitle('Almagest');
 	await page.getByLabel('User name').fill(server.owner.username);
 	await page.getByLabel('Password', { exact: true }).fill('not the password');
 	await page.getByRole('button', { name: 'Sign in' }).click();

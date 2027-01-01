@@ -10,7 +10,7 @@
 </script>
 
 <svelte:head>
-	<title>{title} - Almagest</title>
+	<title>{title === 'Almagest' ? title : title + ' - Almagest'}</title>
 </svelte:head>
 
 <header>

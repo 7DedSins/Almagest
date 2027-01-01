@@ -77,9 +77,33 @@ it('listens at one address with one line', () => {
 	expect(openLines()).toHaveLength(1);
 });
 
-it('tells the pages to ask again after a change', () => {
+it('counts the first resync five seconds after start', () => {
 	const before = live.version;
 	line().open();
+	vi.advanceTimersByTime(2000);
+	line().send('resync');
+	vi.advanceTimersByTime(2999);
+	expect(live.version).toBe(before);
+	vi.advanceTimersByTime(1);
+	expect(live.version).toBe(before + 1);
+	vi.advanceTimersByTime(5000);
+	expect(live.version).toBe(before + 1);
+});
+
+it('counts the first resync immediately when the line opens late', () => {
+	const before = live.version;
+	vi.advanceTimersByTime(5000);
+	expect(live.version).toBe(before);
+	line().open();
+	line().send('resync');
+	expect(live.version).toBe(before + 1);
+});
+
+it('counts a resync on a replacement line', () => {
+	const before = live.version;
+	line().send('resync');
+	page.turn('hidden');
+	page.turn('visible');
 	line().send('resync');
 	expect(live.version).toBe(before + 1);
 });
@@ -88,6 +112,7 @@ it('tells the pages to ask again after a change', () => {
 it('tells it at most every five seconds, and never forgets the last change', () => {
 	line().open();
 	line().send('resync');
+	line().send('library-changed');
 	const before = live.version;
 
 	for (let i = 0; i < 4; i++) {
@@ -165,6 +190,7 @@ it('asks every 30 seconds when the server refuses the line', () => {
 it('stops for good', () => {
 	line().open();
 	line().send('scan-progress', { running: scan });
+	line().send('resync');
 	line().send('library-changed');
 	const stopped = line();
 	live.stop();

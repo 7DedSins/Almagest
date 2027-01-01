@@ -4,12 +4,14 @@
 	import { page } from '$app/state';
 	import { ask } from '#lib/api/client.js';
 	import { explain } from '#lib/api/explain.js';
-	import type { PageQuestion } from '#lib/api/pages.svelte.js';
+	import { load } from '#lib/api/loader.svelte.js';
+	import { keepPages, Pages, type PageQuestion } from '#lib/api/pages.svelte.js';
 	import { session } from '#lib/api/session.svelte.js';
 	import type { Library, ShelfCard } from '#lib/api/types.js';
 	import FirstSteps from '#lib/library/FirstSteps.svelte';
 	import { libraries } from '#lib/library/libraries.svelte.js';
 	import Button from '#lib/ui/Button.svelte';
+	import Icon from '#lib/ui/Icon.svelte';
 	import Loading from '#lib/ui/Loading.svelte';
 	import Notice from '#lib/ui/Notice.svelte';
 	import Page from '#lib/ui/Page.svelte';
@@ -22,9 +24,10 @@
 	type Order = 'title' | 'added';
 
 	const choices = [{ value: 'folders', label: 'Folders' }, { value: 'series', label: 'Series' }, { value: 'books', label: 'Books' }] as const;
+
 	const preferred = readPreference();
 
-	// The last choice in this browser. It counts only when the address says nothing.
+	// Without a choice in the address, use the last view picked in this browser.
 	function readPreference(): View {
 		try {
 			const saved = localStorage.getItem('almagest-view');
@@ -38,9 +41,10 @@
 	const view = $derived<View>(requestedView === 'books' || requestedView === 'series' || requestedView === 'folders' ? requestedView : preferred);
 	const folder = $derived(view === 'folders' ? page.url.searchParams.get('folder') ?? undefined : undefined);
 	const order = $derived<Order>(page.url.searchParams.get('order') === 'added' ? 'added' : 'title');
-	const path = $derived(library ? resolve('/library/[id]', { id: library.id }) : resolve('/books'));
+	const path = $derived(library ? resolve('/') + 'library/' + encodeURIComponent(library.id) : resolve('/books'));
 	const list = $derived(library ? [library] : libraries.list);
 	const books = $derived(list?.reduce((total, entry) => total + entry.books, 0));
+	const unread = $derived(list?.reduce((total, entry) => total + entry.unread, 0) ?? 0);
 
 	// The choice stands in the address, so going back and a bookmark both work.
 	async function choose(nextView: View, nextOrder: Order, nextFolder?: string) {
@@ -67,7 +71,7 @@
 		try {
 			localStorage.setItem('almagest-view', next);
 		} catch {
-			// The choice still works if this browser blocks storage.
+			// The address still holds the choice when the browser blocks storage.
 		}
 	}
 
@@ -101,14 +105,51 @@
 	}
 
 	const address = $derived(path + '?view=' + view + '&order=' + order + (folder ? '&folder=' + encodeURIComponent(folder) : ''));
+	const pages = $derived(keepPages(address, () => new Pages(question)));
+	// The open folder carries its name and parent. Its card in the parent carries its counts and series ID.
+	const folderCard = load(async (signal) => {
+		const place = pages.place;
+
+		if (!place) return;
+
+		let after: string | undefined;
+
+		do {
+			const result = await ask('listShelf', { query: {
+				library: place.libraryId, view: 'folders', folder: place.parent?.id, limit: 100, after
+			} }, signal);
+			const card = result.items.find((entry) => entry.folder?.id === place.id);
+
+			if (card) return card;
+
+			after = result.next ?? undefined;
+		} while (after);
+	});
+	const folderInfo = $derived(folderCard.data?.folder?.id === folder ? folderCard.data : undefined);
+	const seriesId = $derived(folderInfo?.folder?.series);
 </script>
 
-<Page title={library?.name ?? 'Library'}>
+{#if pages.place}
+	<a class="back" href={folderHref(pages.place.parent?.id)}><Icon name="arrow-left" /> {pages.place.parent?.name ?? 'Library'}</a>
+	<p class="overline">{seriesId ? 'Series' : 'Shelf'}</p>
+{/if}
+<Page title={pages.place?.name ?? library?.name ?? 'Library'}>
 	{#snippet lead()}
-		{#if books !== undefined}{count(books, 'book')}{/if}
+		{#if pages.place}
+			{#if folderInfo}
+				{(folderInfo.folder?.folders ? count(folderInfo.folder.folders, 'series', 'series') + ', ' : '') + count(folderInfo.books, 'book')}
+			{:else if pages.ended}
+				{count(pages.items.length, 'card')}
+			{/if}
+		{:else if books !== undefined}
+			{count(books, 'book')}
+			{#if unread > 0}<div>{count(books)} of {count(books + unread)} books read</div>{/if}
+		{/if}
 	{/snippet}
 	{#snippet actions()}
-		{#if library && session.isOwner}
+		{#if seriesId}
+			<Button href={resolve('/') + 'series/' + encodeURIComponent(seriesId)}>Series page</Button>
+		{:else if library && session.isOwner && !folder}
 			<Button href={resolve('/settings/libraries')}>Manage</Button>
 		{/if}
 	{/snippet}
@@ -117,7 +158,7 @@
 		{#if !library && list && list.length > 1}
 			<nav class="links libraries" aria-label="Libraries">
 				{#each list as entry (entry.id)}
-					<a href={resolve('/library/[id]', { id: entry.id })}>{entry.name}</a>
+					<a href={resolve('/') + 'library/' + encodeURIComponent(entry.id)}>{entry.name}</a>
 				{/each}
 			</nav>
 		{/if}
@@ -131,10 +172,9 @@
 			</Notice>
 		{/if}
 
-		{#if !library}
+		{#if !folder}
 			<nav class="links" aria-label="Lists">
 				<a href={resolve('/authors')}>Authors</a>
-				<a href={resolve('/series')}>Series list</a>
 			</nav>
 		{/if}
 
@@ -158,7 +198,7 @@
 			</label>
 		</div>
 
-		<ShelfList {address} {question} {folderHref}>
+		<ShelfList {pages} {folderHref}>
 			{#snippet empty()}
 				{#if list}
 					<FirstSteps libraries={list} onchange={() => libraries.refresh()} />
@@ -171,6 +211,9 @@
 </Page>
 
 <style>
+	.back { display: inline-flex; align-items: center; gap: .4rem; min-height: var(--tap-min); color: var(--text-muted); text-decoration: none; }
+	.overline { margin: 0; font-size: var(--text-overline); letter-spacing: .14em; text-transform: uppercase; color: var(--text-muted); }
+
 	.browser {
 		display: grid;
 		grid-template-columns: minmax(0, 1fr);
@@ -207,7 +250,9 @@
 		padding: 0;
 		border: 1px solid var(--border-control);
 		border-radius: var(--radius-pill);
-		background: var(--surface);
+		background: var(--surface-glass);
+		padding: 3px;
+		flex-wrap: wrap;
 	}
 
 	/* The radios stay in the keyboard order while their labels draw the pill. */
@@ -236,9 +281,9 @@
 	}
 
 	.option input:checked + span {
-		background: var(--accent);
-		color: var(--on-accent);
-		text-decoration: underline;
+		background: var(--selection-glass);
+		color: var(--accent-strong);
+		box-shadow: inset 0 0 0 1px var(--accent);
 	}
 
 	.option input:focus-visible + span {
