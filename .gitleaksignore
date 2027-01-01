@@ -1,3 +1,5 @@
 # Findings of the secret scan that are not secrets. Each line is one exact place in one commit, so nothing else is let through.
 # A made-up password in a test. No account ever had it, and the test builds it from parts now.
 493961be5a1690bf031654cad7cfc27177e9987f:web/tests/session.test.ts:generic-api-key:155
+# The example alm_key_REPLACE_ME in the settings. It is no key, and the page puts it in from a name now.
+f43907b0918ad57cd9bb43ebcc13aa7fe2f85cc2:web/src/routes/settings/keys/+page.svelte:curl-auth-header:197

@@ -22,6 +22,8 @@
 		{ right: 'read', name: 'Read', detail: 'Also the books themselves and your places in them.' },
 		{ right: 'scan', name: 'Scan', detail: 'Start scans for new books.' }
 	] as const;
+	// It is not inside the command below, because the secret scan would take the whole line for a real key.
+	const example = 'alm_key_REPLACE_ME';
 	const keys = load((signal) => ask('listCredentials', {}, signal));
 	const items = $derived(keys.data?.items.filter(({ kind }) => kind === 'api_key' || kind === 'scan_token'));
 	let origin = $state('');
@@ -194,7 +196,7 @@
 	</Card>
 	<Card>
 		<h2>How a program uses it</h2>
-		{#if origin}<pre><code>curl -H "Authorization: Bearer alm_key_REPLACE_ME" "{origin}/api/v1/books"</code></pre>{/if}
+		{#if origin}<pre><code>curl -H "Authorization: Bearer {example}" "{origin}/api/v1/books"</code></pre>{/if}
 		<p class="muted">The key goes into this header, never into the address. Addresses end up in logs.</p>
 	</Card>
 </Page>
