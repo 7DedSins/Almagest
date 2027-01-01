@@ -1,0 +1,51 @@
+name: Something does not work
+description: A mistake in Almagest, or something that is not as the guide says
+labels: [bug]
+body:
+    - type: markdown
+      attributes:
+          value: |
+              Everybody can read this. Please leave out passwords, tokens, and the address and name of your server.
+              Do not attach books. Say how the book was made, or link to one that is in the public domain.
+    - type: textarea
+      id: what
+      attributes:
+          label: What happened, and what did you expect?
+          description: The steps one after the other help most.
+      validations:
+          required: true
+    - type: input
+      id: version
+      attributes:
+          label: Version
+          description: Settings, About. Or run `docker compose exec almagest /almagest version`
+          placeholder: "0.1.0"
+      validations:
+          required: true
+    - type: dropdown
+      id: storage
+      attributes:
+          label: Where are your books?
+          options:
+              - A disk in the same computer
+              - A NAS or another computer in my network
+              - A cloud drive
+              - It has nothing to do with the books
+      validations:
+          required: true
+    - type: input
+      id: system
+      attributes:
+          label: Where does Almagest run?
+          placeholder: "Debian 13 with Docker 29, or a Synology NAS"
+    - type: input
+      id: client
+      attributes:
+          label: Browser or app
+          placeholder: "Firefox 150 on Android, or KOReader 2026.07"
+    - type: textarea
+      id: log
+      attributes:
+          label: Log
+          description: "`docker compose logs --tail 100`. It has names of folders in it. Remove what you do not want to show."
+          render: text

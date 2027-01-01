@@ -21,6 +21,9 @@ download them. Books cannot be read in the browser yet.
   show them yet.
 - **Daily backups** of the database in `/data/backups`, the newest 7. `almagest backup` makes one at once, and
   `almagest restore` brings one back while the server is stopped. A restore ends all sign-ins and app passwords.
+- **Going back to an older version is safe.** Almagest does not start with a database that a newer version has upgraded. It
+  changes nothing and says how to go back: `almagest restore` with the copy from before the upgrade.
+- Settings show which version runs, and the licences of everything inside Almagest.
 - A script for cloud drives: `scripts/refresh-then-scan.sh` makes new uploads show up and starts a scan.
 - The web page leads you through the first start: the code from `almagest setup`, your account, the folder
   with your books, and the first scan while you watch. It works on a phone, on a tablet, with the keyboard

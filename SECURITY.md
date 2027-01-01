@@ -7,8 +7,9 @@ vulnerability reporting on this repository (Security → Report a
 vulnerability). Include the version or commit, what an attacker needs, and
 what they gain.
 
-There are no releases yet, so there are no supported versions. From the first
-release, the latest minor version receives fixes.
+Only the newest version gets repairs. A repair of 0.1 is 0.1.1, and the image `0.1` then gets it too.
+
+Each image has a proof that GitHub built it from this repository. [The guide](guide/install.md#which-version) says how to check it.
 
 ## What counts
 
