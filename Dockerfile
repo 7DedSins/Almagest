@@ -26,8 +26,10 @@ RUN NOTICES_GOOS=$TARGETOS NOTICES_GOARCH=$TARGETARCH go run ./cmd/notices -out 
 RUN GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath \
     -ldflags "-X github.com/7DedSins/Almagest/server/internal/version.Version=$VERSION -X github.com/7DedSins/Almagest/server/internal/version.Commit=$COMMIT" \
     -o /out/almagest ./cmd/almagest
-# The last stage has no shell, so the empty data folder is made here.
-RUN mkdir /out/data
+# The last stage has no shell, so the empty data folder is made here. An empty volume mounted at /data takes the owner and mode
+# of this folder. 65532 is the "nonroot" user of the last image. Mode 1777 lets any other --user start too. The program then
+# creates /data/db for its own user only. "COPY --chmod" would not do: plain "docker build" ignores it for the folder itself.
+RUN mkdir /out/data && chown 65532:65532 /out/data && chmod 1777 /out/data
 
 FROM gcr.io/distroless/static-debian12:nonroot@sha256:afa5c872c891853ca7fcf1f12c3edb23f7eeef36189728842dd51042ff57f7ab
 # An ARG ends with its stage, so the last stage names them again.
@@ -40,11 +42,8 @@ LABEL org.opencontainers.image.title="Almagest" \
       org.opencontainers.image.licenses="MIT" \
       org.opencontainers.image.version="$VERSION" \
       org.opencontainers.image.revision="$COMMIT"
-COPY --from=server /out/almagest /almagest
-# An empty volume mounted at /data takes the owner and mode of this folder. 65532
-# is the "nonroot" user of this base image. Mode 1777 lets any other --user start
-# too. The program then creates /data/db for its own user only.
-COPY --from=server --chown=65532:65532 --chmod=1777 /out/data /data
+# /almagest and the empty folder /data
+COPY --from=server /out/ /
 WORKDIR /tmp 
 EXPOSE 8080
 USER nonroot
