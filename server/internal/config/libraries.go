@@ -17,6 +17,7 @@ import (
 // Library is one collection, for example "Novels", with its folders.
 type Library struct {
 	ID, Name  string
+	SortBy    string
 	Kind      format.Kind
 	TextFiles bool
 	Folders   []Folder
@@ -53,6 +54,7 @@ type fileLibrary struct {
 	ID        string      `yaml:"id"`
 	Name      string      `yaml:"name"`
 	Kind      string      `yaml:"kind"`
+	SortBy    yaml.Node   `yaml:"sort_by"`
 	TextFiles bool        `yaml:"text_files"`
 	Folders   fileFolders `yaml:"folders"`
 }
@@ -179,6 +181,21 @@ func (setting fileLibrary) library(storages map[string]Storage) (Library, error)
 		library.Kind = format.Audiobook
 	default:
 		return Library{}, fmt.Errorf("library %q: kind must be ebooks or audiobooks, not %q", library.ID, setting.Kind)
+	}
+
+	library.SortBy = "folders"
+
+	if setting.SortBy.Kind != 0 {
+		if setting.SortBy.ShortTag() != "!!str" {
+			return Library{}, fmt.Errorf("library %q: sort_by must be folders or books", library.ID)
+		}
+
+		switch setting.SortBy.Value {
+		case "folders", "books":
+			library.SortBy = setting.SortBy.Value
+		default:
+			return Library{}, fmt.Errorf("library %q: sort_by must be folders or books", library.ID)
+		}
 	}
 
 	if len(setting.Folders) == 0 {

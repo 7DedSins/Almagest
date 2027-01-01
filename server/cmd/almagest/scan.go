@@ -73,6 +73,10 @@ func scanCommand(args []string, out, errOut io.Writer) int {
 		return 1
 	}
 
+	if err := catalog.TidyAll(ctx); err != nil {
+		return scanError(errOut, err)
+	}
+
 	return printScan(ctx, service, catalog, options, out, errOut)
 }
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/7DedSins/Almagest/server/internal/config"
@@ -98,8 +99,13 @@ func (s *Service) Add(ctx context.Context, name string, kind format.Kind, path s
 	return saved.ID, nil
 }
 
-// Rename gives a library another name.
+// Rename gives a browser library another name.
 func (s *Service) Rename(ctx context.Context, id, name string) error {
+	return s.Edit(ctx, id, &name, nil)
+}
+
+// Edit applies the name and sort order supplied by the owner.
+func (s *Service) Edit(ctx context.Context, id string, name, sortBy *string) error {
 	s.editMu.Lock()
 	defer s.editMu.Unlock()
 
@@ -107,18 +113,26 @@ func (s *Service) Rename(ctx context.Context, id, name string) error {
 		return ErrFromFile
 	}
 
-	if !store.ValidName(name) {
+	if name != nil && !store.ValidName(*name) {
 		return ErrName
 	}
 
-	if err := s.catalog.RenameLibrary(ctx, id, name); err != nil {
+	if err := s.catalog.UpdateBrowserLibrary(ctx, id, name, sortBy); err != nil {
 		return err
 	}
 
 	s.change(func() {
 		for i := range s.folders {
-			if s.folders[i].library.ID == id {
-				s.folders[i].library.Name = name
+			library := &s.folders[i].library
+
+			if library.ID == id {
+				if name != nil {
+					library.Name = *name
+				}
+
+				if sortBy != nil {
+					library.SortBy = *sortBy
+				}
 			}
 		}
 	})
@@ -190,7 +204,7 @@ func (s *Service) browserFolder(saved store.BrowserLibrary) (scanFolder, error) 
 	}
 
 	return scanFolder{
-		library: config.Library{ID: saved.ID, Name: saved.Name, Kind: saved.Kind, TextFiles: saved.Folder.TextFiles, Folders: []config.Folder{folder}},
+		library: config.Library{ID: saved.ID, Name: saved.Name, Kind: saved.Kind, SortBy: strings.ToLower(saved.SortBy), TextFiles: saved.Folder.TextFiles, Folders: []config.Folder{folder}},
 		folder:  folder, source: door.Source(src), schedule: s.schedule,
 	}, nil
 }

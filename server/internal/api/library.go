@@ -2,8 +2,10 @@ package api
 
 import (
 	"net/http"
+	"strings"
 	"time"
 
+	"github.com/7DedSins/Almagest/server/internal/scan"
 	"github.com/7DedSins/Almagest/server/internal/store"
 )
 
@@ -39,6 +41,8 @@ type libraryJSON struct {
 	Name     string       `json:"name"`
 	Kind     string       `json:"kind"`
 	Books    int          `json:"books"`
+	SortBy   string       `json:"sortBy"`
+	Unread   int          `json:"unread"`
 	Editable bool         `json:"editable"`
 	Sources  []sourceJSON `json:"sources"`
 }
@@ -65,6 +69,12 @@ func (s *Server) libraryItems(r *http.Request, id string) ([]libraryJSON, error)
 		return nil, err
 	}
 
+	unread, err := catalog.LibraryUnread(ctx, id, scan.ReaderVersions())
+
+	if err != nil {
+		return nil, err
+	}
+
 	byLibrary := make(map[string][]store.Source)
 
 	for _, source := range sources {
@@ -76,7 +86,7 @@ func (s *Server) libraryItems(r *http.Request, id string) ([]libraryJSON, error)
 	for _, l := range libraries {
 		if id == "" || id == l.ID {
 			items = append(items, libraryJSON{
-				ID: l.ID, Name: l.Name, Kind: string(l.Kind), Books: counts[l.ID],
+				ID: l.ID, Name: l.Name, Kind: string(l.Kind), Books: counts[l.ID], SortBy: strings.ToLower(l.SortBy), Unread: unread[l.ID],
 				Editable: callerOf(r).may(Owner) && s.options.Libraries.Editable(l.ID), Sources: describeSources(r, byLibrary[l.ID]),
 			})
 		}

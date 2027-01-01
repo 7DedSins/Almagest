@@ -137,13 +137,13 @@ func TestScanCommand(t *testing.T) {
 	storeOK(t, os.WriteFile(c.book(t, "Author/x1.epub"), []byte(smallBook("<dc:title>The Hobbit</dc:title>", "")), 0o644))
 	storeOK(t, os.WriteFile(c.book(t, "Author/x2.epub"), []byte(smallBook("<dc:title>\u202eA\u00a0b\ufff9</dc:title>", "")), 0o644))
 	out, _ = c.run(t, 0, "scan", "--books", "novels")
-	want = "  opening 2 new or changed books in ROOT\n  2 books opened\n    A b (Author/x2.epub)\n"
+	want = "  opening 2 new or changed books in ROOT\n  2 books opened\n    A b, Author (Author/x2.epub)\n"
 
 	for i := range 10 {
-		want += fmt.Sprintf("    Book %d (Author/Book %d.epub)\n", i, i)
+		want += fmt.Sprintf("    Book %d, Author %d (Author/Book %d.epub)\n", i, i, i)
 	}
 
-	want += "    The Hobbit (Author/x1.epub)\n"
+	want += "    The Hobbit, Author (Author/x1.epub)\n"
 
 	if !strings.HasSuffix(out, want) {
 		t.Errorf("--books gave\n%s\nwant at the end\n%s", out, want)

@@ -20,7 +20,7 @@
 	const result = $derived(search.result);
 	const authors = $derived(result && (allAuthors === result ? result.authors : result.authors.slice(0, 8)));
 	const series = $derived(result && (allSeries === result ? result.series : result.series.slice(0, 8)));
-	const cards = $derived(result?.books.map((book) => ({ id: book.id, book, books: 1, series: null })) ?? []);
+	const cards = $derived(result?.books.map((book) => ({ id: book.id, book, books: 1, series: null, folder: null })) ?? []);
 	// With 50 books in the answer, there are probably more.
 	const full = $derived(result && [result.books, result.authors, result.series].some((list) => list.length === Search.limit));
 	const nothing = $derived(result && search.found === search.text.trim() &&

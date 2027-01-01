@@ -6,10 +6,11 @@
 	import ListEnd from './ListEnd.svelte';
 	import Shelf from './Shelf.svelte';
 
-	let { address, question, empty }: {
+	let { address, question, empty, folderHref }: {
 		address: string;
 		question: PageQuestion<ShelfCard>;
 		empty: Snippet;
+		folderHref?: (id?: string) => string;
 	} = $props();
 
 	// The same address gives the same list again, also after a visit to a book.
@@ -18,8 +19,12 @@
 
 <div class="list">
 	<SourceNotice sources={pages.sources} />
+	{#if pages.place && folderHref}
+		<a href={folderHref(pages.place.parent?.id)}>{pages.place.parent?.name ?? 'Library'}</a>
+		<h2>{pages.place.name}</h2>
+	{/if}
 	{#if pages.items.length}
-		<Shelf cards={pages.items} />
+		<Shelf cards={pages.items} {folderHref} />
 	{:else if pages.started && !pages.problem}
 		{@render empty()}
 	{/if}

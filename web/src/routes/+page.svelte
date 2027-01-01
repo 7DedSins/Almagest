@@ -23,7 +23,7 @@
 	const sources = $derived(list?.flatMap((library) => library.sources) ?? []);
 	const recent = load(async (signal) => {
 		if (hasBooks) {
-			return ask('listShelf', { query: { order: 'added', limit: 12 } }, signal);
+			return ask('listShelf', { query: { view: 'folders', order: 'added', limit: 12 } }, signal);
 		}
 	});
 

@@ -52,13 +52,13 @@ func (c *Catalog) AddBrowserLibrary(ctx context.Context, name string, kind forma
 	}
 
 	b := BrowserLibrary{Folder: folder}
-	b.Name, b.Kind, b.ManagedBy = name, kind, "BROWSER"
+	b.Name, b.Kind, b.ManagedBy, b.SortBy = name, kind, "BROWSER", "FOLDERS"
 	err = c.inTx(ctx, false, func(tx *sql.Tx) error {
 		// ->> takes one value out of a JSON text, here the root. A library from the file with several folders does not count: only a part of it would come back.
-		err := tx.QueryRowContext(ctx, `SELECT l.id, l.created_at, s.id FROM libraries l JOIN sources s ON s.library_id = l.id
+		err := tx.QueryRowContext(ctx, `SELECT l.id, l.created_at, s.id, l.sort_by FROM libraries l JOIN sources s ON s.library_id = l.id
 			WHERE l.kind = ? AND l.removed_at IS NOT NULL AND s.settings ->> 'root' = ?
 			AND (SELECT COUNT(*) FROM sources WHERE library_id = l.id) = 1
-			ORDER BY l.removed_at DESC LIMIT 1`, kind, folder.Root).Scan(&b.ID, (*catalogTime)(&b.CreatedAt), &b.SourceID)
+			ORDER BY l.removed_at DESC LIMIT 1`, kind, folder.Root).Scan(&b.ID, (*catalogTime)(&b.CreatedAt), &b.SourceID, &b.SortBy)
 
 		if err == nil {
 			_, err := tx.ExecContext(ctx, `UPDATE libraries SET name = ?, managed_by = 'BROWSER', removed_at = NULL WHERE id = ?`, name, b.ID)
@@ -99,7 +99,7 @@ func (c *Catalog) AddBrowserLibrary(ctx context.Context, name string, kind forma
 
 // BrowserLibraries gives the libraries that were made in the browser and not removed.
 func (c *Catalog) BrowserLibraries(ctx context.Context) ([]BrowserLibrary, error) {
-	rows, err := c.db.QueryContext(ctx, `SELECT l.id, l.name, l.kind, l.created_at, l.managed_by, s.id, s.settings
+	rows, err := c.db.QueryContext(ctx, `SELECT l.id, l.name, l.kind, l.created_at, l.managed_by, l.sort_by, s.id, s.settings
 		FROM libraries l JOIN sources s ON s.library_id = l.id
 		WHERE l.managed_by = 'BROWSER' AND l.removed_at IS NULL ORDER BY l.name, l.id`)
 
@@ -107,7 +107,7 @@ func (c *Catalog) BrowserLibraries(ctx context.Context) ([]BrowserLibrary, error
 		var b BrowserLibrary
 		var settings string
 
-		if err := row.Scan(&b.ID, &b.Name, &b.Kind, (*catalogTime)(&b.CreatedAt), &b.ManagedBy, &b.SourceID, &settings); err != nil {
+		if err := row.Scan(&b.ID, &b.Name, &b.Kind, (*catalogTime)(&b.CreatedAt), &b.ManagedBy, &b.SortBy, &b.SourceID, &settings); err != nil {
 			return BrowserLibrary{}, err
 		}
 
@@ -120,6 +120,42 @@ func (c *Catalog) RenameLibrary(ctx context.Context, id, name string) error {
 	result, err := c.db.ExecContext(ctx, "UPDATE libraries SET name = ? WHERE id = ? AND removed_at IS NULL", name, id)
 
 	return mustAffect(result, err, "library", id)
+}
+
+// UpdateBrowserLibrary applies the supplied fields. A sort change finishes its tidy batches in this request.
+func (c *Catalog) UpdateBrowserLibrary(ctx context.Context, id string, name, sortBy *string) error {
+	err := c.inTx(ctx, false, func(tx *sql.Tx) error {
+		var previous string
+		err := tx.QueryRowContext(ctx, `SELECT sort_by FROM libraries
+				WHERE id = ? AND managed_by = 'BROWSER' AND removed_at IS NULL`, id).Scan(&previous)
+
+		if err != nil {
+			return mustExist(err, "library", id)
+		}
+
+		sorting := previous
+
+		if sortBy != nil {
+			sorting = strings.ToUpper(*sortBy)
+		}
+
+		if _, err := tx.ExecContext(ctx, "UPDATE libraries SET name = COALESCE(?, name), sort_by = ? WHERE id = ?",
+			name, sorting, id); err != nil {
+			return err
+		}
+
+		if sorting != previous {
+			return markSortChange(ctx, tx, id, sorting)
+		}
+
+		return nil
+	})
+
+	if err != nil {
+		return err
+	}
+
+	return c.finishSortChange(ctx, id)
 }
 
 // RemoveLibrary hides a library. It deletes nothing.

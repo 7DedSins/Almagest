@@ -81,8 +81,8 @@ func TestStoreLibrariesAndSources(t *testing.T) {
 	a, err := c.AddLibrary(ctx, "Audio", format.Audiobook)
 	storeOK(t, err)
 	end := time.Now().Add(time.Second)
-	storeWant(t, z, store.Library{ID: z.ID, Name: "Zebra", ManagedBy: "FILE", Kind: format.Ebook, CreatedAt: z.CreatedAt})
-	storeWant(t, a, store.Library{ID: a.ID, Name: "Audio", ManagedBy: "FILE", Kind: format.Audiobook, CreatedAt: a.CreatedAt})
+	storeWant(t, z, store.Library{ID: z.ID, Name: "Zebra", SortBy: "FOLDERS", ManagedBy: "FILE", Kind: format.Ebook, CreatedAt: z.CreatedAt})
+	storeWant(t, a, store.Library{ID: a.ID, Name: "Audio", SortBy: "FOLDERS", ManagedBy: "FILE", Kind: format.Audiobook, CreatedAt: a.CreatedAt})
 
 	if z.ID == a.ID || z.ID == "" || a.ID == "" {
 		t.Fatalf("library IDs = %q, %q", z.ID, a.ID)
@@ -468,7 +468,7 @@ func TestStoreUpdateBook(t *testing.T) {
 	next.Subtitle, next.Description, next.Language, next.Published = "Third", "", "de", "1976"
 	next.Identifiers, next.LockedFields = map[string]string{"isbn": "third", "asin": "third-code"}, nil
 	storeOK(t, c.UpdateBook(ctx, next))
-	want.SortTitle, want.Subtitle, want.Description = next.SortTitle, next.Subtitle, next.Description
+	want.Subtitle, want.Description = next.Subtitle, next.Description
 	want.Language, want.Published, want.Identifiers = next.Language, next.Published, next.Identifiers
 	readBook(want)
 	// An empty description reads as an empty string. The database must store NULL.
@@ -483,7 +483,8 @@ func TestStoreUpdateBook(t *testing.T) {
 	catalogExec(t, db, "UPDATE books SET locked_fields = 'title' WHERE id = ?", b.ID)
 	next.Title, next.SortTitle, next.Subtitle = "Heretics of Dune", "Heretics", "Fifth"
 	storeOK(t, c.UpdateBook(ctx, next))
-	want.SortTitle, want.Subtitle, want.LockedFields = next.SortTitle, next.Subtitle, []string{"title"}
+	// A title that the owner has set also keeps its place in the order.
+	want.Subtitle, want.LockedFields = next.Subtitle, []string{"title"}
 	readBook(want)
 
 	catalogExec(t, db, "UPDATE books SET locked_fields = '' WHERE id = ?", b.ID)

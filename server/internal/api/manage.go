@@ -1,6 +1,7 @@
 package api
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
 
@@ -71,21 +72,38 @@ func (s *Server) addLibrary(w http.ResponseWriter, r *http.Request) {
 // renameLibrary is PATCH /api/v1/libraries/{id}.
 func (s *Server) renameLibrary(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Name string `json:"name"`
+		Name   json.RawMessage `json:"name"`
+		SortBy json.RawMessage `json:"sortBy"`
 	}
 
 	if !readJSON(w, r, &body) {
 		return
 	}
 
+	var name, sortBy *string
+
+	if body.Name == nil && body.SortBy == nil ||
+		body.Name != nil && (json.Unmarshal(body.Name, &name) != nil || name == nil) ||
+		body.SortBy != nil && (json.Unmarshal(body.SortBy, &sortBy) != nil || sortBy == nil) {
+		writeProblem(w, badRequest)
+		return
+	}
+
+	if sortBy != nil && *sortBy != "folders" && *sortBy != "books" {
+		mistake := badRequest
+		mistake.Detail = "Set sortBy to folders or books."
+		writeProblem(w, mistake)
+		return
+	}
+
 	id := r.PathValue("id")
-	err := s.options.Libraries.Rename(r.Context(), id, body.Name)
+	err := s.options.Libraries.Edit(r.Context(), id, name, sortBy)
 
 	if !s.manageOK(w, r, err) {
 		return
 	}
 
-	s.options.Logger.Info("library renamed", "library", id)
+	s.options.Logger.Info("library changed", "library", id)
 	s.writeLibrary(w, r, id, http.StatusOK)
 }
 

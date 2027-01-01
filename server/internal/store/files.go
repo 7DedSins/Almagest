@@ -4,7 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"database/sql"
-	"fmt"
+	"errors"
 	"time"
 
 	"github.com/7DedSins/Almagest/server/internal/format"
@@ -52,38 +52,46 @@ func (c *Catalog) SaveFiles(ctx context.Context, sourceID string, found []FoundF
 		}
 
 		now := saveTime(time.Now())
+		changedFolders := make(map[string]bool)
 
 		for _, f := range found {
 			_, known := format.Get(f.Format)
 
 			if f.Path == "" || f.Tag == "" || f.Size < 0 || !known {
-				return fmt.Errorf("file %q needs a path, tag, nonnegative size and known format", f.Path)
+				return errors.New("A file needs a path, a change tag, a nonnegative size and a known format.")
 			}
 
 			path, mtime := EncodePath(f.Path), saveTime(f.ModTime)
+			folder, err := fileFolder(ctx, tx, sourceID, path)
+
+			if err != nil {
+				return err
+			}
+
 			var id, tag, formatName string
-			err := tx.QueryRowContext(ctx, "SELECT id, change_tag, format FROM files WHERE source_id = ? AND path = ?",
-				sourceID, path).Scan(&id, &tag, &formatName)
+			var oldFolder sql.NullString
+			err = tx.QueryRowContext(ctx, "SELECT id, change_tag, format, folder_id FROM files WHERE source_id = ? AND path = ?",
+				sourceID, path).Scan(&id, &tag, &formatName, &oldFolder)
 
 			switch {
 			case err == sql.ErrNoRows:
 				_, err = tx.ExecContext(ctx, `INSERT INTO files
-					(id, source_id, path, size, mtime, change_tag, format, presence, first_seen_at, last_seen_at)
-					VALUES (?, ?, ?, ?, ?, ?, ?, 'PRESENT', ?, ?)`,
-					rand.Text(), sourceID, path, f.Size, mtime, f.Tag, f.Format, now, now)
+					(id, source_id, path, size, mtime, change_tag, format, presence, first_seen_at, last_seen_at, folder_id)
+							VALUES (?, ?, ?, ?, ?, ?, ?, 'PRESENT', ?, ?, ?)`,
+					rand.Text(), sourceID, path, f.Size, mtime, f.Tag, f.Format, now, now, folder)
 				result.New++
 			case err != nil:
 				return err
 			case tag == f.Tag && formatName == f.Format:
 				// The content did not change, so the hashes and the length stay.
 				_, err = tx.ExecContext(ctx, `UPDATE files SET size = ?, mtime = ?, last_seen_at = ?,
-					presence = 'PRESENT' WHERE id = ?`, f.Size, mtime, now, id)
+					presence = 'PRESENT', folder_id = ? WHERE id = ?`, f.Size, mtime, now, folder, id)
 				result.Same++
 			default:
 				// The content changed. What was read from the old content is wrong now and is read again later.
 				_, err = tx.ExecContext(ctx, `UPDATE files SET size = ?, mtime = ?, last_seen_at = ?,
 					presence = 'PRESENT', change_tag = ?, format = ?, sha256 = NULL, koreader_hash = NULL,
-					duration_seconds = NULL, meta_error = NULL, read_version = NULL, quick_hash = NULL WHERE id = ?`, f.Size, mtime, now, f.Tag, f.Format, id)
+					duration_seconds = NULL, meta_error = NULL, read_version = NULL, quick_hash = NULL, folder_id = ? WHERE id = ?`, f.Size, mtime, now, f.Tag, f.Format, folder, id)
 
 				if err != nil {
 					return err
@@ -95,6 +103,16 @@ func (c *Catalog) SaveFiles(ctx context.Context, sourceID string, found []FoundF
 			}
 
 			if err != nil {
+				return err
+			}
+
+			if folder.Valid && oldFolder != folder {
+				changedFolders[folder.String] = true
+			}
+		}
+
+		for id := range changedFolders {
+			if err := tidyFolderListing(ctx, tx, id); err != nil {
 				return err
 			}
 		}

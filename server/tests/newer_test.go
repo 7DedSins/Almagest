@@ -3,6 +3,7 @@ package tests
 import (
 	"bytes"
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -28,6 +29,12 @@ func folderFiles(t *testing.T, dir string) map[string]string {
 
 	for _, entry := range entries {
 		content, err := os.ReadFile(filepath.Join(dir, entry.Name()))
+
+		// SQLite removes its helper files when the last program closes the database, and on Windows they can still be in the list then.
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+
 		storeOK(t, err)
 		files[entry.Name()] = string(content)
 	}

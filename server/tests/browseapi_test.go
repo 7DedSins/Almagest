@@ -128,8 +128,8 @@ func TestBooksAnswer(t *testing.T) {
 
 func TestLibrariesAnswer(t *testing.T) {
 	b := newBrowseTest(t)
-	empty := `{"id":"empty","name":"Empty","kind":"EBOOK","books":0,"editable":true,"sources":[` + emptyOwner + `]}`
-	novels := `{"id":"l","name":"Novels","kind":"EBOOK","books":2,"editable":true,"sources":[` + novelsOwner + `]}`
+	empty := `{"id":"empty","name":"Empty","kind":"EBOOK","books":0,"editable":true,"sortBy":"folders","unread":0,"sources":[` + emptyOwner + `]}`
+	novels := `{"id":"l","name":"Novels","kind":"EBOOK","books":2,"editable":true,"sortBy":"folders","unread":2,"sources":[` + novelsOwner + `]}`
 	wantJSON(t, b.get(t, b.anna, "/api/v1/libraries"), `{"items":[`+empty+`,`+novels+`]}`)
 	wantJSON(t, b.get(t, b.anna, "/api/v1/libraries/l"), novels)
 	wantJSON(t, b.get(t, b.bob, "/api/v1/libraries/l"), strings.NewReplacer(novelsOwner, novelsReader, `"editable":true`, `"editable":false`).Replace(novels))
@@ -167,6 +167,7 @@ func TestSearchAnswer(t *testing.T) {
 		storeWant(t, w.Code, 200)
 		return b.words(t, w.Body.String())
 	}
+
 	sources := `"sources":[` + emptyReader + `,` + novelsReader + `]}`
 	wantJSON(t, post(`{"text":"herb"}`), `{"books":[{`+duneSummary+`}],"authors":[{"id":"people1","name":"Frank Herbert","books":1}],"series":[],`+sources)
 	wantJSON(t, post(`{"text":"dune","library":"empty","limit":5}`), `{"books":[],"authors":[],"series":[],"sources":[`+emptyReader+`]}`)

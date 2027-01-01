@@ -8,28 +8,52 @@ import (
 	"strings"
 )
 
-// Card is one place in the grid: a series, or a book that stands alone.
+// Card is one folder, series or book in the grid.
 type Card struct {
-	ID     string  // "s:" or "b:" and the id of the series or the book.
-	Series *Named  // nil for a book that stands alone.
-	Books  int     // How many visible books the series has. 1 for a book that stands alone.
-	Book   Summary // The book itself, or the one whose cover stands for the series.
+	ID     string
+	Folder *ShelfFolder
+	Series *Named  // nil outside the series view.
+	Books  int     // The visible books this card represents.
+	Book   Summary // The book itself, or the cover book for the series or folder.
+}
+
+type ShelfFolder struct {
+	ID      string  `json:"id"`
+	Name    string  `json:"name"`
+	Folders int     `json:"folders"`
+	Series  *string `json:"series"`
+}
+
+type ShelfPlace struct {
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Parent *struct {
+		ID   string `json:"id"`
+		Name string `json:"name"`
+	} `json:"parent"`
+	LibraryID string `json:"libraryId"`
 }
 
 // ShelfQuery chooses the order, library and size of a page of cards.
 type ShelfQuery struct {
-	LibraryID, Order, After string
-	Limit                   int
+	LibraryID, Order, After, View, FolderID string
+	Limit                                   int
 }
 
 // Shelf reads one page of cards. The next id is empty on the last page.
 func (c *Catalog) Shelf(ctx context.Context, q ShelfQuery) (cards []Card, next string, err error) {
+	cards, next, _, err = c.ShelfWithPlace(ctx, q)
+	return cards, next, err
+}
+
+// ShelfWithPlace reads the cards and their parent link in the same database snapshot.
+func (c *Catalog) ShelfWithPlace(ctx context.Context, q ShelfQuery) (cards []Card, next string, place *ShelfPlace, err error) {
 	if q.Limit < 1 {
-		return nil, "", errors.New("a shelf page limit must be at least 1")
+		return nil, "", nil, errors.New("a shelf page limit must be at least 1")
 	}
 
 	if q.Order != "" && q.Order != "title" && q.Order != "added" {
-		return nil, "", ErrOrder
+		return nil, "", nil, ErrOrder
 	}
 
 	err = c.inTx(ctx, true, func(tx *sql.Tx) error {
@@ -40,7 +64,20 @@ func (c *Catalog) Shelf(ctx context.Context, q ShelfQuery) (cards []Card, next s
 		}
 
 		var err error
-		cards, err = shelfCards(ctx, tx, q)
+
+		if q.View == "folders" {
+			if q.FolderID != "" {
+				place, err = readShelfPlace(ctx, tx, q)
+
+				if err != nil {
+					return err
+				}
+			}
+
+			cards, err = folderCards(ctx, tx, q)
+		} else {
+			cards, err = shelfCards(ctx, tx, q)
+		}
 
 		if err != nil {
 			return err
@@ -54,7 +91,7 @@ func (c *Catalog) Shelf(ctx context.Context, q ShelfQuery) (cards []Card, next s
 		return fillShelfBooks(ctx, tx, q.LibraryID, cards)
 	})
 
-	return cards, next, err
+	return cards, next, place, err
 }
 
 // shelfSeriesTitle puts "The Dune Tales" under D, as sort_title does for a book.
@@ -70,11 +107,11 @@ const shelfVisible = visibleBook + " AND (? = '' OR b.library_id = ?)"
 // shelfCards gives the cards of one page, with only the ids of their books. fillShelfBooks brings the rest.
 // It reads one extra card to find out if there is another page.
 func shelfCards(ctx context.Context, tx *sql.Tx, q ShelfQuery) ([]Card, error) {
-	bookKey, seriesKey := "sort_title", shelfSeriesTitle
+	seriesKey := shelfSeriesTitle
 	ordering, bound := "sort_key COLLATE NOCASE, card_id", "(sort_key COLLATE NOCASE, card_id) > (?, ?)"
 
 	if q.Order == "added" {
-		bookKey, seriesKey = "added_at", "g.newest"
+		seriesKey = "g.newest"
 		ordering, bound = "sort_key DESC, card_id DESC", "(sort_key, card_id) < (?, ?)"
 	}
 
@@ -92,10 +129,9 @@ func shelfCards(ctx context.Context, tx *sql.Tx, q ShelfQuery) ([]Card, error) {
 		args = append(args, key, q.After)
 	}
 
-	// visible has every book that counts, long_series the series with two of them or more, and cards both kinds in one list.
-	// Books in any series with at least two visible books already have a place.
+	// long_series has one row for each series with at least two visible books.
 	rows, err := tx.QueryContext(ctx, `WITH visible AS MATERIALIZED (
-		SELECT b.id, b.`+bookKey+` AS book_key, b.added_at FROM books b WHERE `+shelfVisible+`
+		SELECT b.id, b.added_at FROM books b WHERE `+shelfVisible+`
 	), long_series AS MATERIALIZED (
 		SELECT bs.series_id, COUNT(*) AS books, MAX(v.added_at) AS newest
 		FROM visible v CROSS JOIN book_series bs ON bs.book_id = v.id
@@ -103,11 +139,6 @@ func shelfCards(ctx context.Context, tx *sql.Tx, q ShelfQuery) ([]Card, error) {
 	), cards AS (
 		SELECT 's:' || s.id AS card_id, s.id AS series_id, s.name, g.books, '' AS book_id, `+seriesKey+` AS sort_key
 		FROM long_series g JOIN series s ON s.id = g.series_id
-		UNION ALL
-		SELECT 'b:' || v.id, '', '', 1, v.id, v.book_key FROM visible v
-		WHERE v.id NOT IN (
-			SELECT bs.book_id FROM long_series g CROSS JOIN book_series bs ON bs.series_id = g.series_id
-		)
 	)
 	SELECT card_id, series_id, name, books, book_id FROM cards`+where+`
 	ORDER BY `+ordering+` LIMIT (? + 1)`, append(args, q.Limit)...)
@@ -139,15 +170,6 @@ func shelfCursor(ctx context.Context, tx *sql.Tx, q ShelfQuery) (string, error) 
 	var err error
 
 	switch kind {
-	case "b":
-		column := "sort_title"
-
-		if q.Order == "added" {
-			column = "added_at"
-		}
-
-		// A book keeps its sort value even after it is hidden or joins a series.
-		err = tx.QueryRowContext(ctx, "SELECT "+column+" FROM books WHERE id = ?", id).Scan(&key)
 	case "s":
 		if q.Order == "added" {
 			// A series has an added date only when it still has a visible book in this view.
@@ -255,4 +277,117 @@ func fillShelfBooks(ctx context.Context, tx *sql.Tx, libraryID string, cards []C
 	}
 
 	return nil
+}
+
+func readShelfPlace(ctx context.Context, tx *sql.Tx, q ShelfQuery) (*ShelfPlace, error) {
+	var place ShelfPlace
+	var parentID, parentName sql.NullString
+	err := tx.QueryRowContext(ctx, `SELECT d.id, d.name, p.id, p.name, s.library_id
+		FROM library_folders d JOIN sources s ON s.id = d.source_id JOIN libraries l ON l.id = s.library_id
+		LEFT JOIN library_folders p ON p.id = d.parent_id
+		WHERE d.id = ? AND l.removed_at IS NULL AND (? = '' OR s.library_id = ?)`,
+		q.FolderID, q.LibraryID, q.LibraryID).Scan(&place.ID, &place.Name, &parentID, &parentName, &place.LibraryID)
+
+	if err != nil {
+		return nil, mustExist(err, "folder", q.FolderID)
+	}
+
+	if parentID.Valid {
+		place.Parent = &struct {
+			ID   string `json:"id"`
+			Name string `json:"name"`
+		}{parentID.String, parentName.String}
+	}
+
+	return &place, nil
+}
+
+func folderCards(ctx context.Context, tx *sql.Tx, q ShelfQuery) ([]Card, error) {
+	ordering := "kind, no_number, number, sort_name COLLATE NOCASE, card_id"
+
+	if q.Order == "added" {
+		ordering = "newest DESC, card_id DESC"
+	}
+
+	// Each subtree row carries the card's folder id and the first child on the way to a book.
+	// When opening one folder, "inside" limits the book lookup to files in that part of the library.
+	// Ranking picks a cover from direct books first, then follows the sorted folders below them.
+	rows, err := tx.QueryContext(ctx, `WITH RECURSIVE
+		children AS MATERIALIZED (
+			SELECT d.id, d.name, d.sort_name, d.series_id FROM library_folders d
+			JOIN sources s ON s.id = d.source_id JOIN libraries l ON l.id = s.library_id
+			WHERE d.parent_id IS NULLIF(?1, '') AND l.removed_at IS NULL AND (?2 = '' OR l.id = ?2)
+		), subtree(card, folder, branch, route) AS (
+			SELECT id, id, NULL, '' FROM children
+			UNION ALL
+			SELECT t.card, d.id, COALESCE(t.branch, d.id), t.route || lower(d.sort_name) || char(1) || d.id || char(1)
+			FROM subtree t JOIN library_folders d ON d.parent_id = t.folder
+		), inside AS (
+			SELECT folder FROM subtree WHERE ?1 <> ''
+			UNION ALL
+			SELECT ?1 WHERE ?1 <> ''
+		), visible AS MATERIALIZED (
+			SELECT b.id, b.added_at, b.sort_title, b.cover_key, f.folder_id
+			FROM books b LEFT JOIN files f ON f.id = `+bookFileID+`
+			WHERE `+visibleBook+` AND (?2 = '' OR b.library_id = ?2)
+			AND (?1 = '' OR b.id IN (
+			SELECT e.book_id FROM inside i JOIN files local ON local.folder_id = i.folder
+			JOIN edition_files ef ON ef.file_id = local.id JOIN editions e ON e.id = ef.edition_id
+			))
+		), ranked_books AS (
+			SELECT t.card, v.id, ROW_NUMBER() OVER (
+			PARTITION BY t.card ORDER BY (COALESCE(v.cover_key, '') = ''), t.route,
+			bs.position IS NULL, bs.position, v.sort_title COLLATE NOCASE, v.id
+			) AS rank
+			FROM subtree t JOIN visible v ON v.folder_id = t.folder
+			JOIN library_folders d ON d.id = t.folder
+			LEFT JOIN book_series bs ON bs.book_id = v.id AND bs.series_id = d.series_id
+		), totals AS (
+			SELECT t.card, COUNT(*) AS books, COUNT(DISTINCT t.branch) AS folders, MAX(v.added_at) AS newest
+			FROM subtree t JOIN visible v ON v.folder_id = t.folder GROUP BY t.card
+		), cards AS (
+			SELECT CASE WHEN a.books = 1 THEN 'b:' || v.id ELSE 'f:' || d.id END AS card_id,
+			CASE WHEN a.books = 1 THEN '' ELSE d.id END AS folder_id, d.name, a.folders, d.series_id,
+			a.books, v.id AS book_id, a.newest,
+			CASE WHEN a.books = 1 THEN 1 ELSE 0 END AS kind,
+			CASE WHEN a.books = 1 THEN bs.position IS NULL ELSE 0 END AS no_number,
+			CASE WHEN a.books = 1 THEN bs.position ELSE 0 END AS number,
+			CASE WHEN a.books = 1 THEN v.sort_title ELSE d.sort_name END AS sort_name
+			FROM children d JOIN totals a ON a.card = d.id JOIN ranked_books r ON r.card = d.id AND r.rank = 1
+			JOIN visible v ON v.id = r.id
+			LEFT JOIN library_folders parent ON parent.id = NULLIF(?1, '')
+			LEFT JOIN book_series bs ON bs.book_id = v.id AND bs.series_id = parent.series_id
+			UNION ALL
+			SELECT 'b:' || v.id, '', '', 0, NULL, 1, v.id, v.added_at, 1, bs.position IS NULL, bs.position, v.sort_title
+			FROM visible v LEFT JOIN library_folders d ON d.id = v.folder_id
+			LEFT JOIN book_series bs ON bs.book_id = v.id AND bs.series_id = d.series_id
+			WHERE v.folder_id IS NULLIF(?1, '')
+		), ordered AS MATERIALIZED (
+			SELECT *, ROW_NUMBER() OVER (ORDER BY `+ordering+`) AS place FROM cards
+		), cursor AS (
+			SELECT CASE WHEN ?3 = '' THEN 0 ELSE (SELECT place FROM ordered WHERE card_id = ?3) END AS place
+		)
+		SELECT card_id, folder_id, name, folders, series_id, books, book_id, 0 AS bad_cursor, ordered.place
+		FROM ordered, cursor WHERE ordered.place > cursor.place
+		UNION ALL
+		SELECT '', '', '', 0, NULL, 0, '', 1, 0 FROM cursor WHERE place IS NULL
+		ORDER BY 9 LIMIT (?4 + 1)`, q.FolderID, q.LibraryID, q.After, q.Limit)
+
+	return readRows(rows, err, func(row scanner) (Card, error) {
+		var card Card
+		var folder ShelfFolder
+		var badCursor bool
+		var place int
+		err := row.Scan(&card.ID, &folder.ID, &folder.Name, &folder.Folders, &folder.Series, &card.Books, &card.Book.ID, &badCursor, &place)
+
+		if err == nil && badCursor {
+			return Card{}, ErrCursor
+		}
+
+		if folder.ID != "" {
+			card.Folder = &folder
+		}
+
+		return card, err
+	})
 }

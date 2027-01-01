@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/7DedSins/Almagest/server/internal/format"
@@ -14,6 +15,7 @@ import (
 // LibrarySetting is a library as the settings file describes it.
 type LibrarySetting struct {
 	ID, Name string
+	SortBy   string
 	Kind     format.Kind
 	Sources  []SourceSetting
 }
@@ -26,7 +28,7 @@ type SourceSetting struct {
 // ApplySettings brings the libraries from the settings file into the catalog, all of them or none. It adds and updates. A library that is not
 // in the list any more stays as it is: a line that somebody deleted by mistake must not cost books or reading places.
 func (c *Catalog) ApplySettings(ctx context.Context, libraries []LibrarySetting) error {
-	return c.inTx(ctx, false, func(tx *sql.Tx) error {
+	err := c.inTx(ctx, false, func(tx *sql.Tx) error {
 		for _, library := range libraries {
 			if err := applyLibrarySetting(ctx, tx, library); err != nil {
 				return err
@@ -41,6 +43,26 @@ func (c *Catalog) ApplySettings(ctx context.Context, libraries []LibrarySetting)
 
 		return nil
 	})
+
+	if err != nil {
+		return err
+	}
+
+	// A browser sort change may have stopped between batches before a restart.
+	rows, err := c.db.QueryContext(ctx, "SELECT key FROM catalog_settings WHERE key GLOB 'tidy_library:*'")
+	keys, err := readRows(rows, err, scanString)
+
+	if err != nil {
+		return err
+	}
+
+	for _, key := range keys {
+		if err := c.finishSortChange(ctx, strings.TrimPrefix(key, "tidy_library:")); err != nil {
+			return err
+		}
+	}
+
+	return nil
 }
 
 func applyLibrarySetting(ctx context.Context, tx *sql.Tx, library LibrarySetting) error {
@@ -48,12 +70,19 @@ func applyLibrarySetting(ctx context.Context, tx *sql.Tx, library LibrarySetting
 		return errors.New("a library needs an id, a name and kind EBOOK or AUDIOBOOK")
 	}
 
+	sortBy := strings.ToUpper(library.SortBy)
+
+	if sortBy == "" {
+		sortBy = "FOLDERS"
+	}
+
 	var oldKind format.Kind
-	err := tx.QueryRowContext(ctx, "SELECT kind FROM libraries WHERE id = ?", library.ID).Scan(&oldKind)
+	var oldSort string
+	err := tx.QueryRowContext(ctx, "SELECT kind, sort_by FROM libraries WHERE id = ?", library.ID).Scan(&oldKind, &oldSort)
 
 	if err == sql.ErrNoRows {
-		_, err := tx.ExecContext(ctx, "INSERT INTO libraries (id, name, kind, created_at) VALUES (?, ?, ?, ?)",
-			library.ID, library.Name, library.Kind, saveTime(time.Now()))
+		_, err := tx.ExecContext(ctx, "INSERT INTO libraries (id, name, kind, created_at, sort_by) VALUES (?, ?, ?, ?, ?)",
+			library.ID, library.Name, library.Kind, saveTime(time.Now()), sortBy)
 
 		return err
 	}
@@ -79,9 +108,13 @@ func applyLibrarySetting(ctx context.Context, tx *sql.Tx, library LibrarySetting
 		}
 	}
 
-	_, err = tx.ExecContext(ctx, "UPDATE libraries SET name = ?, kind = ?, managed_by = 'FILE', removed_at = NULL WHERE id = ?", library.Name, library.Kind, library.ID)
+	_, err = tx.ExecContext(ctx, "UPDATE libraries SET name = ?, kind = ?, sort_by = ?, managed_by = 'FILE', removed_at = NULL WHERE id = ?", library.Name, library.Kind, sortBy, library.ID)
 
-	return err
+	if err != nil || oldSort == sortBy {
+		return err
+	}
+
+	return markSortChange(ctx, tx, library.ID, sortBy)
 }
 
 func applySourceSetting(ctx context.Context, tx *sql.Tx, libraryID string, source SourceSetting) error {
@@ -114,5 +147,33 @@ func applySourceSetting(ctx context.Context, tx *sql.Tx, libraryID string, sourc
 			source.Path, string(settings), source.ID)
 	}
 
+	return err
+}
+
+// The marker stays until every batch finishes. Saving the same setting again can resume an interrupted change.
+func markSortChange(ctx context.Context, tx *sql.Tx, id, sortBy string) error {
+	_, err := tx.ExecContext(ctx, `INSERT INTO catalog_settings (key, value) VALUES (?, ?)
+		ON CONFLICT (key) DO UPDATE SET value = excluded.value`, "tidy_library:"+id, sortBy)
+	return err
+}
+
+func (c *Catalog) finishSortChange(ctx context.Context, id string) error {
+	key := "tidy_library:" + id
+	var value string
+	err := c.db.QueryRowContext(ctx, "SELECT value FROM catalog_settings WHERE key = ?", key).Scan(&value)
+
+	if err == sql.ErrNoRows {
+		return nil
+	}
+
+	if err != nil {
+		return err
+	}
+
+	if err := c.tidyLibrary(ctx, id); err != nil {
+		return err
+	}
+
+	_, err = c.db.ExecContext(ctx, "DELETE FROM catalog_settings WHERE key = ? AND value = ?", key, value)
 	return err
 }

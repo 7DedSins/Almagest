@@ -589,7 +589,7 @@ paths:
   /api/v1/libraries/{id}:
     patch:
       operationId: renameLibrary
-      summary: Give a library another name
+      summary: Change a browser library
       tags: [Manage]
       x-almagest-access: Owner
       parameters:
@@ -600,12 +600,14 @@ paths:
           application/json:
             schema:
               type: object
-              required: [name]
+              minProperties: 1
               properties:
                 name: {type: string, maxLength: 100}
+                sortBy: {type: string, enum: [folders, books]}
+            example: {sortBy: books}
       responses:
         "200":
-          description: The library with its new name.
+          description: The library with its saved settings.
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Library'}
@@ -761,12 +763,14 @@ paths:
     get:
       operationId: listShelf
       summary: List shelf cards
-      description: A card shows a series with at least two visible books or a book that stands alone. Pass the id of a card as after to read the cards that follow it.
+      description: The series view shows series with at least two visible books. The folders view shows folders and books. Pass the id of a card as after to read the cards that follow it.
       tags: [Library]
       x-almagest-access: Look
       parameters:
         - {name: library, in: query, description: Only this library., schema: {type: string}}
-        - {name: order, in: query, description: "By title or series name by default. added puts the newest first.", schema: {type: string, enum: [title, added]}}
+        - {name: view, in: query, schema: {type: string, enum: [folders, series], default: series}}
+        - {name: folder, in: query, description: "Open this folder in the folders view. Omit it to see the library roots.", schema: {type: string}}
+        - {name: order, in: query, description: "Folders come first in the folders view, followed by books in volume and title order. The added order puts the newest first.", schema: {type: string, enum: [title, added]}}
         - {name: after, in: query, description: The id of a card. Use the value of next from the page before., schema: {type: string}}
         - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 50}}
       responses:
@@ -779,11 +783,17 @@ paths:
                 items:
                   - id: "s:series_demo"
                     series: {id: series_demo, name: "Orchard Tales"}
+                    folder: null
                     books: 2
                     book: {id: book_demo, libraryId: lib_demo, title: "The Glass Orchard", subtitle: "", authors: [{id: author_demo, name: "Mira Vale"}], series: [{id: series_demo, name: "Orchard Tales", number: "1"}], cover: null, formats: [EPUB], addedAt: "2026-01-02T03:04:05Z", missing: false}
                 next: null
+                place: null
                 sources: [{id: src_demo, libraryId: lib_demo, state: OK, lastGoodScanAt: "2026-01-02T03:04:05Z"}]
-        "400": {$ref: '#/components/responses/BadQuery'}
+        "400":
+          description: A query value or cursor is invalid, or folder was supplied outside the folders view.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Problem'}
         "401": {$ref: '#/components/responses/Unauthorized'}
         "403": {$ref: '#/components/responses/Refused'}
         "404": {$ref: '#/components/responses/NotFound'}
@@ -812,7 +822,7 @@ paths:
       summary: Set the series of a book
       description: |-
         Send one of three things. A series puts the book into it, and no scan changes that again. series null takes the book out of
-        every series. seriesFromFile true forgets both, and the next scan reads the series from the file. The file itself is never changed.
+        every series. seriesFromFile true forgets both, and restores the automatic series from the saved file metadata and folder immediately. The read version stays the same.
       tags: [Library]
       x-almagest-access: Owner
       parameters:
@@ -1960,13 +1970,15 @@ components:
         detail: {type: string, description: Why the state is not OK. Included for owner sessions and ordinary app tokens.}
     Library:
       type: object
-      required: [id, name, kind, books, editable, sources]
+      required: [id, name, kind, books, sortBy, unread, editable, sources]
       properties:
         id: {type: string}
         name: {type: string}
         kind: {type: string, enum: [EBOOK, AUDIOBOOK]}
         books: {type: integer}
-        editable: {type: boolean, description: "Whether you may rename and remove it here. False when the library is in the settings file of the server, and for everybody but the owner."}
+        sortBy: {type: string, enum: [folders, books]}
+        unread: {type: integer, minimum: 0, description: "Present files that the current reader still needs to open."}
+        editable: {type: boolean, description: "Whether you may change and remove it here. False when the library is in the settings file of the server, and for everybody but the owner."}
         sources: {type: array, items: {$ref: '#/components/schemas/Source'}}
     FolderList:
       type: object
@@ -1992,23 +2004,52 @@ components:
         sources: {type: array, items: {$ref: '#/components/schemas/Source'}}
     ShelfCard:
       type: object
-      required: [id, series, books, book]
+      required: [id, series, folder, books, book]
       properties:
-        id: {type: string, description: "Starts with s: for a series or b: for a book."}
+        id: {type: string, description: "Starts with s: for a series, f: for a folder or b: for a book."}
         series:
           nullable: true
-          description: "null when the book stands alone."
+          description: "Null outside series cards."
           allOf:
             - {$ref: '#/components/schemas/Named'}
+        folder:
+          nullable: true
+          allOf:
+            - {$ref: '#/components/schemas/ShelfFolder'}
         books: {type: integer, minimum: 1, description: The number of visible books on this card.}
         book: {$ref: '#/components/schemas/BookSummary'}
     ShelfPage:
       type: object
-      required: [items, next, sources]
+      required: [items, next, place, sources]
       properties:
         items: {type: array, items: {$ref: '#/components/schemas/ShelfCard'}}
         next: {type: string, nullable: true}
+        place:
+          nullable: true
+          allOf:
+            - {$ref: '#/components/schemas/ShelfPlace'}
         sources: {type: array, items: {$ref: '#/components/schemas/Source'}}
+    ShelfFolder:
+      type: object
+      required: [id, name, folders, series]
+      properties:
+        id: {type: string}
+        name: {type: string}
+        folders: {type: integer, minimum: 0, description: "Direct child folders with visible books."}
+        series: {type: string, nullable: true}
+      example: {id: folder_demo, name: "Orchard Tales", folders: 1, series: series_demo}
+    ShelfPlace:
+      type: object
+      required: [id, name, parent, libraryId]
+      properties:
+        id: {type: string}
+        name: {type: string}
+        parent:
+          nullable: true
+          allOf:
+            - {$ref: '#/components/schemas/Named'}
+        libraryId: {type: string}
+      example: {id: folder_demo, name: "Orchard Tales", parent: {id: parent_demo, name: "Novels"}, libraryId: lib_demo}
     GroupPage:
       type: object
       required: [items, next, sources]

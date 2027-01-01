@@ -234,7 +234,6 @@ func TestSaveContentRefusals(t *testing.T) {
 		"another tag":  {file.ID, "old tag", good, store.ErrChanged},
 		"unknown file": {"nothing", "tag", good, store.ErrNotFound},
 		"no version":   {file.ID, "tag", store.FileContent{Book: good.Book}, nil},
-		"no title":     {file.ID, "tag", store.FileContent{Version: 1}, nil},
 	} {
 		err := c.SaveContent(t.Context(), row.id, row.tag, row.content)
 

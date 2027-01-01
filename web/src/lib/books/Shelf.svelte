@@ -6,35 +6,38 @@
 	import { count } from '#lib/ui/words.js';
 	import Cover from './Cover.svelte';
 
-	let { cards }: { cards: ShelfCard[] } = $props();
+	let { cards, folderHref }: { cards: ShelfCard[]; folderHref?: (id?: string) => string } = $props();
 
 	// A series looks like a book with the name of the series.
-	const entries = $derived(cards.map(({ id, book, series, books }) => ({
+	const entries = $derived(cards.map(({ id, book, series, folder, books }) => ({
 		id,
-		book: series ? { ...book, title: series.name } : book,
+		book: folder || series ? { ...book, title: (folder ?? series)?.name ?? book.title } : book,
+		folder,
 		series,
 		books,
 		authors: book.authors.map(({ name }) => name).join(', '),
 		firstSeries: book.series[0],
-		href: resolve('/') + (series ? 'series/' + encodeURIComponent(series.id) : 'book/' + encodeURIComponent(book.id))
+		href: folder
+			? folderHref?.(folder.id) ?? resolve('/books') + '?view=folders&folder=' + encodeURIComponent(folder.id)
+			: resolve('/') + (series ? 'series/' + encodeURIComponent(series.id) : 'book/' + encodeURIComponent(book.id))
 	})));
 </script>
 
 <ul role="list">
-	{#each entries as { id, book, series, books, authors, firstSeries, href } (id)}
+	{#each entries as { id, book, series, folder, books, authors, firstSeries, href } (id)}
 		<li>
 			<a {href}>
-				<div class={['art', series && 'stack']} style:--cover={coverColour(book.cover)}>
+				<div class={['art', (series || folder) && 'stack']} style:--cover={coverColour(book.cover)}>
 					<Cover {book} sizes="(min-width: 37.5em) 10rem, 8rem" />
 				</div>
 				<strong>{book.title}</strong>
 				<span class="line">{authors}</span>
-				{#if series}
+				{#if series || folder}
 					<span class="note"><Icon name="layers" /> {count(books, 'book')}</span>
 				{:else if firstSeries}
 					<span class="line series">{firstSeries.name} {firstSeries.number}</span>
 				{/if}
-				{#if !series && book.missing}
+				{#if !series && !folder && book.missing}
 					<span class="note"><Icon name="triangle-alert" /> File not found</span>
 				{/if}
 			</a>

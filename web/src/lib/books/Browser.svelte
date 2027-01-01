@@ -18,38 +18,44 @@
 
 	let { library }: { library?: Library } = $props();
 
-	type View = 'series' | 'books';
+	type View = 'folders' | 'series' | 'books';
 	type Order = 'title' | 'added';
 
-	const choices = [{ value: 'series', label: 'Series' }, { value: 'books', label: 'Books' }] as const;
+	const choices = [{ value: 'folders', label: 'Folders' }, { value: 'series', label: 'Series' }, { value: 'books', label: 'Books' }] as const;
 	const preferred = readPreference();
 
 	// The last choice in this browser. It counts only when the address says nothing.
 	function readPreference(): View {
 		try {
-			return localStorage.getItem('almagest-view') === 'books' ? 'books' : 'series';
+			const saved = localStorage.getItem('almagest-view');
+			return saved === 'books' || saved === 'series' ? saved : 'folders';
 		} catch {
-			return 'series';
+			return 'folders';
 		}
 	}
 
 	const requestedView = $derived(page.url.searchParams.get('view'));
-	const view = $derived<View>(requestedView === 'books' || requestedView === 'series' ? requestedView : preferred);
+	const view = $derived<View>(requestedView === 'books' || requestedView === 'series' || requestedView === 'folders' ? requestedView : preferred);
+	const folder = $derived(view === 'folders' ? page.url.searchParams.get('folder') ?? undefined : undefined);
 	const order = $derived<Order>(page.url.searchParams.get('order') === 'added' ? 'added' : 'title');
 	const path = $derived(library ? resolve('/library/[id]', { id: library.id }) : resolve('/books'));
 	const list = $derived(library ? [library] : libraries.list);
 	const books = $derived(list?.reduce((total, entry) => total + entry.books, 0));
 
 	// The choice stands in the address, so going back and a bookmark both work.
-	async function choose(nextView: View, nextOrder: Order) {
+	async function choose(nextView: View, nextOrder: Order, nextFolder?: string) {
 		const query = new URLSearchParams();
 
-		if (nextView === 'books' || nextView !== preferred) {
+		if (nextView !== preferred || nextFolder) {
 			query.set('view', nextView);
 		}
 
 		if (nextOrder === 'added') {
 			query.set('order', 'added');
+		}
+
+		if (nextFolder) {
+			query.set('folder', nextFolder);
 		}
 
 		await goto(query.size ? path + '?' + query.toString() : path, { reset: false });
@@ -70,20 +76,31 @@
 		const id = library?.id;
 		const sort = order;
 		const show = view;
+		const inside = folder;
 
 		return async ({ after, limit, signal }) => {
 			const query = { library: id, order: sort, after, limit };
 
-			if (show === 'series') {
-				return ask('listShelf', { query }, signal);
+			if (show !== 'books') {
+				return ask('listShelf', { query: { ...query, view: show, folder: inside } }, signal);
 			}
 
 			const result = await ask('listBooks', { query }, signal);
 
-			return { ...result, items: result.items.map((book) => ({ id: book.id, series: null, books: 1, book })) };
+			return { ...result, items: result.items.map((book) => ({ id: book.id, series: null, folder: null, books: 1, book })) };
 		};
 	});
-	const address = $derived(path + '?view=' + view + '&order=' + order);
+	function folderHref(id?: string): string {
+		const query = new URLSearchParams({ view: 'folders', order });
+
+		if (id) {
+			query.set('folder', id);
+		}
+
+		return path + '?' + query.toString();
+	}
+
+	const address = $derived(path + '?view=' + view + '&order=' + order + (folder ? '&folder=' + encodeURIComponent(folder) : ''));
 </script>
 
 <Page title={library?.name ?? 'Library'}>
@@ -134,14 +151,14 @@
 
 			<label class="sort">
 				Sort by
-				<select value={order} onchange={(event) => choose(view, event.currentTarget.value === 'added' ? 'added' : 'title')}>
+				<select value={order} onchange={(event) => choose(view, event.currentTarget.value === 'added' ? 'added' : 'title', folder)}>
 					<option value="title">Title</option>
 					<option value="added">Newest first</option>
 				</select>
 			</label>
 		</div>
 
-		<ShelfList {address} {question}>
+		<ShelfList {address} {question} {folderHref}>
 			{#snippet empty()}
 				{#if list}
 					<FirstSteps libraries={list} onchange={() => libraries.refresh()} />

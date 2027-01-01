@@ -36,7 +36,7 @@ Only the file can have these:
 
 | In the file | Meaning |
 |---|---|
-| `libraries` | Your libraries, each with `id`, `kind` and `folders`. `name` is what people see. `text_files: true` also lists `.txt`, `.md` and `.html` |
+| `libraries` | Your libraries, each with `id`, `kind` and `folders`. `name` is what people see. `text_files: true` also lists `.txt`, `.md` and `.html`. `sort_by: books` sorts by the series written inside the books. Without it, the folders are the series |
 | `library_roots` | Folders below which you can make libraries in the web page, without this file. Default `/library` |
 | `storages` | [Cloud and network drives](cloud-drives.md), by name, with `speed` (`slow` or `fast`), `type` and `scan` |
 | `scan` | When to scan by itself: `off`, `every 6h` or `daily 02:00`. Default `off` |

@@ -34,7 +34,7 @@
 		const number = kind === 'series' && book.series.find((entry) => entry.id === id)?.number;
 		const series = kind === 'author' ? book.series : number ? [{ id, name: 'Book', number }] : [];
 
-		return { id: book.id, series: null, books: 1, book: { ...book, series } };
+		return { id: book.id, series: null, folder: null, books: 1, book: { ...book, series } };
 	}));
 </script>
 

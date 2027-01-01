@@ -5,16 +5,18 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+
+	"github.com/7DedSins/Almagest/server/internal/names"
 )
 
 // This file knows which files were opened already. A file that nobody has opened yet, or that changed since then, is called unread. So a scan can stop
 // at any moment, and the next one goes on with the files that are left.
 
-// unreadFiles is the end of both questions below. ?1 is the id of the source, and ?2 is a JSON text such as {"EPUB":1,"PDF":1}.
+// ?2 is a JSON text such as {"EPUB":1,"PDF":1}. ?1 is the source or library filter.
 // json_each makes a small table from it, here with the two rows EPUB 1 and PDF 1. A format that is not in it has no reader, so its files are left out.
 // COALESCE gives 0 for a file that was never opened, and 0 is smaller than every number of a reader.
-const unreadFiles = ` FROM files f JOIN json_each(?2) AS reader ON reader.key = f.format
-	WHERE f.source_id = ?1 AND f.presence = 'PRESENT' AND COALESCE(f.read_version, 0) < reader.value`
+const unreadJoin = ` JOIN json_each(?2) AS reader ON reader.key = f.format`
+const unreadWhere = ` WHERE f.presence = 'PRESENT' AND COALESCE(f.read_version, 0) < reader.value`
 
 // CountUnread counts the files that wait to be opened.
 // versions gives the number of the newest reader for each format, for example {"EPUB": 1, "PDF": 1}.
@@ -31,7 +33,7 @@ func (c *Catalog) CountUnread(ctx context.Context, sourceID string, versions map
 			return err
 		}
 
-		return tx.QueryRowContext(ctx, "SELECT COUNT(*)"+unreadFiles, sourceID, string(data)).Scan(&count)
+		return tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM files f"+unreadJoin+unreadWhere+" AND f.source_id = ?1", sourceID, string(data)).Scan(&count)
 	})
 
 	return count, err
@@ -50,17 +52,52 @@ func (c *Catalog) Unread(ctx context.Context, sourceID string, versions map[stri
 	}
 
 	return readFor(ctx, c, "sources", "source", sourceID,
-		"SELECT "+fileColumns+unreadFiles+" AND f.path > ?3 ORDER BY f.path LIMIT ?4",
+		"SELECT "+fileColumns+" FROM files f"+unreadJoin+unreadWhere+" AND f.source_id = ?1 AND f.path > ?3 ORDER BY f.path LIMIT ?4",
 		func(row scanner) (File, error) {
 			return scanFile(row)
 		}, string(data), EncodePath(after), limit)
+}
+
+// LibraryUnread counts the same unread files as the scanner, grouped by library.
+func (c *Catalog) LibraryUnread(ctx context.Context, libraryID string, versions map[string]int) (map[string]int, error) {
+	data, err := json.Marshal(versions)
+
+	if err != nil {
+		return nil, err
+	}
+
+	rows, err := c.db.QueryContext(ctx, `SELECT s.library_id, COUNT(*) FROM files f JOIN sources s ON s.id = f.source_id`+unreadJoin+unreadWhere+`
+		AND (?1 = '' OR s.library_id = ?1)
+		GROUP BY s.library_id`, libraryID, string(data))
+	type count struct {
+		id    string
+		files int
+	}
+
+	counts, err := readRows(rows, err, func(row scanner) (count, error) {
+		var item count
+		err := row.Scan(&item.id, &item.files)
+		return item, err
+	})
+
+	if err != nil {
+		return nil, err
+	}
+
+	result := make(map[string]int, len(counts))
+
+	for _, item := range counts {
+		result[item.id] = item.files
+	}
+
+	return result, nil
 }
 
 // FileContent is what a reader found in a file.
 type FileContent struct {
 	Version   int    // The number of the reader, at least 1.
 	Problem   string // Why the file cannot be read, for people. "" when it is fine.
-	Book      Book   // What the reader found. Only the descriptive fields are used, and Title must not be empty.
+	Book      Book   // What the reader found. Only the descriptive fields are used. An empty title is kept as empty in the file metadata.
 	BookRead  bool   // The reader learned something about the book itself, although there is a Problem. A protected book has a readable title.
 	QuickHash string // From bookfile.QuickHash. "" when there is none.
 	PageCount int    // 0 when not known.
@@ -71,12 +108,6 @@ type FileContent struct {
 func (c *Catalog) SaveContent(ctx context.Context, fileID, tag string, content FileContent) error {
 	if content.Version < 1 {
 		return errors.New("a reader version must be at least 1")
-	}
-
-	values, err := bookValues(content.Book)
-
-	if err != nil {
-		return err
 	}
 
 	return c.inTx(ctx, false, func(tx *sql.Tx) error {
@@ -108,6 +139,28 @@ func (c *Catalog) SaveContent(ctx context.Context, fileID, tag string, content F
 				// From here on, this is the old file at its new place. It has a book, so no new one is made.
 				file.id, file.edition = old.id, old.edition
 			}
+		}
+
+		display := content.Book
+
+		if display.Title == "" {
+			fileName, err := displayPath(file.savedPath)
+
+			if err != nil {
+				return err
+			}
+
+			display.Title = names.Title("", fileName)
+
+			if display.Title == "" {
+				display.Title = fileName
+			}
+		}
+
+		values, err := bookValues(display)
+
+		if err != nil {
+			return err
 		}
 
 		switch {
@@ -151,6 +204,10 @@ func (c *Catalog) SaveContent(ctx context.Context, fileID, tag string, content F
 		_, err = tx.ExecContext(ctx, "UPDATE files SET read_version = ?, meta_error = ?, quick_hash = ? WHERE id = ?",
 			content.Version, saveText(cleanText(content.Problem)), saveText(content.QuickHash), file.id)
 
-		return err
+		if err != nil {
+			return err
+		}
+
+		return tidyLinkedFile(ctx, tx, file.id)
 	})
 }

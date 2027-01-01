@@ -186,6 +186,11 @@ func serve() (err error) {
 
 	go func() {
 		defer close(scansDone)
+
+		if err := catalog.TidyAll(scanCtx); err != nil && scanCtx.Err() == nil {
+			logger.Error("The catalog could not be tidied.")
+		}
+
 		libraries.RunTimetable(scanCtx, logger)
 	}()
 

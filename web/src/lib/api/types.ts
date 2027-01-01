@@ -173,7 +173,9 @@ export type Library = {
 	id: string;
 	kind: 'EBOOK' | 'AUDIOBOOK';
 	name: string;
+	sortBy: 'folders' | 'books';
 	sources: Array<Source>;
+	unread: number;
 };
 
 export type Named = {
@@ -249,14 +251,30 @@ export type ServerInfo = {
 export type ShelfCard = {
 	book: BookSummary;
 	books: number;
+	folder: ShelfFolder | null;
 	id: string;
 	series: Named | null;
+};
+
+export type ShelfFolder = {
+	folders: number;
+	id: string;
+	name: string;
+	series: string | null;
 };
 
 export type ShelfPage = {
 	items: Array<ShelfCard>;
 	next: string | null;
+	place: ShelfPlace | null;
 	sources: Array<Source>;
+};
+
+export type ShelfPlace = {
+	id: string;
+	libraryId: string;
+	name: string;
+	parent: Named | null;
 };
 
 export type SignIn = {
@@ -410,7 +428,8 @@ export type Operations = {
 	removeLibrary: { path: { id: string }; answer: undefined };
 	getLibrary: { path: { id: string }; answer: Library };
 	renameLibrary: { path: { id: string }; body: {
-		name: string;
+		name?: string;
+		sortBy?: 'folders' | 'books';
 	}; answer: Library };
 	listScans: { answer: {
 		items: Array<ScanRun>;
@@ -430,7 +449,7 @@ export type Operations = {
 	}; answer: SearchResult };
 	listSeries: { query?: { library?: string; after?: string; limit?: number }; answer: GroupPage };
 	getServer: { answer: ServerInfo };
-	listShelf: { query?: { library?: string; order?: 'title' | 'added'; after?: string; limit?: number }; answer: ShelfPage };
+	listShelf: { query?: { library?: string; view?: 'folders' | 'series'; folder?: string; order?: 'title' | 'added'; after?: string; limit?: number }; answer: ShelfPage };
 	listUsers: { answer: {
 		items: Array<Account>;
 	} };

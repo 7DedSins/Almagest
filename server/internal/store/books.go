@@ -133,6 +133,16 @@ func (c *Catalog) AddBook(ctx context.Context, b Book) (Book, error) {
 			return err
 		}
 
+		if err := tidyBookAndFolder(ctx, tx, saved.ID); err != nil {
+			return err
+		}
+
+		saved, err = scanBook(tx.QueryRowContext(ctx, "SELECT "+bookColumns+" FROM books WHERE id = ?", saved.ID))
+
+		if err != nil {
+			return err
+		}
+
 		return readBookLists(ctx, tx, &saved)
 	})
 
@@ -178,21 +188,27 @@ func (c *Catalog) UpdateBook(ctx context.Context, b Book) error {
 	}
 
 	return c.inTx(ctx, false, func(tx *sql.Tx) error {
-		return updateBook(ctx, tx, b.ID, values, b)
+		if err := updateBook(ctx, tx, b.ID, values, b); err != nil {
+			return err
+		}
+
+		return tidyBookAndFolder(ctx, tx, b.ID)
 	})
 }
 
 // updateBook writes the columns and lists in the caller's transaction. A lock keeps the saved value of its field.
 func updateBook(ctx context.Context, tx *sql.Tx, bookID string, values []any, lists Book) error {
-	// columns has the same order as bookValues.
-	columns := []string{"title", "sort_title", "identifiers", "subtitle", "description", "language", "publisher", "published"}
+	if err := saveBookLists(ctx, tx, bookID, lists); err != nil {
+		return err
+	}
+
+	// The title and sort title come from tidyBook. The remaining values start at slot 2.
+	values = values[2:]
+	columns := []string{"identifiers", "subtitle", "description", "language", "publisher", "published"}
 	changes := make([]string, len(columns))
 
 	for i, column := range columns {
-		// For "title" this makes: title = CASE WHEN instr(' ' || locked_fields || ' ', ' title ') > 0 THEN title ELSE ? END
-		// instr finds a text inside another and gives 0 when it is not there. With the spaces around it, a lock on
-		// "sort_title" is not taken for one on "title". SQLite looks at the lock and writes in one step, so an edit
-		// that the owner saves at the same moment is not lost.
+		// For "publisher", instr finds the whole word in " title publisher " and keeps the saved value.
 		changes[i] = fmt.Sprintf("%[1]s = CASE WHEN instr(' ' || locked_fields || ' ', ' %[1]s ') > 0 THEN %[1]s ELSE ? END", column)
 	}
 
@@ -206,7 +222,7 @@ func updateBook(ctx context.Context, tx *sql.Tx, bookID string, values []any, li
 		return err
 	}
 
-	return saveBookLists(ctx, tx, bookID, lists)
+	return nil
 }
 
 // AddEdition gives a book another form, for example "PDF" beside its EPUB. LinkFile then adds the files.
@@ -252,10 +268,10 @@ func (c *Catalog) LinkFile(ctx context.Context, editionID, fileID string, positi
 	}
 
 	return c.inTx(ctx, false, func(tx *sql.Tx) error {
-		var editionLibrary, fileLibrary string
+		var editionLibrary, fileLibrary, bookID string
 		// The database itself does not check that both are in the same library. The edition gets its library from its book.
-		err := tx.QueryRowContext(ctx, `SELECT b.library_id FROM editions e JOIN books b ON b.id = e.book_id
-			WHERE e.id = ?`, editionID).Scan(&editionLibrary)
+		err := tx.QueryRowContext(ctx, `SELECT b.library_id, b.id FROM editions e JOIN books b ON b.id = e.book_id
+			WHERE e.id = ?`, editionID).Scan(&editionLibrary, &bookID)
 
 		if err != nil {
 			return mustExist(err, "edition", editionID)
@@ -273,7 +289,31 @@ func (c *Catalog) LinkFile(ctx context.Context, editionID, fileID string, positi
 			return fmt.Errorf("edition %q and file %q belong to different libraries", editionID, fileID)
 		}
 
-		return linkEditionFile(ctx, tx, editionID, fileID, position)
+		previous, err := bookFolder(ctx, tx, bookID)
+
+		if err != nil {
+			return err
+		}
+
+		if err := linkEditionFile(ctx, tx, editionID, fileID, position); err != nil {
+			return err
+		}
+
+		if err := tidyLinkedFile(ctx, tx, fileID); err != nil {
+			return err
+		}
+
+		if previous == "" {
+			return nil
+		}
+
+		chosen, err := bookFolder(ctx, tx, bookID)
+
+		if err != nil || chosen == previous {
+			return err
+		}
+
+		return tidyFolder(ctx, tx, previous)
 	})
 }
 
