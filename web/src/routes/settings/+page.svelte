@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { resolve } from '$app/paths';
+	import { asset, resolve } from '$app/paths';
 	import { ask } from '#lib/api/client.js';
 	import { explain } from '#lib/api/explain.js';
 	import { load } from '#lib/api/loader.svelte.js';
@@ -26,6 +26,17 @@
 	let signOutFailed = $state(false);
 
 	const devices = load((signal) => ask('listCredentials', {}, signal));
+	// Only the owner may ask. Without an answer, the page just says "Almagest".
+	const server = load(async (signal) => session.isOwner ? ask('getServer', {}, signal) : undefined);
+
+	// The build makes server.txt and web.txt. The others are in web/static.
+	const licences = [
+		{ file: 'server', label: 'The server' },
+		{ file: 'web', label: 'The web page' },
+		{ file: 'fraunces', label: 'The font Fraunces' },
+		{ file: 'dm-sans', label: 'The font DM Sans' },
+		{ file: 'lucide', label: 'The icons' }
+	];
 
 	// After it has worked, the frame shows the sign-in in place of this page.
 	async function signOut() {
@@ -111,6 +122,20 @@
 			<Notice kind="danger">You are still signed in, because Almagest did not answer. Try again.</Notice>
 		{/if}
 	</section>
+
+	<section aria-labelledby="about">
+		<h2 id="about">About</h2>
+		{#if session.isOwner}
+			<p>Almagest{server.data?.version === 'dev' ? ', own build' : server.data ? ` ${server.data.version}` : ''}</p>
+		{/if}
+		<p>Free software under the MIT licence. It contains work of other people:</p>
+		<ul class="licence-links">
+			{#each licences as { file, label } (file)}
+				<!-- asset knows only the files in web/static, so it is told that every name is one of them. -->
+				<li><a href={asset(`licences/${file}.txt` as 'licences/lucide.txt')} data-sveltekit-reload>{label}</a></li>
+			{/each}
+		</ul>
+	</section>
 </Page>
 
 <style>
@@ -127,6 +152,18 @@
 
 	h2, p {
 		margin: 0;
+	}
+
+	.licence-links {
+		margin: 0;
+		padding-inline-start: var(--space-5);
+	}
+
+	.licence-links a {
+		display: inline-flex;
+		align-items: center;
+		min-height: var(--tap-min);
+		min-width: var(--tap-min);
 	}
 
 	.server-links {

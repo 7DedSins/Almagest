@@ -18,6 +18,7 @@ import (
 	"github.com/7DedSins/Almagest/server/internal/events"
 	"github.com/7DedSins/Almagest/server/internal/library"
 	"github.com/7DedSins/Almagest/server/internal/store"
+	"github.com/7DedSins/Almagest/server/internal/version"
 )
 
 // Access says who may use an address. The zero value is Refused, so a line in the table that forgets it is closed and not open.
@@ -106,6 +107,7 @@ func (s *Server) Routes() []Route {
 		{"GET", "/api/v1/credentials", SignedIn, s.listCredentials},
 		{"POST", "/api/v1/credentials", SignedIn, s.createCredential},
 		{"DELETE", "/api/v1/credentials/{id}", SignedIn, s.deleteCredential},
+		{"GET", "/api/v1/server", Owner, serverInfo},
 		{"GET", "/api/v1/users", Owner, s.listUsers},
 		{"POST", "/api/v1/users", Owner, s.addReader},
 		{"PATCH", "/api/v1/users/{id}", Owner, s.editReader},
@@ -151,6 +153,18 @@ func (s *Server) Routes() []Route {
 		{"GET", opdsRoot + "download/{id}", AppPassword, s.download},
 		{"GET", opdsRoot + "covers/{key}/{file}", AppPassword, s.cover},
 	}
+}
+
+// serverInfo returns the build version and commit, for example "0.1.0" and "45c37de".
+func serverInfo(w http.ResponseWriter, r *http.Request) {
+	if _, ok := readQuery(w, r); !ok {
+		return
+	}
+
+	writeJSON(w, http.StatusOK, "application/json", map[string]string{
+		"version": version.Version,
+		"commit":  version.Commit,
+	})
 }
 
 // Handler answers with the table above.

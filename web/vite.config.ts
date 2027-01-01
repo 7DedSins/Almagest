@@ -22,6 +22,10 @@ export default defineConfig({
 			allow: ['..']
 		}
 	},
+	build: {
+		// Writes the licences of all packages inside the page to web/build/licences/web.txt. Settings links to it.
+		license: { fileName: 'licences/web.txt' }
+	},
 	// "npm test" runs tests/pages.test.ts and every other file in tests/ that ends in .test.ts.
 	test: {
 		include: ['tests/**/*.test.ts'],

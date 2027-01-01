@@ -14,6 +14,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"debug/buildinfo"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -257,6 +258,65 @@ func TestContainerLabels(t *testing.T) {
 
 	if len(lines) < 2 || lines[0] != "almagest "+version || lines[1] != "commit "+revision {
 		t.Fatalf("version output = %q, want almagest %s and commit %s", output, version, revision)
+	}
+}
+
+// TestContainerNotices reads from the finished program which packages are in it, and looks for each one in the notices that the same program serves.
+func TestContainerNotices(t *testing.T) {
+	name := startServer(t, createVolume(t)+":/data", true)
+	baseURL := healthyURL(t, name)
+	program := filepath.Join(t.TempDir(), "almagest")
+	docker(t, t.Context(), "cp", name+":/almagest", program)
+	info, err := buildinfo.ReadFile(program)
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	read := func(file string) string {
+		t.Helper()
+		client := &http.Client{Timeout: 5 * time.Second}
+		defer client.CloseIdleConnections()
+		resp, err := client.Get(baseURL + "/licences/" + file)
+
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		defer resp.Body.Close()
+		body, err := io.ReadAll(resp.Body)
+
+		// A page that does not exist is answered with the app, and that is HTML.
+		if err != nil || resp.StatusCode != http.StatusOK || !strings.HasPrefix(resp.Header.Get("Content-Type"), "text/plain") {
+			t.Fatalf("GET /licences/%s: %s, %s, error %v", file, resp.Status, resp.Header.Get("Content-Type"), err)
+		}
+
+		return string(body)
+	}
+	server := read("server.txt")
+
+	if len(info.Deps) < 5 || !strings.Contains(server, "\nThe Go standard library\n") {
+		t.Fatalf("%d packages in the program, want more, and the licence of Go", len(info.Deps))
+	}
+
+	for _, module := range info.Deps {
+		if !strings.Contains(server, "\n"+module.Path+" "+module.Version+"\n") {
+			t.Errorf("no licence of %s %s", module.Path, module.Version)
+		}
+	}
+
+	web := read("web.txt")
+
+	for _, part := range []string{"## svelte - ", "## @sveltejs/kit - ", "Permission is hereby granted"} {
+		if !strings.Contains(web, part) {
+			t.Errorf("no %q in the licences of the web page", part)
+		}
+	}
+
+	for _, file := range []string{"fraunces.txt", "dm-sans.txt", "lucide.txt"} {
+		if read(file) == "" {
+			t.Errorf("%s is empty", file)
+		}
 	}
 }
 
