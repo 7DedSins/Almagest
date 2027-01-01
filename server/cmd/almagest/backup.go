@@ -39,8 +39,7 @@ func backupCommand(args []string, out, errOut io.Writer) int {
 	defer db.Close()
 
 	if err := store.Ready(db); err != nil {
-		fmt.Fprintln(errOut, "backup: the database is not ready for this version. Start the server once with \"almagest serve\", then try again")
-		return 1
+		return databaseReadyError(errOut, "backup", err)
 	}
 
 	keep := cfg.BackupKeep
