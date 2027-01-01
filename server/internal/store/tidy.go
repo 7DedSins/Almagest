@@ -134,11 +134,28 @@ func tidyBookAndFolder(ctx context.Context, tx *sql.Tx, id string) error {
 		return err
 	}
 
-	if folder != "" {
-		return tidyFolder(ctx, tx, folder)
+	if folder == "" {
+		return tidyRootSeries(ctx, tx, id)
 	}
 
-	return tidyRootSeries(ctx, tx, id)
+	var wasSeries bool
+
+	if err := tx.QueryRowContext(ctx, "SELECT series_id IS NOT NULL FROM library_folders WHERE id = ?", folder).Scan(&wasSeries); err != nil {
+		return err
+	}
+
+	name, err := folderSeries(ctx, tx, folder)
+
+	if err != nil {
+		return err
+	}
+
+	// In a folder that was no series and is none now, no neighbour changes. Without this, every book of a folder with 10,000 books would look at all others.
+	if name == "" && !wasSeries {
+		return tidyRootSeries(ctx, tx, id)
+	}
+
+	return tidyFolder(ctx, tx, folder)
 }
 
 func tidyRootSeries(ctx context.Context, tx *sql.Tx, id string) error {

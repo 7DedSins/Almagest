@@ -112,20 +112,40 @@ func folderSeries(ctx context.Context, tx *sql.Tx, id string) (string, error) {
 		return "", nil
 	}
 
-	rows, err = tx.QueryContext(ctx, `SELECT DISTINCT p.name FROM files f JOIN edition_files ef ON ef.file_id = f.id
+	type authorBooks struct {
+		name  string
+		books int
+	}
+
+	rows, err = tx.QueryContext(ctx, `SELECT p.name, COUNT(DISTINCT e.book_id) FROM files f JOIN edition_files ef ON ef.file_id = f.id
 		JOIN editions e ON e.id = ef.edition_id JOIN book_people bp ON bp.book_id = e.book_id
 		JOIN books b ON b.id = e.book_id JOIN people p ON p.id = bp.person_id
-		WHERE f.folder_id = ? AND bp.role = 'author' AND f.id = `+bookFileID, id)
-	authors, err := readRows(rows, err, scanString)
+		WHERE f.folder_id = ? AND bp.role = 'author' AND f.id = `+bookFileID+` GROUP BY p.id`, id)
+	authors, err := readRows(rows, err, func(row scanner) (authorBooks, error) {
+		var a authorBooks
+		err := row.Scan(&a.name, &a.books)
+		return a, err
+	})
 
 	if err != nil {
 		return "", err
 	}
 
+	most, all := 0, 0
+
 	for _, author := range authors {
-		if names.PersonKey(name) == names.PersonKey(author) {
+		if names.PersonKey(name) == names.PersonKey(author.name) {
 			return "", nil
 		}
+
+		most = max(most, author.books)
+		all += author.books
+	}
+
+	// A folder such as "Novels" with one book each by Ann, Bob, Cy and Dan is a shelf and no series. In a series, one author wrote at least half of the books.
+	// Books without a known author do not count, and with fewer than four authors nobody can tell.
+	if len(authors) >= 4 && most*2 < all {
+		return "", nil
 	}
 
 	if parent != "" {

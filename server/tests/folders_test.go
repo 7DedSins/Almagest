@@ -112,6 +112,31 @@ func TestFolderNumbers(t *testing.T) {
 	storeWant(t, f.at(t, "Oath/Four.epub"), "Oath -, Bonds")
 }
 
+// TestFolderOfManyAuthors: a folder with books of many people is a shelf. The first books of a slow scan cannot tell yet, and the others set it right.
+func TestFolderOfManyAuthors(t *testing.T) {
+	f := newFolderTest(t, "Novels/a.epub", "Novels/b.epub", "Novels/c.epub", "Novels/d.epub", "Novels/e.epub")
+
+	for i, author := range []string{"Ann One", "Bob Two", "Cy Three"} {
+		f.read(t, "Novels/"+string(rune('a'+i))+".epub", store.Book{Title: "T" + author, People: by(author), Series: in("Own " + fmt.Sprint(i))})
+	}
+
+	storeWant(t, f.at(t, "Novels/a.epub"), "Novels 0, TAnn One")
+	f.read(t, "Novels/d.epub", store.Book{Title: "TDan", People: by("Dan Four")})
+	storeWant(t, f.at(t, "Novels/a.epub"), "Own 0, TAnn One")
+	storeWant(t, f.at(t, "Novels/d.epub"), "none, TDan")
+	storeWant(t, f.cards(t, store.ShelfQuery{View: "series", Limit: 9}), "Own*3(TAnn One)")
+	storeWant(t, f.open(t, "", ""), "[Novels 0]*4(TAnn One)")
+
+	// The other way: one person wrote most of them, and the others helped.
+	g := newFolderTest(t, "Star/a.epub", "Star/b.epub", "Star/c.epub")
+
+	for i, name := range []string{"a", "b", "c"} {
+		g.read(t, "Star/"+name+".epub", store.Book{Title: name, People: append(by("Ann One"), by([]string{"Bob Two", "Cy Three", "Dan Four"}[i])...)})
+	}
+
+	storeWant(t, g.at(t, "Star/c.epub"), "Star -, c")
+}
+
 // TestFolderPlace: a folder opens by its id, knows its way back, and no path is ever in an answer.
 func TestFolderPlace(t *testing.T) {
 	f := newFolderTest(t, "Asia/Star/v1.epub", "Asia/Star/v2.epub", "Asia/Star/v3.epub")
