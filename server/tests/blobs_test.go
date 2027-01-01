@@ -402,6 +402,7 @@ func TestLastByteOnlyAfterTheCheck(t *testing.T) {
 			data []byte
 			err  error
 		}
+
 		last := make(chan answer, 1)
 
 		go func() {
@@ -867,4 +868,34 @@ func TestTooLargeCopyIsDeletedBeforeOlderOnes(t *testing.T) {
 	if c.hasBlob(large) || !c.hasBlob(small) || !c.hasBlob(next) {
 		t.Fatalf("large %v, small %v, next %v", c.hasBlob(large), c.hasBlob(small), c.hasBlob(next))
 	}
+}
+
+func TestClearKeepsCopiesInUse(t *testing.T) {
+	c := newCopyTest(t, copySettings{})
+	held := c.book("held.epub", "held")
+	idle := c.book("idle.epub", "idle")
+	growingText := content('g', 300_000)
+	growing := c.book("growing.epub", growingText)
+	c.mustDownload(t, held, "held")
+	c.mustDownload(t, idle, "idle")
+	reader, err := c.cache.Open(t.Context(), held)
+	storeOK(t, err)
+	defer reader.Close()
+	release := make(chan struct{})
+	t.Cleanup(func() { close(release) })
+	before := c.fake.callCount("ReadAt", 0)
+	// Completed calls still count towards the position in the fake's sequence.
+	plans := make([]fakePlan, before+2)
+	plans[len(plans)-1] = fakePlan{hang: release}
+	c.fake.setSequence("ReadAt", plans...)
+	storeOK(t, c.cache.Start(growing))
+	eventually(t, "a copy has written its first piece", func() bool {
+		return c.fake.callCount("ReadAt", 0) >= before+2 && c.tmpFiles(t) == 1
+	})
+
+	storeOK(t, c.cache.Clear(t.Context()))
+	storeWant(t, c.hasBlob("held"), true)
+	storeWant(t, c.hasBlob("idle"), false)
+	storeWant(t, c.tmpFiles(t), 1)
+	storeWant(t, c.cache.Status(growing).State, blobs.Copying)
 }

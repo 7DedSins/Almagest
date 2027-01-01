@@ -74,22 +74,33 @@ export const pages: Destination[] = [
 	},
 	{
 		name: 'Settings', path: () => '/settings', heading: () => 'Settings',
-		ready: async (page) => expect(main(page).getByRole('button', { name: 'Sign out' })).toBeVisible()
+		ready: async (page) => expect(main(page).getByRole('navigation', { name: 'Settings' })).toBeVisible()
 	},
-	{
-		name: 'Libraries and scans', path: () => '/settings/libraries', heading: () => 'Libraries and scans',
-		ready: async (page) => expect(main(page).getByRole('heading', { name: 'Novels' })).toBeVisible()
-	},
-	{
-		name: 'Readers', path: () => '/settings/readers', heading: () => 'Readers',
-		ready: async (page) => expect(main(page).getByRole('button', { name: 'Add reader' })).toBeVisible()
-	}
+	...[
+		['account', 'Account'], ['appearance', 'Appearance'], ['devices', 'Devices'],
+		['keys', 'API keys'], ['apps', 'E-reader apps'], ['api', 'What the API can do'],
+		['libraries', 'Libraries and folders'], ['scans', 'Scans'], ['problems', 'Problems'],
+		['people', 'People'], ['security', 'Security'], ['storage', 'Storage and copies'],
+		['backups', 'Backups'], ['about', 'About']
+	].map(([path, title]) => ({
+		name: title, path: () => '/settings/' + path, heading: () => title,
+		ready: async (page: Page) => {
+			if (path === 'api') {
+				await expect(main(page).getByText(/Programs can use \d+ addresses/)).toBeVisible();
+			} else {
+				await expect(main(page).getByText(/^Loading(?: .+)?$/)).toHaveCount(0);
+			}
+		}
+	}))
+
 ];
 
 // visit opens a page and waits until its content and the fonts are there.
 export async function visit(page: Page, destination: Destination) {
 	await page.goto(destination.path());
-	await expect(main(page).getByRole('heading', { name: destination.heading(), exact: true, level: 1 })).toBeVisible();
+	const wideIndex = destination.path() === '/settings' && await page.evaluate(() => matchMedia('(min-width: 62.5em)').matches);
+	await expect(main(page).getByRole('heading', { name: wideIndex ? 'Account' : destination.heading(), exact: true, level: 1 })).toBeVisible();
+	await expect(main(page).getByRole('heading', { level: 1 })).toHaveCount(1);
 	await destination.ready(page);
 	// Font metrics can change the width after the words first appear.
 	await page.evaluate(async () => { await document.fonts.ready; });

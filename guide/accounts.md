@@ -4,8 +4,8 @@
 |---|---|
 | A browser | is signed out after 30 days without a visit, and after one year in any case |
 | An app | stays signed in until you end it |
-| A lost phone | end it under Settings, Your devices |
-| Other readers | make their accounts under Settings, Readers. They see all libraries, and nothing about the server |
+| A lost phone | end it under Settings, Devices |
+| Other readers | make their accounts under Settings, People. They see all libraries, and nothing about the server |
 | A forgotten password | `docker compose exec almagest /almagest reset-password` prints a new one and signs all devices out |
 | Wrong passwords | after 10 in 15 minutes, that address has to wait. Devices that are signed in do not notice |
 

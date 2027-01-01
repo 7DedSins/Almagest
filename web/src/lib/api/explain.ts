@@ -39,6 +39,7 @@ const messages: Record<ProblemKind, string> = {
 	'too-many-lines': 'Too many apps are listening for changes. Wait a moment and try again.',
 	'internal': 'Something went wrong on the server. If it happens again, ask the owner to check the server log.',
 	'bad-accept': 'Almagest could not accept that number of lost files. Check the latest scan for this folder.',
+	'backup-running': 'A backup is already running. Wait for it to finish and try again.',
 	'scan-running': 'A scan is already running. Wait for it to finish and try again.',
 	'scan-not-running': 'There is no scan to stop here. If you started it on the server, stop it there.',
 	'no-space': 'The server has no room for a copy of this book. Ask the owner to free some space.',

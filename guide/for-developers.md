@@ -1,7 +1,7 @@
 # For app developers
 
 [openapi.yaml](../server/internal/api/openapi.yaml) describes every address, field and mistake. Your own server has the file that
-fits its version at `/api/v1/openapi.yaml`. A test compares it with the real answers.
+fits its version at `/api/v1/openapi.yaml`. In Settings, What the API can do, you can search the addresses and see a curl example for each one.
 
 ## Sign in
 
@@ -26,7 +26,7 @@ Never put a token into an address. Almagest does not read it there.
 
 ## Start a scan from a program
 
-For example after new books were uploaded. Make a token that can do nothing else under Settings, Your devices. The program then
+For example after new books were uploaded. Make an API key with only the Scan right under Settings, API keys. The program then
 calls `POST /api/v1/scans` with it. [refresh-then-scan.sh](../scripts/refresh-then-scan.sh) is an example.
 
 ## OPDS

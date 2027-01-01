@@ -14,6 +14,9 @@ import (
 
 const backupStamp = "20060102T150405.000Z"
 
+// ErrBackupRunning means another caller holds the backup lock.
+var ErrBackupRunning = errors.New("a backup is already running")
+
 // Backup writes a full database copy and keeps the newest keep copies.
 func Backup(ctx context.Context, db *sql.DB, dataDir string, keep int, now time.Time) (string, error) {
 	if keep < 1 {
@@ -25,7 +28,7 @@ func Backup(ctx context.Context, db *sql.DB, dataDir string, keep int, now time.
 	}
 
 	// A manual backup and the daily backup share the same temporary files.
-	unlock, err := lockFile(ctx, filepath.Join(dataDir, "db", "backup.lock"), errors.New("a backup is already running"))
+	unlock, err := lockFile(ctx, filepath.Join(dataDir, "db", "backup.lock"), ErrBackupRunning)
 
 	if err != nil {
 		return "", err
@@ -62,6 +65,49 @@ func Backup(ctx context.Context, db *sql.DB, dataDir string, keep int, now time.
 	}
 
 	return path, nil
+}
+
+type BackupItem struct {
+	CreatedAt time.Time `json:"createdAt"`
+	Bytes     int64     `json:"bytes"`
+}
+
+// ListBackups reads the time and size of each finished backup, newest first.
+func ListBackups(dataDir string) ([]BackupItem, error) {
+	dir := filepath.Join(dataDir, "backups")
+	names, err := backupFiles(dir, false)
+
+	if err != nil {
+		return nil, err
+	}
+
+	items := make([]BackupItem, 0, len(names))
+
+	for i := len(names) - 1; i >= 0; i-- {
+		name := names[i]
+		created, err := backupTime(name)
+
+		if err != nil {
+			return nil, err
+		}
+
+		info, err := os.Lstat(filepath.Join(dir, name))
+
+		// A backup can be removed by retention after ReadDir.
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+
+		if err != nil {
+			return nil, err
+		}
+
+		if info.Mode().IsRegular() {
+			items = append(items, BackupItem{CreatedAt: created, Bytes: info.Size()})
+		}
+	}
+
+	return items, nil
 }
 
 // NewestBackup gives the UTC time in the newest backup name, or zero when there are no copies.

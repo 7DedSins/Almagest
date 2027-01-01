@@ -107,7 +107,7 @@
 					<Notice kind="info">
 						Almagest made your password. Choose one of your own, so that only you know it.
 						{#snippet action()}
-							<Button href={resolve('/settings') + '#password'}>Choose a password</Button>
+							<Button href={resolve('/settings/account') + '#password'}>Choose a password</Button>
 						{/snippet}
 					</Notice>
 				</div>

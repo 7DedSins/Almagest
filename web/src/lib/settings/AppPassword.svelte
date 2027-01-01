@@ -21,6 +21,21 @@
 
 	let insecure = $state(false);
 	let catalogAddress = $state('');
+	let copyStatus = $state('');
+	let address: HTMLElement | undefined = $state();
+
+	async function copy() {
+		try {
+			await navigator.clipboard.writeText(catalogAddress);
+			copyStatus = 'The catalog address was copied.';
+		} catch {
+			if (address) {
+				getSelection()?.selectAllChildren(address);
+			}
+
+			copyStatus = 'The address is selected. Copy it from the page.';
+		}
+	}
 
 	// Read the address in the browser, where location is available.
 	onMount(() => {
@@ -62,7 +77,7 @@
 	}
 </script>
 
-<h3 id="make-app-password">Use an e-reader app</h3>
+<h2 id="make-app-password">Use an e-reader app</h2>
 <p>Apps such as KOReader can show your library and download books. Each app gets a password of its own. It opens the catalog and nothing else.</p>
 {#if insecure}
 	<Notice kind="warning">This page has no HTTPS. An app password is sent with every request without protection. Use HTTPS or a VPN.</Notice>
@@ -74,13 +89,17 @@
 	{/if}
 	<div><Button type="submit" busy={busy || !!made}>Make an app password</Button></div>
 </form>
-{#if made}
+{#if catalogAddress}
 	<dl>
 		<dt>Catalog address</dt>
-		<dd>{catalogAddress}</dd>
+		<dd bind:this={address}>{catalogAddress}</dd>
 		<dt>User name</dt>
 		<dd>{session.user?.username}</dd>
 	</dl>
+	<div><Button onclick={copy}>Copy<span class="only-heard"> catalog address</span></Button></div>
+	<div role="status">{copyStatus}</div>
+{/if}
+{#if made}
 	<Secret label={'App password for ' + made.credential.label} secret={made.token} ondone={done} />
 {/if}
 
@@ -93,7 +112,7 @@
 		max-width: 28rem;
 	}
 
-	h3, p {
+	h2, p {
 		margin: 0;
 	}
 

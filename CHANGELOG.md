@@ -10,11 +10,13 @@ download them. Books cannot be read in the browser yet.
 
 ### Added
 
+- Settings are grouped into pages, with API keys and a searchable list of API addresses. Owners can see problems with books, check disk use, clear copies and make backups from the browser.
+
 - **Download books.** The page of a book has a Download button for each file, in every listed ebook format. A
   book is copied into `/data` once and checked. After that it also downloads while its storage is off. A broken
   copy never arrives as a whole book. The new setting `cache` says how much room the copies may take.
 - **E-reader apps** can browse and download your library through OPDS, at `/opds/v1.2/catalog`. They sign in with an
-  app password that you make under Settings, Your devices. It opens the catalog and nothing else. There is no search
+  app password that you make under Settings, E-reader apps. It opens the catalog and nothing else. There is no search
   in the catalog, so that searched words never stand in an address.
 - **Reading places for apps.** An app can save where a person is in a book, the status and a favourite, over the
   API. When another device saved a newer place, nothing is overwritten and the app is told. The web page does not

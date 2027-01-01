@@ -16,7 +16,8 @@ import (
 // json_each makes a small table from it, here with the two rows EPUB 1 and PDF 1. A format that is not in it has no reader, so its files are left out.
 // COALESCE gives 0 for a file that was never opened, and 0 is smaller than every number of a reader.
 const unreadJoin = ` JOIN json_each(?2) AS reader ON reader.key = f.format`
-const unreadWhere = ` WHERE f.presence = 'PRESENT' AND COALESCE(f.read_version, 0) < reader.value`
+const unreadVersion = `COALESCE(f.read_version, 0) < reader.value`
+const unreadWhere = ` WHERE f.presence = 'PRESENT' AND ` + unreadVersion
 
 // CountUnread counts the files that wait to be opened.
 // versions gives the number of the newest reader for each format, for example {"EPUB": 1, "PDF": 1}.
@@ -60,23 +61,43 @@ func (c *Catalog) Unread(ctx context.Context, sourceID string, versions map[stri
 
 // LibraryUnread counts the same unread files as the scanner, grouped by library.
 func (c *Catalog) LibraryUnread(ctx context.Context, libraryID string, versions map[string]int) (map[string]int, error) {
+	progress, err := c.LibraryReadProgress(ctx, libraryID, versions)
+	result := make(map[string]int, len(progress))
+
+	for id, files := range progress {
+		if files.Unread > 0 {
+			result[id] = files.Unread
+		}
+	}
+
+	return result, err
+}
+
+type ReadProgress struct {
+	Unread int
+	Total  int
+}
+
+// LibraryReadProgress counts present files with a reader and the subset that still needs reading.
+func (c *Catalog) LibraryReadProgress(ctx context.Context, libraryID string, versions map[string]int) (map[string]ReadProgress, error) {
 	data, err := json.Marshal(versions)
 
 	if err != nil {
 		return nil, err
 	}
 
-	rows, err := c.db.QueryContext(ctx, `SELECT s.library_id, COUNT(*) FROM files f JOIN sources s ON s.id = f.source_id`+unreadJoin+unreadWhere+`
-		AND (?1 = '' OR s.library_id = ?1)
+	rows, err := c.db.QueryContext(ctx, `SELECT s.library_id, SUM(`+unreadVersion+`), COUNT(*)
+		FROM files f JOIN sources s ON s.id = f.source_id`+unreadJoin+`
+		WHERE f.presence = 'PRESENT' AND (?1 = '' OR s.library_id = ?1)
 		GROUP BY s.library_id`, libraryID, string(data))
 	type count struct {
-		id    string
-		files int
+		id string
+		ReadProgress
 	}
 
 	counts, err := readRows(rows, err, func(row scanner) (count, error) {
 		var item count
-		err := row.Scan(&item.id, &item.files)
+		err := row.Scan(&item.id, &item.Unread, &item.Total)
 		return item, err
 	})
 
@@ -84,10 +105,10 @@ func (c *Catalog) LibraryUnread(ctx context.Context, libraryID string, versions 
 		return nil, err
 	}
 
-	result := make(map[string]int, len(counts))
+	result := make(map[string]ReadProgress, len(counts))
 
 	for _, item := range counts {
-		result[item.id] = item.files
+		result[item.id] = item.ReadProgress
 	}
 
 	return result, nil

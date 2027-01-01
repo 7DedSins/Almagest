@@ -37,14 +37,15 @@ func describeSources(r *http.Request, sources []store.Source) []sourceJSON {
 }
 
 type libraryJSON struct {
-	ID       string       `json:"id"`
-	Name     string       `json:"name"`
-	Kind     string       `json:"kind"`
-	Books    int          `json:"books"`
-	SortBy   string       `json:"sortBy"`
-	Unread   int          `json:"unread"`
-	Editable bool         `json:"editable"`
-	Sources  []sourceJSON `json:"sources"`
+	ID            string       `json:"id"`
+	Name          string       `json:"name"`
+	Kind          string       `json:"kind"`
+	Books         int          `json:"books"`
+	SortBy        string       `json:"sortBy"`
+	ReadableFiles *int         `json:"readableFiles,omitempty"`
+	Unread        int          `json:"unread"`
+	Editable      bool         `json:"editable"`
+	Sources       []sourceJSON `json:"sources"`
 }
 
 // libraryItems gives all libraries, or the one with this id, with the number of books and the state of the storage.
@@ -69,7 +70,7 @@ func (s *Server) libraryItems(r *http.Request, id string) ([]libraryJSON, error)
 		return nil, err
 	}
 
-	unread, err := catalog.LibraryUnread(ctx, id, scan.ReaderVersions())
+	progress, err := catalog.LibraryReadProgress(ctx, id, scan.ReaderVersions())
 
 	if err != nil {
 		return nil, err
@@ -85,8 +86,15 @@ func (s *Server) libraryItems(r *http.Request, id string) ([]libraryJSON, error)
 
 	for _, l := range libraries {
 		if id == "" || id == l.ID {
+			files := progress[l.ID]
+			var total *int
+
+			if callerOf(r).may(Owner) {
+				total = &files.Total
+			}
+
 			items = append(items, libraryJSON{
-				ID: l.ID, Name: l.Name, Kind: string(l.Kind), Books: counts[l.ID], SortBy: strings.ToLower(l.SortBy), Unread: unread[l.ID],
+				ID: l.ID, Name: l.Name, Kind: string(l.Kind), Books: counts[l.ID], SortBy: strings.ToLower(l.SortBy), Unread: files.Unread, ReadableFiles: total,
 				Editable: callerOf(r).may(Owner) && s.options.Libraries.Editable(l.ID), Sources: describeSources(r, byLibrary[l.ID]),
 			})
 		}

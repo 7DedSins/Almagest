@@ -339,11 +339,111 @@ paths:
         "403": {$ref: '#/components/responses/Refused'}
         "404": {$ref: '#/components/responses/NotFound'}
         "500": {$ref: '#/components/responses/Internal'}
+  /api/v1/backups:
+    get:
+      operationId: listBackups
+      summary: List finished backups
+      tags: [Server]
+      x-almagest-access: Owner
+      responses:
+        "200":
+          description: List finished backups.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Backups'}
+              example: {items: [{createdAt: "2027-01-01T02:00:00Z", bytes: 8192}], keep: 7, daily: true}
+        "400": {$ref: '#/components/responses/BadQuery'}
+        "401": {$ref: '#/components/responses/Unauthorized'}
+        "403": {$ref: '#/components/responses/Refused'}
+        "500": {$ref: '#/components/responses/Internal'}
+    post:
+      operationId: makeBackup
+      summary: Make a database backup
+      tags: [Server]
+      x-almagest-access: Owner
+      responses:
+        "201":
+          description: Make a database backup.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Backups'}
+              example: {items: [{createdAt: "2027-01-01T02:00:00Z", bytes: 8192}], keep: 7, daily: true}
+        "400": {$ref: '#/components/responses/BadQuery'}
+        "401": {$ref: '#/components/responses/Unauthorized'}
+        "403": {$ref: '#/components/responses/Refused'}
+        "409":
+          description: A backup is already running.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Problem'}
+              example: {type: 'urn:almagest:problem:backup-running', title: A backup is already running., status: 409, detail: 'Wait for it to finish, then try again.'}
+        "500": {$ref: '#/components/responses/Internal'}
+  /api/v1/problems:
+    get:
+      operationId: listProblems
+      summary: List problems with books and files
+      tags: [Manage]
+      x-almagest-access: Owner
+      parameters:
+        - in: query
+          name: kind
+          schema: {$ref: '#/components/schemas/ProblemKind'}
+        - in: query
+          name: after
+          schema: {type: string}
+        - in: query
+          name: limit
+          schema: {type: integer, minimum: 1, maximum: 100, default: 50}
+      responses:
+        "200":
+          description: List problems with books and files.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ProblemsPage'}
+              example: {counts: {damaged: 1}, items: [{id: file_demo, kind: damaged, book: null, format: EPUB, path: Novel.epub, reason: The file could not be read.}], next: null}
+        "400": {$ref: '#/components/responses/BadQuery'}
+        "401": {$ref: '#/components/responses/Unauthorized'}
+        "403": {$ref: '#/components/responses/Refused'}
+        "500": {$ref: '#/components/responses/Internal'}
+  /api/v1/storage:
+    get:
+      operationId: getStorage
+      summary: Get the size of server data
+      tags: [Server]
+      x-almagest-access: Owner
+      responses:
+        "200":
+          description: Get the size of server data.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/StorageInfo'}
+              example: {copies: {bytes: 10240, count: 2, maxBytes: 1048576}, covers: {bytes: 4096}, database: {bytes: 8192}, free: 2097152, minFree: 65536}
+        "400": {$ref: '#/components/responses/BadQuery'}
+        "401": {$ref: '#/components/responses/Unauthorized'}
+        "403": {$ref: '#/components/responses/Refused'}
+        "500": {$ref: '#/components/responses/Internal'}
+  /api/v1/storage/copies:
+    delete:
+      operationId: clearCopies
+      summary: Delete finished copies that are not in use
+      tags: [Server]
+      x-almagest-access: Owner
+      responses:
+        "200":
+          description: Delete finished copies that are not in use.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/StorageInfo'}
+              example: {copies: {bytes: 0, count: 0, maxBytes: 1048576}, covers: {bytes: 4096}, database: {bytes: 8192}, free: 2097152, minFree: 65536}
+        "400": {$ref: '#/components/responses/BadQuery'}
+        "401": {$ref: '#/components/responses/Unauthorized'}
+        "403": {$ref: '#/components/responses/Refused'}
+        "500": {$ref: '#/components/responses/Internal'}
   /api/v1/server:
     get:
       operationId: getServer
       summary: Get the server version and security counts
-      tags: [Manage]
+      tags: [Server]
       x-almagest-access: Owner
       responses:
         "200":
@@ -1712,6 +1812,72 @@ components:
         application/problem+json:
           schema: {$ref: '#/components/schemas/Problem'}
   schemas:
+    Backups:
+      type: object
+      required: [items, keep, daily]
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            required: [createdAt, bytes]
+            properties:
+              createdAt: {type: string, format: date-time}
+              bytes: {type: integer}
+        keep: {type: integer}
+        daily: {type: boolean}
+    ProblemKind:
+      type: string
+      enum: [damaged, locked, too-large, unsupported, waiting, missing, no-cover, no-author]
+    ProblemsPage:
+      type: object
+      required: [counts, items, next]
+      properties:
+        counts:
+          type: object
+          additionalProperties: {type: integer}
+        items:
+          type: array
+          items:
+            type: object
+            required: [id, kind, book, format, path, reason]
+            properties:
+              id: {type: string}
+              kind: {$ref: '#/components/schemas/ProblemKind'}
+              book:
+                type: object
+                nullable: true
+                required: [id, title]
+                properties:
+                  id: {type: string}
+                  title: {type: string}
+              format: {type: string}
+              path: {type: string}
+              reason: {type: string}
+        next: {type: string, nullable: true}
+    StorageInfo:
+      type: object
+      required: [copies, covers, database, free, minFree]
+      properties:
+        copies:
+          type: object
+          required: [bytes, count, maxBytes]
+          properties:
+            bytes: {type: integer}
+            count: {type: integer}
+            maxBytes: {type: integer}
+        covers:
+          type: object
+          required: [bytes]
+          properties:
+            bytes: {type: integer}
+        database:
+          type: object
+          required: [bytes]
+          properties:
+            bytes: {type: integer}
+        free: {type: integer, nullable: true}
+        minFree: {type: integer}
     ServerInfo:
       type: object
       required: [version, commit, https, trustedProxies, signIns, apiKeys, apiKeysWithoutEnd, refusedSignIns]
@@ -1792,6 +1958,7 @@ components:
             - urn:almagest:problem:too-many-lines
             - urn:almagest:problem:internal
             - urn:almagest:problem:bad-accept
+            - urn:almagest:problem:backup-running
             - urn:almagest:problem:scan-running
             - urn:almagest:problem:scan-not-running
             - urn:almagest:problem:no-space
@@ -1977,6 +2144,7 @@ components:
         kind: {type: string, enum: [EBOOK, AUDIOBOOK]}
         books: {type: integer}
         sortBy: {type: string, enum: [folders, books]}
+        readableFiles: {type: integer, description: Present files with a reader. Only the owner sees this number.}
         unread: {type: integer, minimum: 0, description: "Present files that the current reader still needs to open."}
         editable: {type: boolean, description: "Whether you may change and remove it here. False when the library is in the settings file of the server, and for everybody but the owner."}
         sources: {type: array, items: {$ref: '#/components/schemas/Source'}}

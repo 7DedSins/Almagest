@@ -3,7 +3,7 @@ import { render } from 'svelte/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocked = vi.hoisted(() => ({
-	page: { status: 200, url: new URL('http://host/settings'), params: {} },
+	page: { status: 200, url: new URL('http://host/settings'), route: { id: '/settings' }, params: {} },
 	session: { state: 'signed-in', isOwner: true, passwordIsMade: false, user: { id: 'u1', username: 'anna', role: 'owner' }, signOut: vi.fn() },
 	live: { version: 0, scan: null as unknown },
 	libraries: { list: [], problem: undefined, refresh: vi.fn(), nameOf: () => 'Novels' },
@@ -21,7 +21,9 @@ import { outcome, waitingRun } from '../src/lib/library/runs';
 import LibraryCard from '../src/lib/library/LibraryCard.svelte';
 import DeviceList from '../src/lib/settings/DeviceList.svelte';
 import ReaderList from '../src/lib/settings/ReaderList.svelte';
-import Settings from '../src/routes/settings/+page.svelte';
+import Settings from '../src/routes/settings/+layout.svelte';
+import Account from '../src/routes/settings/+page.svelte';
+import ChangePassword from '../src/lib/settings/ChangePassword.svelte';
 import Confirm from '../src/lib/ui/Confirm.svelte';
 import Secret from '../src/lib/ui/Secret.svelte';
 
@@ -111,12 +113,12 @@ describe('a library for its owner', () => {
 		expect(body).not.toMatch(/>\s*Scan now\s*</);
 	});
 
-	it('has the last scans as a table', () => {
-		const body = card({}, [run, { ...run, id: 'r0', outcome: 'PARTIAL' }]);
+	it('offers both ways to sort a browser library', () => {
+		const body = card();
 
-		expect(body).toMatch(/<table/);
-		expect(body.match(/<th[^>]*scope="col"/g)?.length).toBeGreaterThanOrEqual(4);
-		expect(body).toContain('Some folders could not be read');
+		expect(body).toContain('Sort by');
+		expect(body).toContain('What the books say');
+		expect(card({ editable: false })).toContain('sort_by');
 	});
 });
 
@@ -138,9 +140,8 @@ describe('the devices', () => {
 		expect(list([{ ...device, id: 'c4', kind: 'app_password', label: 'e-reader' }])).toContain('App password');
 	});
 
-	// Ending the own sign-in is "Sign out" above. A second button with another name for it would confuse.
-	it('can end every device but this one', () => {
-		expect(list([{ ...device, current: true }])).not.toMatch(/<button/);
+	it('names the browser when offering to end the current sign-in', () => {
+		expect(list([{ ...device, current: true }])).toMatch(/End[^]*this browser/);
 		const body = list([device]);
 		expect(body).toMatch(/<button/);
 		// Ten buttons called "End" are the same for a screen reader, so each one names its device.
@@ -176,18 +177,19 @@ describe('the readers', () => {
 
 describe('the settings', () => {
 	it('lead only the owner to libraries and readers', () => {
-		const { body } = render(Settings);
+		const { body } = render(Settings, { props: { children: text('Account') } });
 		expect(body).toContain('href="/settings/libraries"');
-		expect(body).toContain('href="/settings/readers"');
+		expect(body).toContain('href="/settings/people"');
 		mocked.session.isOwner = false;
-		const reader = render(Settings).body;
+		const reader = render(Settings, { props: { children: text('Account') } }).body;
 		expect(reader).not.toContain('/settings/libraries');
-		expect(reader).not.toContain('/settings/readers');
+		expect(reader).not.toContain('/settings/people');
 	});
 
 	it('let everybody choose a new password', () => {
 		mocked.session.isOwner = false;
-		const { body } = render(Settings);
+		expect(render(Account).body).toContain('Changing your password signs out all other browsers.');
+		const { body } = render(ChangePassword);
 		const fields = [...body.matchAll(/<input[^>]*type="password"[^>]*>/g)].map(([tag]) => tag);
 
 		expect(fields.map((tag) => tag.match(/ name="([^"]*)"/)?.[1])).toEqual(['old', 'new', 'again']);

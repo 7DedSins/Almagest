@@ -1,6 +1,6 @@
 # Settings
 
-None are required. The page can make your libraries. With a settings file you can do more: several folders in one library, a
+None are required. Make libraries in Settings, Libraries and folders. Choose Folders to sort by where you put the books, or What the books say to use the series saved inside them. With a settings file you can do more: several folders in one library, a
 timetable, and rules for cloud drives.
 
 ## The settings file
@@ -53,7 +53,7 @@ scan: daily 02:00       # or: every 6h
 
 The time is UTC unless you set the variable `TZ`, for example to `Europe/Berlin`.
 
-You can start a scan in the page under Settings, Libraries and scans, or with a command:
+You can start a scan in the page under Settings, Scans, or with a command:
 
 ```sh
 docker compose exec almagest /almagest scan

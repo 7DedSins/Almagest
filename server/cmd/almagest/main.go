@@ -210,6 +210,7 @@ func serve() (err error) {
 		Events:         hub,
 		Stopping:       ctx.Done(),
 		DataDir:        cfg.DataDir,
+		BackupKeep:     cfg.BackupKeep,
 		Pages:          pages,
 		TrustedProxies: cfg.TrustedProxies,
 		Logger:         logger,

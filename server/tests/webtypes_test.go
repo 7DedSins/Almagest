@@ -148,8 +148,13 @@ func tsType(t *testing.T, ref *openapi3.SchemaRef, indent string) string {
 
 		for _, value := range schema.Enum {
 			// The word null stands in some lists. Nullable below adds it.
-			if word, ok := value.(string); ok {
-				words = append(words, "'"+word+"'")
+			switch value := value.(type) {
+			case string:
+				words = append(words, "'"+value+"'")
+			case nil:
+			default:
+				// A number, such as the 30 days of a key.
+				words = append(words, fmt.Sprint(value))
 			}
 		}
 
@@ -221,5 +226,66 @@ func TestWebTypesKnowsEveryAddress(t *testing.T) {
 
 	if !slices.Equal(missing, want) {
 		t.Errorf("left out = %q, want %q", missing, want)
+	}
+}
+
+const webReferenceFile = "../../web/src/lib/api/reference.ts"
+
+func TestWebTypesReference(t *testing.T) {
+	ref := loadReference()
+	storeOK(t, ref.err)
+	var out strings.Builder
+	header, _, _ := strings.Cut(webTypes(t, ref.doc), "\n\n")
+	fmt.Fprintf(&out, "%s\n\nexport const reference = [\n", header)
+	paths := ref.doc.Paths.Map()
+
+	for _, path := range slices.Sorted(maps.Keys(paths)) {
+		methods := paths[path].Operations()
+
+		for _, method := range slices.Sorted(maps.Keys(methods)) {
+			operation := methods[method]
+			group := operation.Tags[0]
+
+			switch group {
+			case "Manage":
+				group = "Scans and libraries"
+			case "OPDS":
+				group = "E-reader apps"
+			}
+
+			row := struct {
+				Method  string `json:"method"`
+				Path    string `json:"path"`
+				Summary string `json:"summary"`
+				Group   string `json:"group"`
+				Access  any    `json:"access"`
+				Body    string `json:"body,omitempty"`
+			}{Method: method, Path: path, Summary: operation.Summary, Group: group, Access: operation.Extensions["x-almagest-access"]}
+
+			if operation.RequestBody != nil && slices.Contains([]string{"POST", "PUT", "PATCH"}, method) {
+				if example := operation.RequestBody.Value.Content["application/json"].Example; example != nil {
+					body, err := json.Marshal(example)
+					storeOK(t, err)
+					row.Body = string(body)
+				}
+			}
+
+			line, err := json.Marshal(row)
+			storeOK(t, err)
+			fmt.Fprintf(&out, "\t%s,\n", line)
+		}
+	}
+
+	out.WriteString("] as const;\n")
+
+	if os.Getenv("ALMAGEST_WRITE") != "" {
+		storeOK(t, os.WriteFile(webReferenceFile, []byte(out.String()), 0o644))
+	}
+
+	got, err := os.ReadFile(webReferenceFile)
+	storeOK(t, err)
+
+	if string(got) != out.String() {
+		t.Errorf("%s does not fit the API reference. Write it again: ALMAGEST_WRITE=1 go test ./tests -run TestWebTypesReference", webReferenceFile)
 	}
 }

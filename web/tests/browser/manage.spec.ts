@@ -71,8 +71,6 @@ test('many lost files change nothing until a person says so', async ({ page, ser
 
 	const card = page.getByRole('region', { name: 'Shrinking', exact: true });
 	await expect(card).toContainText('36 files were gone at the last scan, so Almagest changed nothing.');
-	await card.getByText('Last scans').click();
-	await expect(card.getByRole('row').nth(1)).toContainText('36 files were gone, so nothing was changed');
 	expect(await checkAccess(page)).toEqual([]);
 	await card.getByRole('button', { name: 'These files are really gone' }).click();
 	await expect(page.getByRole('dialog')).toContainText('Are 36 files really gone?');
@@ -81,4 +79,7 @@ test('many lost files change nothing until a person says so', async ({ page, ser
 	await expect(card.getByRole('button', { name: 'These files are really gone' })).toBeHidden();
 	// One scan is not enough to call a file missing, so all books are still there.
 	await expect(card).toContainText('40 books');
+	await page.goto('/settings/scans');
+	await expect(page.getByRole('heading', { name: 'Last scans' })).toBeVisible();
+	await expect(page.getByText('36 files were gone, so nothing was changed')).toBeVisible();
 });

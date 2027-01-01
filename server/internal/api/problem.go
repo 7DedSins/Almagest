@@ -70,6 +70,7 @@ var (
 	bookTooLarge     = newProblem(422, "book-too-large", "The book or one of its parts is too large.", "Try a smaller copy of the book.")
 	bookUnsupported  = newProblem(422, "book-unsupported", "Almagest cannot read this book in the web reader.", "Try a supported EPUB or KEPUB copy.")
 	badAccept        = newProblem(400, "bad-accept", "This number of lost files cannot be accepted", "It must be positive and belong to exactly one folder.")
+	backupRunning    = newProblem(409, "backup-running", "A backup is already running.", "Wait for it to finish, then try again.")
 	scanRunning      = newProblem(409, "scan-running", "A scan is running already", "Only one can run at a time, also with the command almagest scan.")
 	scanNotRunning   = newProblem(409, "scan-not-running", "No scan is running", "A scan of the command almagest scan can only be stopped there.")
 	tooManyLines     = newProblem(503, "too-many-lines", "Too many apps listen", "At most 20 can listen to the events at the same time. The Retry-After header has the number of seconds to wait.")

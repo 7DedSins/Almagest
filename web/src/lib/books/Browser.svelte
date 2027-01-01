@@ -11,6 +11,7 @@
 	import FirstSteps from '#lib/library/FirstSteps.svelte';
 	import { libraries } from '#lib/library/libraries.svelte.js';
 	import Button from '#lib/ui/Button.svelte';
+	import Chip from '#lib/ui/Chip.svelte';
 	import Icon from '#lib/ui/Icon.svelte';
 	import Loading from '#lib/ui/Loading.svelte';
 	import Notice from '#lib/ui/Notice.svelte';
@@ -182,10 +183,7 @@
 			<fieldset>
 				<legend>Show</legend>
 				{#each choices as { value, label } (value)}
-					<label class="option">
-						<input type="radio" name="view" {value} checked={value === view} onchange={() => chooseView(value)} />
-						<span>{label}</span>
-					</label>
+					<Chip name="view" {value} checked={value === view} onchange={() => chooseView(value)}>{label}</Chip>
 				{/each}
 			</fieldset>
 
@@ -255,40 +253,12 @@
 		flex-wrap: wrap;
 	}
 
-	/* The radios stay in the keyboard order while their labels draw the pill. */
-	legend, .option input {
+	legend {
 		position: absolute;
 		width: 1px;
 		height: 1px;
 		margin: 0;
 		clip-path: inset(50%);
-	}
-
-	.option {
-		min-width: 0;
-		cursor: pointer;
-	}
-
-	.option span {
-		display: grid;
-		place-items: center;
-		min-width: var(--tap-min);
-		min-height: var(--tap-min);
-		/* Less room at the sides on a small phone, so that the word stays in one piece at twice the text size. */
-		padding: var(--space-1) min(var(--space-3), 3vw);
-		border-radius: var(--radius-pill);
-		overflow-wrap: normal;
-	}
-
-	.option input:checked + span {
-		background: var(--selection-glass);
-		color: var(--accent-strong);
-		box-shadow: inset 0 0 0 1px var(--accent);
-	}
-
-	.option input:focus-visible + span {
-		outline: 2px solid var(--focus-ring);
-		outline-offset: var(--space-1);
 	}
 
 	.sort {

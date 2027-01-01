@@ -25,6 +25,18 @@ var (
 	ErrNoPart      = errors.New("not in the file")
 )
 
+// MetadataProblemPrefixes maps saved BookError prefixes to problem kinds.
+// A missing part makes the whole book damaged for the purpose of this list.
+func MetadataProblemPrefixes() map[string]string {
+	return map[string]string{
+		ErrBroken.Error():      "damaged",
+		ErrProtected.Error():   "locked",
+		ErrLimit.Error():       "too-large",
+		ErrUnsupported.Error(): "unsupported",
+		ErrNoPart.Error():      "damaged",
+	}
+}
+
 // BookError says that the book itself is bad. It will be just as bad tomorrow, so the reason can be saved and the file is left alone until it changes.
 // Every other error of this package means "nobody knows": the storage gave no answer, the time was over, or somebody cancelled.
 type BookError struct {

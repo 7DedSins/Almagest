@@ -23,6 +23,7 @@ import Notice from '../src/lib/ui/Notice.svelte';
 import Page from '../src/lib/ui/Page.svelte';
 import Layout from '../src/routes/+layout.svelte';
 import Settings from '../src/routes/settings/+page.svelte';
+import Appearance from '../src/routes/settings/appearance/+page.svelte';
 
 // A small piece of page to put inside a component.
 const text = (html: string) => createRawSnippet(() => ({ render: () => `<span>${html}</span>` }));
@@ -183,7 +184,7 @@ describe('the building blocks', () => {
 describe('the settings', () => {
 	it('offers the four themes and marks the chosen one', () => {
 		mocked.theme.name = 'amoled';
-		const { body } = render(Settings);
+		const { body } = render(Appearance);
 		const radios = [...body.matchAll(/<input[^>]*type="radio"[^>]*>/g)].map(([tag]) => tag);
 
 		expect(radios.map((tag) => tag.match(/value="([^"]*)"/)?.[1])).toEqual(['celestial', 'amoled', 'parchment', 'system']);

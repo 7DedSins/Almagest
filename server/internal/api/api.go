@@ -66,7 +66,8 @@ type Options struct {
 	// Stopping is closed when the program begins to stop. Open lines end then, and nobody has to wait for them. It can be nil.
 	Stopping <-chan struct{}
 	// DataDir is "/data". The covers are below it, in derived/covers.
-	DataDir string
+	DataDir    string
+	BackupKeep int
 	// Pages is the web app. It gets addresses outside the table, /api and /opds.
 	Pages          http.Handler
 	TrustedProxies []netip.Prefix
@@ -121,6 +122,11 @@ func (s *Server) Routes() []Route {
 		{"DELETE", "/api/v1/credentials/{id}", SignedIn, s.deleteCredential},
 		{"POST", "/api/v1/credentials/{id}/renew", SignedIn, s.renewCredential},
 		{"GET", "/api/v1/server", Owner, s.serverInfo},
+		{"GET", "/api/v1/problems", Owner, s.problems},
+		{"GET", "/api/v1/storage", Owner, s.storage},
+		{"DELETE", "/api/v1/storage/copies", Owner, s.clearCopies},
+		{"GET", "/api/v1/backups", Owner, s.backups},
+		{"POST", "/api/v1/backups", Owner, s.makeBackup},
 		{"GET", "/api/v1/users", Owner, s.listUsers},
 		{"POST", "/api/v1/users", Owner, s.addReader},
 		{"PATCH", "/api/v1/users/{id}", Owner, s.editReader},
