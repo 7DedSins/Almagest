@@ -147,12 +147,12 @@
 						{/if}
 					{/each}
 				</fieldset>
-				<label>End <select bind:value={expiry}>
+				<div class="row"><label for="key-end">End</label> <select id="key-end" bind:value={expiry}>
 					<option value={30}>30 days</option>
 					<option value={90}>90 days</option>
 					<option value={365}>1 year</option>
 					<option value={null}>No end</option>
-				</select></label>
+				</select></div>
 				{#if problem}<Notice kind="danger">{explain(problem)}</Notice>{/if}
 				<div class="row"><Button kind="primary" type="submit" {busy}>Make key</Button><Button busy={busy} onclick={closeForm}>Cancel</Button></div>
 			</form>

@@ -26,7 +26,7 @@
 			<p>Almagest{server.data?.version === 'dev' ? ', own build' : server.data ? ` ${server.data.version}` : ''}</p>
 		{/if}
 		<p>Free software under the MIT licence. It contains work of other people:</p>
-		<ul class="licence-links">
+		<ul class="licence-links" aria-label="Licences">
 			{#each licences as { file, label } (file)}
 				<!-- asset knows only the files in web/static, so it is told that every name is one of them. -->
 				<li><a href={asset(`licences/${file}.txt` as 'licences/lucide.txt')} data-sveltekit-reload>{label}</a></li>

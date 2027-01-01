@@ -14,7 +14,7 @@ test('settings show the version to the owner, and the licences to everybody', as
 	expect(await checkAccess(page)).toEqual([]);
 
 	// Every link leads to a text file with a licence, and not to the app or to an empty file.
-	const links = await about.getByRole('link').evaluateAll((found) => found.map((link) => (link as HTMLAnchorElement).href));
+	const links = await about.getByRole('list', { name: 'Licences' }).getByRole('link').evaluateAll((found) => found.map((link) => (link as HTMLAnchorElement).href));
 	expect(links.map((link) => new URL(link).pathname).sort()).toEqual(
 		['dm-sans', 'fraunces', 'lucide', 'server', 'web'].map((name) => `/licences/${name}.txt`));
 

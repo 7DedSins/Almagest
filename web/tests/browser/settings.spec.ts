@@ -66,7 +66,8 @@ test('an expired key says when it ended', async ({ page, server }) => {
 test('the owner finds a damaged file and searches the API reference', async ({ page, server }) => {
 	await signIn(page, server.owner);
 	await page.goto('/settings/problems');
-	await page.getByRole('radio', { name: /^Damaged/ }).check();
+	// The label lies over its radio, so a person clicks the label.
+	await page.getByText(/^Damaged \(/).click();
 	await expect(page.getByText('special/book-6.epub', { exact: true })).toBeVisible();
 	await expect(page.getByText(/Replace the file and scan again\.$/)).toBeVisible();
 
@@ -80,7 +81,7 @@ test('the owner finds a damaged file and searches the API reference', async ({ p
 	await expect(example).toBeVisible();
 	await expect(example).toContainText(server.url + '/api/v1/problems');
 	await expect(example).toContainText('Authorization: Bearer alm_app_REPLACE_ME');
-	await page.getByRole('radio', { name: 'Look', exact: true }).check();
+	await page.locator('label', { hasText: /^\s*Look\s*$/ }).click();
 	await expect(page.getByText('No addresses match.')).toBeVisible();
 });
 
