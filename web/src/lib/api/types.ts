@@ -47,6 +47,16 @@ export type BookPage = {
 	sources: Array<Source>;
 };
 
+export type BookPart = {
+	name: string;
+	size: number;
+};
+
+export type BookParts = {
+	parts: Array<BookPart>;
+	version: string;
+};
+
 export type BookState = {
 	favorite: boolean;
 	finishedAt: string | null;
@@ -196,7 +206,7 @@ export type Problem = {
 	detail: string;
 	status: number;
 	title: string;
-	type: 'urn:almagest:problem:bad-query' | 'urn:almagest:problem:bad-cursor' | 'urn:almagest:problem:bad-request' | 'urn:almagest:problem:bad-series' | 'urn:almagest:problem:setup-needed' | 'urn:almagest:problem:sign-in-needed' | 'urn:almagest:problem:setup-not-near' | 'urn:almagest:problem:proxy-not-trusted' | 'urn:almagest:problem:method-not-allowed' | 'urn:almagest:problem:setup-done' | 'urn:almagest:problem:too-large' | 'urn:almagest:problem:not-json' | 'urn:almagest:problem:bad-username' | 'urn:almagest:problem:bad-email' | 'urn:almagest:problem:bad-rights' | 'urn:almagest:problem:bad-expiry' | 'urn:almagest:problem:username-used' | 'urn:almagest:problem:not-blocked' | 'urn:almagest:problem:not-a-reader' | 'urn:almagest:problem:bad-password' | 'urn:almagest:problem:csrf-needed' | 'urn:almagest:problem:not-allowed' | 'urn:almagest:problem:wrong-password' | 'urn:almagest:problem:too-many-tries' | 'urn:almagest:problem:not-found' | 'urn:almagest:problem:bad-label' | 'urn:almagest:problem:bad-kind' | 'urn:almagest:problem:bad-name' | 'urn:almagest:problem:folder-place' | 'urn:almagest:problem:folder-missing' | 'urn:almagest:problem:folder-used' | 'urn:almagest:problem:from-file' | 'urn:almagest:problem:storage-off' | 'urn:almagest:problem:too-many-lines' | 'urn:almagest:problem:internal' | 'urn:almagest:problem:bad-accept' | 'urn:almagest:problem:scan-running' | 'urn:almagest:problem:scan-not-running' | 'urn:almagest:problem:no-space' | 'urn:almagest:problem:file-changed' | 'urn:almagest:problem:file-missing' | 'urn:almagest:problem:newer-place' | 'urn:almagest:problem:bad-place';
+	type: 'urn:almagest:problem:bad-query' | 'urn:almagest:problem:bad-cursor' | 'urn:almagest:problem:bad-request' | 'urn:almagest:problem:bad-series' | 'urn:almagest:problem:setup-needed' | 'urn:almagest:problem:sign-in-needed' | 'urn:almagest:problem:setup-not-near' | 'urn:almagest:problem:proxy-not-trusted' | 'urn:almagest:problem:method-not-allowed' | 'urn:almagest:problem:setup-done' | 'urn:almagest:problem:too-large' | 'urn:almagest:problem:not-json' | 'urn:almagest:problem:bad-username' | 'urn:almagest:problem:bad-email' | 'urn:almagest:problem:bad-rights' | 'urn:almagest:problem:bad-expiry' | 'urn:almagest:problem:username-used' | 'urn:almagest:problem:not-blocked' | 'urn:almagest:problem:not-a-reader' | 'urn:almagest:problem:bad-password' | 'urn:almagest:problem:csrf-needed' | 'urn:almagest:problem:not-allowed' | 'urn:almagest:problem:wrong-password' | 'urn:almagest:problem:too-many-tries' | 'urn:almagest:problem:not-found' | 'urn:almagest:problem:bad-label' | 'urn:almagest:problem:bad-kind' | 'urn:almagest:problem:bad-name' | 'urn:almagest:problem:folder-place' | 'urn:almagest:problem:folder-missing' | 'urn:almagest:problem:folder-used' | 'urn:almagest:problem:from-file' | 'urn:almagest:problem:storage-off' | 'urn:almagest:problem:too-many-lines' | 'urn:almagest:problem:internal' | 'urn:almagest:problem:bad-accept' | 'urn:almagest:problem:scan-running' | 'urn:almagest:problem:scan-not-running' | 'urn:almagest:problem:no-space' | 'urn:almagest:problem:file-changed' | 'urn:almagest:problem:file-missing' | 'urn:almagest:problem:newer-place' | 'urn:almagest:problem:bad-place' | 'urn:almagest:problem:copy-needed' | 'urn:almagest:problem:book-locked' | 'urn:almagest:problem:book-broken' | 'urn:almagest:problem:book-too-large' | 'urn:almagest:problem:book-unsupported';
 };
 
 export type ScanRun = {
@@ -305,6 +315,7 @@ export const addresses = {
 	saveProgress: 'PUT /api/v1/editions/{id}/progress',
 	getCopy: 'GET /api/v1/files/{id}/copy',
 	startCopy: 'POST /api/v1/files/{id}/copy',
+	getParts: 'GET /api/v1/files/{id}/parts',
 	listFolders: 'POST /api/v1/folders',
 	getHome: 'GET /api/v1/home',
 	listLibraries: 'GET /api/v1/libraries',
@@ -378,6 +389,7 @@ export type Operations = {
 	}; answer: Place };
 	getCopy: { path: { id: string }; answer: Copy };
 	startCopy: { path: { id: string }; answer: Copy };
+	getParts: { path: { id: string }; answer: BookParts };
 	listFolders: { body: {
 		path?: string;
 	}; answer: FolderList };

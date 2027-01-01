@@ -80,6 +80,9 @@ type Server struct {
 	options            Options
 	limiter            *limiter
 	appPasswordLimiter *limiter
+	// Four slots limit the number of parts held in memory at once. The hardened Compose file gives the server 512 MB.
+	partSlots chan struct{}
+
 	// lastProxyWarn is the time of the last warning about a proxy. Requests run side by side, so the mutex guards it.
 	proxyWarnMu   sync.Mutex
 	lastProxyWarn time.Time
@@ -97,7 +100,7 @@ func New(options Options) *Server {
 		options.Now = time.Now
 	}
 
-	return &Server{options: options, limiter: newLimiter(), appPasswordLimiter: newLimiter()}
+	return &Server{options: options, limiter: newLimiter(), appPasswordLimiter: newLimiter(), partSlots: make(chan struct{}, 4)}
 }
 
 // Routes is the whole table. Everything that is not in it is closed, except the pages of the web app.
@@ -145,6 +148,8 @@ func (s *Server) Routes() []Route {
 		{"GET", "/api/v1/files/{id}/copy", Read, s.getCopy},
 		{"POST", "/api/v1/files/{id}/copy", Read, s.startCopy},
 		{"GET", "/api/v1/files/{id}/download", Read, s.download},
+		{"GET", "/api/v1/files/{id}/parts", Read, s.getParts},
+		{"GET", "/api/v1/files/{id}/parts/{version}/{number}", Read, s.getParts},
 		{"GET", "/api/v1/authors", Look, s.groups((*store.Catalog).Authors)},
 		{"GET", "/api/v1/series", Look, s.groups((*store.Catalog).SeriesList)},
 		{"POST", "/api/v1/search", Look, s.search},

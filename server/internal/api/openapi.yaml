@@ -1026,6 +1026,65 @@ paths:
         "500": {$ref: '#/components/responses/Internal'}
         "503": {$ref: '#/components/responses/StorageOff'}
         "507": {$ref: '#/components/responses/NoSpace'}
+  /api/v1/files/{id}/parts:
+    get:
+      operationId: getParts
+      summary: List the files inside a checked EPUB or KEPUB copy
+      description: The files are listed in ZIP order, without folders. The first part has number 0. This call never starts a copy.
+      tags: [Reading]
+      x-almagest-access: Read
+      parameters:
+        - {name: id, in: path, required: true, description: The id of a file of a book., schema: {type: string}}
+      responses:
+        "200":
+          description: The version and the files inside the book.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/BookParts'}
+              example: {version: "0123456789abcdef0123456789abcdef", parts: [{name: "OEBPS/ch1.xhtml", size: 1234}]}
+        "400": {$ref: '#/components/responses/BadQuery'}
+        "401": {$ref: '#/components/responses/Unauthorized'}
+        "403": {$ref: '#/components/responses/Refused'}
+        "404": {$ref: '#/components/responses/NotFound'}
+        "409": {$ref: '#/components/responses/CopyNeeded'}
+        "422": {$ref: '#/components/responses/UnreadableBook'}
+        "500": {$ref: '#/components/responses/Internal'}
+  /api/v1/files/{id}/parts/{version}/{number}:
+    get:
+      operationId: getPart
+      summary: Read the bytes of one EPUB or KEPUB part
+      description: |-
+        Use the version and the zero-based number from the list. If the copy has changed, read the list again.
+        Each part can have up to 32 MB after unpacking. Range requests are ignored. HEAD gives the same headers as GET.
+        Text parts of at least 1,024 bytes use gzip when the caller accepts it.
+      tags: [Reading]
+      x-almagest-access: Read
+      parameters:
+        - {name: id, in: path, required: true, description: The id of a file of a book., schema: {type: string}}
+        - {name: version, in: path, required: true, schema: {type: string, pattern: '^[0-9a-f]{32}$'}, example: '0123456789abcdef0123456789abcdef'}
+        - {name: number, in: path, required: true, schema: {type: string, pattern: '^(0|[1-9][0-9]*)$'}, example: '0'}
+      responses:
+        "200":
+          description: The bytes of the part, sent as an attachment without a name.
+          headers:
+            Content-Length: {description: Bytes in the response after any compression., schema: {type: integer, minimum: 0}}
+            Content-Encoding: {description: Present when the response is compressed., schema: {type: string, enum: [gzip]}}
+            Vary: {description: Present when the part can be sent with gzip., schema: {type: string, example: Accept-Encoding}}
+          content:
+            application/octet-stream:
+              schema: {type: string, format: binary}
+              example: "application/epub+zip"
+        "400": {$ref: '#/components/responses/BadQuery'}
+        "401": {$ref: '#/components/responses/Unauthorized'}
+        "403": {$ref: '#/components/responses/Refused'}
+        "404": {$ref: '#/components/responses/NotFound'}
+        "409":
+          description: "copy-needed: start the copy and wait until it is READY. file-changed: the version has changed. Read the list again."
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Problem'}
+        "422": {$ref: '#/components/responses/UnreadableBook'}
+        "500": {$ref: '#/components/responses/Internal'}
   /api/v1/editions/{id}/progress:
     get:
       operationId: getProgress
@@ -1588,6 +1647,16 @@ components:
       content:
         application/problem+json:
           schema: {$ref: '#/components/schemas/Problem'}
+    CopyNeeded:
+      description: "copy-needed: the checked copy is missing. Start the copy and wait until it is READY."
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+    UnreadableBook:
+      description: "book-locked: the book is locked. book-broken: the book is damaged. book-too-large: a reading limit was reached. book-unsupported: the reader cannot use the format."
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
     FileChanged:
       description: "file-changed: the file is another one than at the last scan. Scan the library again."
       content:
@@ -1720,6 +1789,11 @@ components:
             - urn:almagest:problem:file-missing
             - urn:almagest:problem:newer-place
             - urn:almagest:problem:bad-place
+            - urn:almagest:problem:copy-needed
+            - urn:almagest:problem:book-locked
+            - urn:almagest:problem:book-broken
+            - urn:almagest:problem:book-too-large
+            - urn:almagest:problem:book-unsupported
         title: {type: string}
         status: {type: integer}
         detail: {type: string}
@@ -1942,6 +2016,18 @@ components:
         items: {type: array, items: {$ref: '#/components/schemas/Group'}}
         next: {type: string, nullable: true}
         sources: {type: array, items: {$ref: '#/components/schemas/Source'}}
+    BookPart:
+      type: object
+      required: [name, size]
+      properties:
+        name: {type: string, description: The name of the file inside the ZIP.}
+        size: {type: integer, format: int64, minimum: 0, description: The unpacked size claimed by the ZIP.}
+    BookParts:
+      type: object
+      required: [version, parts]
+      properties:
+        version: {type: string, pattern: '^[0-9a-f]{32}$', description: The first 32 characters of the SHA-256 of the checked copy.}
+        parts: {type: array, items: {$ref: '#/components/schemas/BookPart'}, description: Files in ZIP order.}
     Copy:
       type: object
       required: [state, copied, reason]

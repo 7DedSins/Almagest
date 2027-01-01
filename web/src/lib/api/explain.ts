@@ -46,6 +46,11 @@ const messages: Record<ProblemKind, string> = {
 	'file-missing': 'The file is not in its folder any more.',
 	'newer-place': 'Another device saved a newer place in this book. Open the book again to see it.',
 	'bad-place': 'Almagest could not save this place in the book.',
+	'copy-needed': 'The book is not on this server yet. Start the copy and wait for it to finish.',
+	'book-locked': 'This book is locked by the shop that sold it. Almagest cannot open it, and never removes a lock.',
+	'book-broken': 'This book is damaged. Replace it with a working copy and scan the library again.',
+	'book-too-large': 'This book or one of its parts is too large to open. Try a smaller copy.',
+	'book-unsupported': 'The web reader cannot open this book. Try a supported EPUB or KEPUB copy.',
 	'no-answer': 'Almagest did not answer. Look at your connection and try again.'
 };
 

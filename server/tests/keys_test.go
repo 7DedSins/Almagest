@@ -77,7 +77,7 @@ func TestKeyRights(t *testing.T) {
 	storeWant(t, lists[api.Look], []string{"GET /api/v1/auth/me", "GET /api/v1/libraries", "GET /api/v1/libraries/{id}", "GET /api/v1/events", "GET /api/v1/books",
 		"GET /api/v1/shelf", "GET /api/v1/books/{id}", "GET /api/v1/authors", "GET /api/v1/series", "POST /api/v1/search", "GET /api/v1/covers/{key}/{file}", "GET /api/v1/openapi.yaml"})
 	storeWant(t, lists[api.Read], []string{"GET /api/v1/home", "GET /api/v1/books/{id}/state", "PUT /api/v1/books/{id}/state", "GET /api/v1/editions/{id}/progress",
-		"PUT /api/v1/editions/{id}/progress", "GET /api/v1/files/{id}/copy", "POST /api/v1/files/{id}/copy", "GET /api/v1/files/{id}/download"})
+		"PUT /api/v1/editions/{id}/progress", "GET /api/v1/files/{id}/copy", "POST /api/v1/files/{id}/copy", "GET /api/v1/files/{id}/download", "GET /api/v1/files/{id}/parts", "GET /api/v1/files/{id}/parts/{version}/{number}"})
 	storeWant(t, lists[api.Scan], []string{"POST /api/v1/scans"})
 	storeWant(t, u.list(t), "Anna owner, Bob reader")
 }

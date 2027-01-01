@@ -2,9 +2,12 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 
 	"github.com/7DedSins/Almagest/server/internal/account"
+	"github.com/7DedSins/Almagest/server/internal/blobs"
+	"github.com/7DedSins/Almagest/server/internal/bookfile"
 	"github.com/7DedSins/Almagest/server/internal/library"
 	"github.com/7DedSins/Almagest/server/internal/store"
 )
@@ -61,12 +64,36 @@ var (
 	noSpace          = newProblem(507, "no-space", "The server has no room for the book", "Free some space on the data disk, then try again.")
 	fileChanged      = newProblem(409, "file-changed", "The book file changed", "Scan the library, then try again.")
 	fileMissing      = newProblem(404, "file-missing", "The book file is missing", "The file is not in its folder any more.")
+	copyNeeded       = newProblem(409, "copy-needed", "The book is not on this server yet", "Start the copy with POST /api/v1/files/{id}/copy and wait until it is READY.")
+	bookLocked       = newProblem(422, "book-locked", "The book is locked.", "Almagest cannot open this book. Use an unlocked copy.")
+	bookBroken       = newProblem(422, "book-broken", "The book is damaged.", "Replace the file with a working copy and scan the library again.")
+	bookTooLarge     = newProblem(422, "book-too-large", "The book or one of its parts is too large.", "Try a smaller copy of the book.")
+	bookUnsupported  = newProblem(422, "book-unsupported", "Almagest cannot read this book in the web reader.", "Try a supported EPUB or KEPUB copy.")
 	badAccept        = newProblem(400, "bad-accept", "This number of lost files cannot be accepted", "It must be positive and belong to exactly one folder.")
 	scanRunning      = newProblem(409, "scan-running", "A scan is running already", "Only one can run at a time, also with the command almagest scan.")
 	scanNotRunning   = newProblem(409, "scan-not-running", "No scan is running", "A scan of the command almagest scan can only be stopped there.")
 	tooManyLines     = newProblem(503, "too-many-lines", "Too many apps listen", "At most 20 can listen to the events at the same time. The Retry-After header has the number of seconds to wait.")
 	internalProblem  = newProblem(500, "internal", "Something went wrong on the server", "The log of the server has the reason.")
 )
+
+func bookProblem(err error) problem {
+	switch {
+	case errors.Is(err, blobs.ErrNoCopy):
+		return copyNeeded
+	case errors.Is(err, bookfile.ErrProtected):
+		return bookLocked
+	case errors.Is(err, bookfile.ErrBroken):
+		return bookBroken
+	case errors.Is(err, bookfile.ErrLimit):
+		return bookTooLarge
+	case errors.Is(err, bookfile.ErrUnsupported):
+		return bookUnsupported
+	case errors.Is(err, bookfile.ErrNoPart):
+		return notFound
+	default:
+		return internalProblem
+	}
+}
 
 func writeProblem(w http.ResponseWriter, p problem) {
 	writeJSON(w, p.Status, "application/problem+json", p)

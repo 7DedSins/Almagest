@@ -214,7 +214,7 @@ func TestWebTypesKnowsEveryAddress(t *testing.T) {
 
 	slices.Sort(missing)
 	want := []string{
-		http.MethodGet + " /api/v1/covers/{key}/{file}", http.MethodGet + " /api/v1/events", http.MethodGet + " /api/v1/files/{id}/download",
+		http.MethodGet + " /api/v1/covers/{key}/{file}", http.MethodGet + " /api/v1/events", http.MethodGet + " /api/v1/files/{id}/download", http.MethodGet + " /api/v1/files/{id}/parts/{version}/{number}",
 		http.MethodGet + " /api/v1/openapi.yaml",
 		http.MethodGet + " /healthz", http.MethodGet + " /readyz",
 	}
