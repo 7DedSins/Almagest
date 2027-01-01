@@ -47,6 +47,13 @@ export type BookPage = {
 	sources: Array<Source>;
 };
 
+export type BookState = {
+	favorite: boolean;
+	finishedAt: string | null;
+	startedAt: string | null;
+	status: 'UNREAD' | 'READING' | 'FINISHED' | 'SET_ASIDE';
+};
+
 export type BookSummary = {
 	addedAt: string;
 	authors: Array<Named>;
@@ -58,6 +65,18 @@ export type BookSummary = {
 	series: Array<Series>;
 	subtitle: string;
 	title: string;
+};
+
+export type Continue = {
+	book: BookSummary;
+	editionId: string | null;
+	totalProgression: number;
+};
+
+export type Copy = {
+	copied: number;
+	reason: 'storage-off' | 'no-space' | 'file-changed' | 'file-missing' | 'failed' | null;
+	state: 'NONE' | 'COPYING' | 'READY' | 'FAILED';
 };
 
 export type Cover = {
@@ -76,7 +95,7 @@ export type Credential = {
 	createdAt: string;
 	expiresAt: string | null;
 	id: string;
-	kind: 'session' | 'app_token' | 'scan_token';
+	kind: 'session' | 'app_token' | 'scan_token' | 'app_password';
 	label: string;
 	lastUsedAt: string | null;
 };
@@ -86,7 +105,7 @@ export type CredentialItem = {
 	current: boolean;
 	expiresAt: string | null;
 	id: string;
-	kind: 'session' | 'app_token' | 'scan_token';
+	kind: 'session' | 'app_token' | 'scan_token' | 'app_password';
 	label: string;
 	lastUsedAt: string | null;
 };
@@ -105,6 +124,7 @@ export type Edition = {
 };
 
 export type File = {
+	copy: Copy;
 	id: string;
 	missing: boolean;
 	path?: string;
@@ -154,11 +174,27 @@ export type NewAccount = {
 	user: Account;
 };
 
+export type NewerPlace = {
+	current: Place;
+	detail: string;
+	status: number;
+	title: string;
+	type: 'urn:almagest:problem:newer-place';
+};
+
+export type Place = {
+	device: string;
+	locator: Record<string, unknown> | null;
+	totalProgression: number;
+	updatedAt: string | null;
+	version: number;
+};
+
 export type Problem = {
 	detail: string;
 	status: number;
 	title: string;
-	type: 'urn:almagest:problem:bad-query' | 'urn:almagest:problem:bad-cursor' | 'urn:almagest:problem:bad-request' | 'urn:almagest:problem:bad-series' | 'urn:almagest:problem:setup-needed' | 'urn:almagest:problem:sign-in-needed' | 'urn:almagest:problem:wrong-code' | 'urn:almagest:problem:proxy-not-trusted' | 'urn:almagest:problem:method-not-allowed' | 'urn:almagest:problem:setup-done' | 'urn:almagest:problem:too-large' | 'urn:almagest:problem:not-json' | 'urn:almagest:problem:bad-username' | 'urn:almagest:problem:username-used' | 'urn:almagest:problem:not-blocked' | 'urn:almagest:problem:not-a-reader' | 'urn:almagest:problem:bad-password' | 'urn:almagest:problem:csrf-needed' | 'urn:almagest:problem:not-allowed' | 'urn:almagest:problem:wrong-password' | 'urn:almagest:problem:too-many-tries' | 'urn:almagest:problem:not-found' | 'urn:almagest:problem:bad-label' | 'urn:almagest:problem:bad-kind' | 'urn:almagest:problem:bad-name' | 'urn:almagest:problem:folder-place' | 'urn:almagest:problem:folder-missing' | 'urn:almagest:problem:folder-used' | 'urn:almagest:problem:from-file' | 'urn:almagest:problem:storage-off' | 'urn:almagest:problem:too-many-lines' | 'urn:almagest:problem:internal' | 'urn:almagest:problem:bad-accept' | 'urn:almagest:problem:scan-running' | 'urn:almagest:problem:scan-not-running';
+	type: 'urn:almagest:problem:bad-query' | 'urn:almagest:problem:bad-cursor' | 'urn:almagest:problem:bad-request' | 'urn:almagest:problem:bad-series' | 'urn:almagest:problem:setup-needed' | 'urn:almagest:problem:sign-in-needed' | 'urn:almagest:problem:wrong-code' | 'urn:almagest:problem:proxy-not-trusted' | 'urn:almagest:problem:method-not-allowed' | 'urn:almagest:problem:setup-done' | 'urn:almagest:problem:too-large' | 'urn:almagest:problem:not-json' | 'urn:almagest:problem:bad-username' | 'urn:almagest:problem:username-used' | 'urn:almagest:problem:not-blocked' | 'urn:almagest:problem:not-a-reader' | 'urn:almagest:problem:bad-password' | 'urn:almagest:problem:csrf-needed' | 'urn:almagest:problem:not-allowed' | 'urn:almagest:problem:wrong-password' | 'urn:almagest:problem:too-many-tries' | 'urn:almagest:problem:not-found' | 'urn:almagest:problem:bad-label' | 'urn:almagest:problem:bad-kind' | 'urn:almagest:problem:bad-name' | 'urn:almagest:problem:folder-place' | 'urn:almagest:problem:folder-missing' | 'urn:almagest:problem:folder-used' | 'urn:almagest:problem:from-file' | 'urn:almagest:problem:storage-off' | 'urn:almagest:problem:too-many-lines' | 'urn:almagest:problem:internal' | 'urn:almagest:problem:bad-accept' | 'urn:almagest:problem:scan-running' | 'urn:almagest:problem:scan-not-running' | 'urn:almagest:problem:no-space' | 'urn:almagest:problem:file-changed' | 'urn:almagest:problem:file-missing' | 'urn:almagest:problem:newer-place' | 'urn:almagest:problem:bad-place';
 };
 
 export type ScanRun = {
@@ -244,9 +280,15 @@ export const addresses = {
 	listBooks: 'GET /api/v1/books',
 	getBook: 'GET /api/v1/books/{id}',
 	editBook: 'PATCH /api/v1/books/{id}',
+	getBookState: 'GET /api/v1/books/{id}/state',
+	saveBookState: 'PUT /api/v1/books/{id}/state',
 	listCredentials: 'GET /api/v1/credentials',
 	createCredential: 'POST /api/v1/credentials',
 	deleteCredential: 'DELETE /api/v1/credentials/{id}',
+	getProgress: 'GET /api/v1/editions/{id}/progress',
+	saveProgress: 'PUT /api/v1/editions/{id}/progress',
+	getCopy: 'GET /api/v1/files/{id}/copy',
+	startCopy: 'POST /api/v1/files/{id}/copy',
 	listFolders: 'POST /api/v1/folders',
 	getHome: 'GET /api/v1/home',
 	listLibraries: 'GET /api/v1/libraries',
@@ -292,18 +334,32 @@ export type Operations = {
 		} | null;
 		seriesFromFile?: boolean;
 	}; answer: Book };
+	getBookState: { path: { id: string }; answer: BookState };
+	saveBookState: { path: { id: string }; body: {
+		favorite?: boolean;
+		status?: 'UNREAD' | 'READING' | 'FINISHED' | 'SET_ASIDE';
+	}; answer: BookState };
 	listCredentials: { answer: {
 		items: Array<CredentialItem>;
 	} };
 	createCredential: { body: {
-		kind: 'scan_token';
+		kind: 'scan_token' | 'app_password';
 		label: string;
 	}; answer: CreatedCredential };
 	deleteCredential: { path: { id: string }; answer: undefined };
+	getProgress: { path: { id: string }; answer: Place };
+	saveProgress: { path: { id: string }; body: {
+		baseVersion: number;
+		locator: Record<string, unknown>;
+		totalProgression: number;
+	}; answer: Place };
+	getCopy: { path: { id: string }; answer: Copy };
+	startCopy: { path: { id: string }; answer: Copy };
 	listFolders: { body: {
 		path?: string;
 	}; answer: FolderList };
 	getHome: { answer: {
+		continue: Array<Continue>;
 		libraries: Array<Library>;
 		newest: Array<BookSummary>;
 	} };

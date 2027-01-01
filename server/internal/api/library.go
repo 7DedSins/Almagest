@@ -103,7 +103,24 @@ func (s *Server) home(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeJSON(w, http.StatusOK, "application/json", map[string]any{"newest": describeSummaries(newest), "libraries": libraries})
+	reading, err := s.options.Catalog.Reading(r.Context(), callerOf(r).user.ID, 20)
+
+	if !s.catalogOK(w, r, err) {
+		return
+	}
+
+	// The books the caller is reading. An empty list is [] in JSON, and editionId is null when no place was saved.
+	items := make([]map[string]any, 0, len(reading))
+
+	for _, item := range reading {
+		items = append(items, map[string]any{
+			"book": describeSummary(item.Book), "editionId": nextID(item.EditionID), "totalProgression": item.TotalProgression,
+		})
+	}
+
+	writeJSON(w, http.StatusOK, "application/json", map[string]any{
+		"continue": items, "newest": describeSummaries(newest), "libraries": libraries,
+	})
 }
 
 // libraries is GET /api/v1/libraries.

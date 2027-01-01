@@ -105,11 +105,12 @@ func TestBooksAnswer(t *testing.T) {
 	wantJSON(t, b.get(t, b.bob, "/api/v1/books?limit=1&order=added&after="+b.omens+"&library=&author="), `{"items":[{`+duneSummary+`}],"next":null,"sources":[`+emptyReader+`,`+novelsReader+`]}`)
 
 	const details = `,"description":"Sand.","seriesByHand":false,"language":"","publisher":"","published":"","identifiers":{"isbn":"9780441172719"},"people":[{"id":"people1","name":"Frank Herbert","role":"author"}],"subjects":["Desert"],`
-	file := `{"id":"file2","position":1,"size":10,"missing":false,"problem":null`
+	// This server has no folder for the source "s", so no copy of the file can be made.
+	file := `{"id":"file2","position":1,"size":10,"missing":false,"problem":null,"copy":{"state":"FAILED","copied":0,"reason":"storage-off"}`
 	wantJSON(t, b.get(t, b.anna, "/api/v1/books/"+b.dune), `{`+duneSummary+details+`"editions":[{"id":"editions1","format":"EPUB","pages":null,"files":[`+file+`,"path":"file2.x"}]}],"sources":[`+novelsOwner+`]}`)
 	catalogExec(t, b.db, "UPDATE editions SET page_count = 412; UPDATE files SET meta_error = 'locked by a shop', presence = 'MISSING'")
 	wantJSON(t, b.get(t, b.bob, "/api/v1/books/"+b.dune), `{`+strings.Replace(duneSummary, `"missing":false`, `"missing":true`, 1)+details+
-		`"editions":[{"id":"editions1","format":"EPUB","pages":412,"files":[{"id":"file2","position":1,"size":10,"missing":true,"problem":"locked by a shop"}]}],"sources":[`+novelsReader+`]}`)
+		`"editions":[{"id":"editions1","format":"EPUB","pages":412,"files":[{"id":"file2","position":1,"size":10,"missing":true,"problem":"locked by a shop","copy":{"state":"FAILED","copied":0,"reason":"file-missing"}}]}],"sources":[`+novelsReader+`]}`)
 	wantProblem(t, b.send("GET", "/api/v1/books/unknown", "", "Authorization", b.anna), 404, "not-found")
 
 	// A file that one scan did not find is not missing yet.
@@ -133,7 +134,7 @@ func TestLibrariesAnswer(t *testing.T) {
 	wantJSON(t, b.get(t, b.anna, "/api/v1/libraries/l"), novels)
 	wantJSON(t, b.get(t, b.bob, "/api/v1/libraries/l"), strings.NewReplacer(novelsOwner, novelsReader, `"editable":true`, `"editable":false`).Replace(novels))
 	wantProblem(t, b.send("GET", "/api/v1/libraries/x", "", "Authorization", b.anna), 404, "not-found")
-	wantJSON(t, b.get(t, b.anna, "/api/v1/home"), `{"newest":[{`+omensSummary+`},{`+duneSummary+`}],"libraries":[`+empty+`,`+novels+`]}`)
+	wantJSON(t, b.get(t, b.anna, "/api/v1/home"), `{"continue":[],"newest":[{`+omensSummary+`},{`+duneSummary+`}],"libraries":[`+empty+`,`+novels+`]}`)
 
 	for i := range 25 {
 		b.shelf.add(t, store.Book{Title: fmt.Sprint("More ", i)})

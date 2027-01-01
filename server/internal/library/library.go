@@ -195,6 +195,20 @@ func New(ctx context.Context, cfg config.Config, catalog *store.Catalog, dataDir
 	return s, nil
 }
 
+// Source returns the current source behind the door for a folder such as "novels/cloud".
+func (s *Service) Source(folderID string) (source.Source, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	for _, folder := range s.folders {
+		if folder.folder.ID == folderID {
+			return folder.source, true
+		}
+	}
+
+	return nil, false
+}
+
 // HasFolders is false when there is nothing to scan.
 func (s *Service) HasFolders() bool {
 	folders, _ := s.snapshot()

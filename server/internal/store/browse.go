@@ -34,6 +34,7 @@ type Summary struct {
 type BookQuery struct {
 	LibraryID, AuthorID, SeriesID, Order, After string
 	Limit                                       int
+	Initials                                    []string
 }
 
 // Group is an author or series and the number of visible books it has.
@@ -46,6 +47,7 @@ type Group struct {
 type GroupQuery struct {
 	LibraryID, After string
 	Limit            int
+	Initials         []string
 }
 
 // Details adds the full description, credits and editions of one book.
@@ -170,6 +172,8 @@ func browseBooks(ctx context.Context, tx *sql.Tx, q BookQuery) ([]Summary, error
 		args = append(args, q.AuthorID)
 	}
 
+	where, args = filterInitials(where, args, "b.sort_title", q.Initials)
+
 	if q.After != "" {
 		cursor, err := bookCursorValues(ctx, tx, q, order)
 
@@ -225,11 +229,17 @@ func bookCursorValues(ctx context.Context, tx *sql.Tx, q BookQuery, order string
 	return []any{value, q.After}, err
 }
 
+// scanSummary reads one row selected with summaryColumns.
 func scanSummary(row scanner) (Summary, error) {
 	var b Summary
-	err := row.Scan(&b.ID, &b.LibraryID, &b.Title, &b.Subtitle,
-		&b.Cover.Key, &b.Cover.Palette, &b.Cover.ThumbHash, &b.Cover.Ratio, (*catalogTime)(&b.AddedAt), &b.Missing)
+	err := row.Scan(summaryFields(&b)...)
 	return b, err
+}
+
+// summaryFields gives Scan the fields in the same order as summaryColumns.
+func summaryFields(b *Summary) []any {
+	return []any{&b.ID, &b.LibraryID, &b.Title, &b.Subtitle,
+		&b.Cover.Key, &b.Cover.Palette, &b.Cover.ThumbHash, &b.Cover.Ratio, (*catalogTime)(&b.AddedAt), &b.Missing}
 }
 
 // placeholders gives one SQL question mark for each value in a row comparison.
@@ -366,6 +376,7 @@ func (c *Catalog) browseGroups(ctx context.Context, q GroupQuery, g groupKind) (
 		order := "g." + g.sort + " COLLATE NOCASE, g.id"
 		linked := groupBooks(g, q.LibraryID)
 		where := " WHERE EXISTS (SELECT 1" + linked + ")"
+		where, args = filterInitials(where, args, "g."+g.sort, q.Initials)
 
 		if q.After != "" {
 			var name string

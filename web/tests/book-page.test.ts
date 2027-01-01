@@ -15,10 +15,11 @@ vi.mock('../src/lib/api/live.svelte', () => ({ live: mocked.live }));
 vi.mock('../src/lib/library/libraries.svelte', () => ({ libraries: mocked.libraries }));
 
 import BookDetails from '../src/lib/books/BookDetails.svelte';
+import Download from '../src/lib/books/Download.svelte';
 import GroupList from '../src/lib/books/GroupList.svelte';
 import SeriesForm from '../src/lib/books/SeriesForm.svelte';
 
-const file = { id: 'f1', position: 1, size: 1_572_864, missing: false, problem: null };
+const file = { id: 'f1', position: 1, size: 1_572_864, missing: false, problem: null, copy: { state: 'NONE', copied: 0, reason: null } };
 const book = {
 	id: 'b1', libraryId: 'l', title: 'Dune', subtitle: 'A desert', authors: [{ id: 'a1', name: 'Mira Vale' }],
 	series: [{ id: 's1', name: 'Sand', number: '2.5' }], cover: null, formats: ['EPUB'], addedAt: '2026-12-28T10:00:00Z', missing: false,
@@ -71,12 +72,14 @@ describe('the book page', () => {
 		}
 	});
 
-	it('says honestly that the book cannot be opened yet, without dead buttons', () => {
+	it('offers a download for each file and says honestly that there is no reading yet', () => {
 		const { body } = page();
 
-		expect(body).toContain('Almagest cannot open or download books yet.');
-		expect(body).not.toMatch(/<button/);
-		expect(body).not.toMatch(/href="[^"]*(download|read)/i);
+		expect(body).toContain('Download EPUB (1.5 MB)');
+		expect(body).toContain('Download PDF (1.5 MB)');
+		expect(body).toContain('Reading in the browser comes with a later version.');
+		expect(body).not.toContain('cannot open or download');
+		expect(body).not.toMatch(/href="[^"]*read/i);
 	});
 
 	it('shows text from strangers as letters', () => {
@@ -139,5 +142,62 @@ describe('the list of authors or series', () => {
 		expect(body).not.toContain('1 books');
 		expect(body).toContain('1,200 books');
 		expect(body).not.toContain('<b>Mira');
+	});
+});
+
+describe('the download of one file', () => {
+	const download = (copy: object, id = 'f1') => render(Download, { props: { file: { ...file, id, copy: { copied: 0, reason: null, ...copy } } as never, format: 'EPUB' } }).body;
+	const link = /<a[^>]*href="\/api\/v1\/files\/f1\/download"[^>]*>/;
+
+	it('is a button before the copy, and says what happens', () => {
+		const body = download({ state: 'NONE' });
+
+		expect(body).toMatch(/<button[^>]*>[\s\S]*Download EPUB \(1\.5 MB\)/);
+		expect(body).toContain('Not on this server yet.');
+		expect(body).not.toMatch(link);
+	});
+
+	it('shows how far the copy is', () => {
+		const body = download({ state: 'COPYING', copied: 786_431 });
+
+		expect(body).toContain('Copying the book to this server: 49%');
+		expect(body).toMatch(/<progress[^>]*max="1572864"/);
+		expect(body).toMatch(/<progress[^>]*value="786431"/);
+		expect(body).not.toMatch(link);
+	});
+
+	it('is a link that downloads when the copy is there', () => {
+		const body = download({ state: 'READY', copied: 1_572_864 });
+		const [found] = body.match(link) ?? [''];
+
+		expect(found).toContain(' download');
+		expect(body).toContain('Download EPUB (1.5 MB)');
+		expect(body).not.toContain('Not on this server yet.');
+	});
+
+	it('keeps strange ids inside the address', () => {
+		expect(download({ state: 'READY' }, 'a/b?c')).toContain('href="/api/v1/files/a%2Fb%3Fc/download"');
+	});
+
+	it('says why there is no copy, and offers another try', () => {
+		for (const [reason, words] of [
+			['storage-off', 'The storage with this book does not answer.'],
+			['no-space', 'Tell the owner of the server.'],
+			['file-changed', 'The file changed since the last scan.'],
+			['file-missing', 'The file is not in its folder any more.'],
+			['failed', 'The log of the server has the reason.']
+		]) {
+			const body = download({ state: 'FAILED', reason });
+
+			expect(body, reason).toContain(words);
+			expect(body, reason).toContain('Try again');
+			expect(body, reason).not.toMatch(link);
+		}
+	});
+
+	it('tells the owner what to do about a full disk', () => {
+		mocked.session.isOwner = true;
+
+		expect(download({ state: 'FAILED', reason: 'no-space' })).toContain('Free some space on its data disk.');
 	});
 });

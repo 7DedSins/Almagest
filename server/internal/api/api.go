@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/netip"
+	"path"
 	"slices"
 	"strings"
 	"sync"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"github.com/7DedSins/Almagest/server/internal/account"
+	"github.com/7DedSins/Almagest/server/internal/blobs"
 	"github.com/7DedSins/Almagest/server/internal/events"
 	"github.com/7DedSins/Almagest/server/internal/library"
 	"github.com/7DedSins/Almagest/server/internal/store"
@@ -31,6 +33,8 @@ const (
 	Owner
 	// Scan is for the owner, and for programs with a scan token.
 	Scan
+	// AppPassword is for e-reader apps that use HTTP Basic.
+	AppPassword
 )
 
 // Route is one line in the table of addresses, for example POST /api/v1/auth/setup.
@@ -45,6 +49,7 @@ type Options struct {
 	DB       *sql.DB
 	Accounts *account.Service
 	Catalog  *store.Catalog
+	Copies   *blobs.Cache
 	// Libraries adds, changes and scans them.
 	Libraries *library.Service
 	// Events is the same hub that Libraries has.
@@ -53,7 +58,7 @@ type Options struct {
 	Stopping <-chan struct{}
 	// DataDir is "/data". The covers are below it, in derived/covers.
 	DataDir string
-	// Pages is the web app. It gets every address that is not in the table and not under /api.
+	// Pages is the web app. It gets addresses outside the table, /api and /opds.
 	Pages          http.Handler
 	TrustedProxies []netip.Prefix
 	Logger         *slog.Logger
@@ -63,8 +68,9 @@ type Options struct {
 
 // Server holds what the handlers share.
 type Server struct {
-	options Options
-	limiter *limiter
+	options            Options
+	limiter            *limiter
+	appPasswordLimiter *limiter
 	// lastProxyWarn is the time of the last warning about a proxy. Requests run side by side, so the mutex guards it.
 	proxyWarnMu   sync.Mutex
 	lastProxyWarn time.Time
@@ -82,7 +88,7 @@ func New(options Options) *Server {
 		options.Now = time.Now
 	}
 
-	return &Server{options: options, limiter: newLimiter()}
+	return &Server{options: options, limiter: newLimiter(), appPasswordLimiter: newLimiter()}
 }
 
 // Routes is the whole table. Everything that is not in it is closed, except the pages of the web app.
@@ -98,7 +104,7 @@ func (s *Server) Routes() []Route {
 		{"GET", "/api/v1/auth/me", SignedIn, s.me},
 		{"POST", "/api/v1/auth/password", SignedIn, s.changePassword},
 		{"GET", "/api/v1/credentials", SignedIn, s.listCredentials},
-		{"POST", "/api/v1/credentials", Owner, s.createCredential},
+		{"POST", "/api/v1/credentials", SignedIn, s.createCredential},
 		{"DELETE", "/api/v1/credentials/{id}", SignedIn, s.deleteCredential},
 		{"GET", "/api/v1/users", Owner, s.listUsers},
 		{"POST", "/api/v1/users", Owner, s.addReader},
@@ -120,11 +126,30 @@ func (s *Server) Routes() []Route {
 		{"GET", "/api/v1/shelf", SignedIn, s.shelf},
 		{"GET", "/api/v1/books/{id}", SignedIn, s.book},
 		{"PATCH", "/api/v1/books/{id}", Owner, s.editBook},
+		{"GET", "/api/v1/books/{id}/state", SignedIn, s.getBookState},
+		{"PUT", "/api/v1/books/{id}/state", SignedIn, s.saveBookState},
+		{"GET", "/api/v1/editions/{id}/progress", SignedIn, s.getProgress},
+		{"PUT", "/api/v1/editions/{id}/progress", SignedIn, s.saveProgress},
+		{"GET", "/api/v1/files/{id}/copy", SignedIn, s.getCopy},
+		{"POST", "/api/v1/files/{id}/copy", SignedIn, s.startCopy},
+		{"GET", "/api/v1/files/{id}/download", SignedIn, s.download},
 		{"GET", "/api/v1/authors", SignedIn, s.groups((*store.Catalog).Authors)},
 		{"GET", "/api/v1/series", SignedIn, s.groups((*store.Catalog).SeriesList)},
 		{"POST", "/api/v1/search", SignedIn, s.search},
 		{"GET", "/api/v1/covers/{key}/{file}", SignedIn, s.cover},
 		{"GET", "/api/v1/openapi.yaml", SignedIn, s.openapi},
+		{"GET", opdsRoot + "catalog", AppPassword, s.opdsCatalog},
+		{"GET", opdsRoot + "new", AppPassword, s.opdsBooks("new")},
+		{"GET", opdsRoot + "letters", AppPassword, s.opdsLetters},
+		{"GET", opdsRoot + "books", AppPassword, s.opdsBooks("books")},
+		{"GET", opdsRoot + "authors", AppPassword, s.opdsGroups("authors")},
+		{"GET", opdsRoot + "authors/{id}", AppPassword, s.opdsBooks("authors")},
+		{"GET", opdsRoot + "series", AppPassword, s.opdsGroups("series")},
+		{"GET", opdsRoot + "series/{id}", AppPassword, s.opdsBooks("series")},
+		{"GET", opdsRoot + "libraries", AppPassword, s.opdsLibraries},
+		{"GET", opdsRoot + "libraries/{id}", AppPassword, s.opdsBooks("libraries")},
+		{"GET", opdsRoot + "download/{id}", AppPassword, s.download},
+		{"GET", opdsRoot + "covers/{key}/{file}", AppPassword, s.cover},
 	}
 }
 
@@ -141,6 +166,7 @@ func (s *Server) HandlerFor(routes []Route) http.Handler {
 	// methods has the methods of each path, for example "/healthz": ["GET", "HEAD"].
 	methods := make(map[string][]string)
 	public := make(map[string]bool)
+	appPassword := make(map[string]bool)
 
 	for _, route := range routes {
 		mux.HandleFunc(route.Method+" "+route.Path, s.guard(route))
@@ -149,8 +175,12 @@ func (s *Server) HandlerFor(routes []Route) http.Handler {
 			public[route.Path] = true
 		}
 
+		if route.Access == AppPassword {
+			appPassword[route.Path] = true
+		}
+
 		// A line that is closed for everybody must not show up in the Allow header.
-		if route.Access < Public || route.Access > Scan {
+		if route.Access < Public || route.Access > AppPassword {
 			continue
 		}
 
@@ -172,13 +202,16 @@ func (s *Server) HandlerFor(routes []Route) http.Handler {
 		}
 
 		// A stranger must not find out that the address exists.
-		if !public[path] {
+		if appPassword[path] {
+			wrongMethod = s.withAppPassword(wrongMethod)
+		} else if !public[path] {
 			wrongMethod = s.signedIn(wrongMethod)
 		}
 
 		mux.HandleFunc(path, wrongMethod)
 	}
 
+	unknownOPDS := s.withAppPassword(unknownAddress)
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		// Everything else under /api comes here.
 		if isAPI(r) {
@@ -186,12 +219,25 @@ func (s *Server) HandlerFor(routes []Route) http.Handler {
 			return
 		}
 
+		if isOPDS(r) {
+			unknownOPDS(w, r)
+			return
+		}
+
 		s.options.Pages.ServeHTTP(w, r)
 	})
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if isAPI(r) && !s.proxyAllowed(r) {
+		if (isAPI(r) || isOPDS(r)) && !s.proxyAllowed(r) {
 			writeProblem(w, proxyNotTrusted)
+			return
+		}
+
+		// ServeMux redirects paths such as /opds//catalog before running any handler.
+		escaped := strings.TrimSuffix(r.URL.EscapedPath(), "/")
+
+		if isOPDS(r) && path.Clean(escaped) != escaped {
+			unknownOPDS(w, r)
 			return
 		}
 
@@ -205,8 +251,18 @@ func isAPI(r *http.Request) bool {
 	return r.URL.Path == "/api" || strings.HasPrefix(r.URL.Path, "/api/")
 }
 
+// isOPDS is true for /opds and paths below it.
+func isOPDS(r *http.Request) bool {
+	return r.URL.Path == "/opds" || strings.HasPrefix(r.URL.Path, "/opds/")
+}
+
 // noSignIn refuses a request. The type of the problem tells an app whether to show its sign-in or how to make the first account.
 func (s *Server) noSignIn(w http.ResponseWriter, r *http.Request) {
+	s.signInChallenge(w, r, "Bearer")
+}
+
+// signInChallenge asks for a sign-in, or for setup if there is no account yet.
+func (s *Server) signInChallenge(w http.ResponseWriter, r *http.Request, challenge string) {
 	needed, err := s.options.Accounts.SetupNeeded(r.Context())
 
 	if err != nil {
@@ -214,7 +270,7 @@ func (s *Server) noSignIn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	w.Header().Set("WWW-Authenticate", "Bearer")
+	w.Header().Set("WWW-Authenticate", challenge)
 
 	if needed {
 		writeProblem(w, setupNeeded)

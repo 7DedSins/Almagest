@@ -134,3 +134,42 @@ func makeRoom(table map[string]*tries, now time.Time) {
 		delete(table, weakestKey)
 	}
 }
+
+// appPasswordPaused checks existing counts before an app password is looked up.
+func (s *Server) appPasswordPaused(w http.ResponseWriter, r *http.Request, username string) bool {
+	l := s.appPasswordLimiter
+	address, name := addressKey(s.visitor(r)), account.UsernameKey(username)
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	now := s.options.Now()
+	var wait time.Duration
+
+	if t := l.addresses[address]; t != nil && now.Before(t.until) {
+		wait = s.pause(t, addressTries, "address", now)
+	}
+
+	if t := l.accounts[name]; t != nil && now.Before(t.until) {
+		wait = max(wait, s.pause(t, accountTries, "account", now))
+	}
+
+	if wait <= 0 {
+		return false
+	}
+
+	// Round up so a partial second never tells the app to try too soon.
+	seconds := (wait + time.Second - 1) / time.Second
+	w.Header().Set("Retry-After", strconv.Itoa(int(seconds)))
+	writeProblem(w, tooManyTries)
+	return true
+}
+
+// countWrongAppPassword adds one try to each count only after a password fails.
+func (s *Server) countWrongAppPassword(r *http.Request, username string) {
+	l := s.appPasswordLimiter
+	address, name := addressKey(s.visitor(r)), account.UsernameKey(username)
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	now := s.options.Now()
+	current(l.addresses, address, now).count++
+	current(l.accounts, name, now).count++
+}

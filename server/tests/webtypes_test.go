@@ -158,6 +158,9 @@ func tsType(t *testing.T, ref *openapi3.SchemaRef, indent string) string {
 		text = "Array<" + tsType(t, schema.Items, indent) + ">"
 	case schema.Type.Is("object") && len(schema.Properties) != 0:
 		text = tsObject(t, schema, indent)
+	// An object with any fields, such as a Locator.
+	case schema.Type.Is("object") && schema.AdditionalProperties.Has != nil && *schema.AdditionalProperties.Has:
+		text = "Record<string, unknown>"
 	case schema.Type.Is("object") && schema.AdditionalProperties.Schema != nil:
 		text = "Record<string, " + tsType(t, schema.AdditionalProperties.Schema, indent) + ">"
 	case schema.Type.Is("string"), schema.Type.Is("boolean"):
@@ -202,7 +205,8 @@ func TestWebTypesKnowsEveryAddress(t *testing.T) {
 
 	for path, item := range ref.doc.Paths.Map() {
 		for method := range item.Operations() {
-			if !strings.Contains(text, "'"+method+" "+path+"'") {
+			// The OPDS catalog answers with XML for e-reader apps. The page does not call it.
+			if !strings.HasPrefix(path, "/opds/") && !strings.Contains(text, "'"+method+" "+path+"'") {
 				missing = append(missing, method+" "+path)
 			}
 		}
@@ -210,7 +214,8 @@ func TestWebTypesKnowsEveryAddress(t *testing.T) {
 
 	slices.Sort(missing)
 	want := []string{
-		http.MethodGet + " /api/v1/covers/{key}/{file}", http.MethodGet + " /api/v1/events", http.MethodGet + " /api/v1/openapi.yaml",
+		http.MethodGet + " /api/v1/covers/{key}/{file}", http.MethodGet + " /api/v1/events", http.MethodGet + " /api/v1/files/{id}/download",
+		http.MethodGet + " /api/v1/openapi.yaml",
 		http.MethodGet + " /healthz", http.MethodGet + " /readyz",
 	}
 

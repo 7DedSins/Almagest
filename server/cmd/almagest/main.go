@@ -15,6 +15,7 @@ import (
 
 	"github.com/7DedSins/Almagest/server/internal/account"
 	"github.com/7DedSins/Almagest/server/internal/api"
+	"github.com/7DedSins/Almagest/server/internal/blobs"
 	"github.com/7DedSins/Almagest/server/internal/config"
 	"github.com/7DedSins/Almagest/server/internal/events"
 	"github.com/7DedSins/Almagest/server/internal/httpx"
@@ -27,6 +28,7 @@ import (
 	_ "modernc.org/sqlite"
 )
 
+// main reads the command name and exits with its result.
 func main() {
 	if len(os.Args) < 2 {
 		usage()
@@ -42,6 +44,12 @@ func main() {
 
 	case "scan":
 		os.Exit(scanCommand(os.Args[2:], os.Stdout, os.Stderr))
+
+	case "backup":
+		os.Exit(backupCommand(os.Args[2:], os.Stdout, os.Stderr))
+
+	case "restore":
+		os.Exit(restoreCommand(os.Args[2:], os.Stdout, os.Stderr))
 
 	case "setup":
 		os.Exit(setupCommand(os.Args[2:], os.Stdout, os.Stderr))
@@ -66,6 +74,7 @@ func main() {
 	}
 }
 
+// serve opens the database and runs the HTTP server until shutdown.
 func serve() (err error) {
 	cfg, err := config.Load()
 
@@ -87,11 +96,14 @@ func serve() (err error) {
 		return err
 	}
 
-	// This runs last, whichever return below is taken. "return err" first stores its value in the
-	// named result err, so this function can still read it and change it.
-	// "stopped" is therefore written only when nothing failed and the database is closed.
+	// Keep server.lock until after the database closes.
+	unlock, lockErr := store.LockServer(ctx, cfg.DataDir)
 	defer func() {
 		closeErr := db.Close()
+
+		if unlock != nil {
+			closeErr = errors.Join(closeErr, unlock())
+		}
 
 		if err == nil {
 			err = closeErr
@@ -102,6 +114,10 @@ func serve() (err error) {
 		}
 	}()
 
+	if lockErr != nil {
+		return fmt.Errorf("cannot lock the server database: %w", lockErr)
+	}
+
 	// applied is nil when every version was already recorded. slog prints that as null.
 	applied, err := store.Migrate(db, path, logger)
 
@@ -110,6 +126,19 @@ func serve() (err error) {
 	}
 
 	logger.Info("database", "path", path, "journal", "wal", "applied", applied)
+
+	if cfg.BackupKeep > 0 {
+		backupsDone := make(chan struct{})
+		go func() {
+			defer close(backupsDone)
+			runBackups(ctx, db, cfg.DataDir, cfg.BackupKeep, logger)
+		}()
+
+		defer func() {
+			stop()
+			<-backupsDone
+		}()
+	}
 
 	catalog := store.NewCatalog(db)
 	accounts := account.New(store.NewAccounts(db), nil)
@@ -138,15 +167,25 @@ func serve() (err error) {
 		return err
 	}
 
+	copies, err := blobs.New(ctx, blobs.Options{
+		DataDir: cfg.DataDir, Hashes: catalog, Source: libraries.Source,
+		MaxSize: cfg.Cache.MaxSize, MinFree: cfg.Cache.MinFree, Logger: logger,
+	})
+
+	if err != nil {
+		return fmt.Errorf("cannot prepare the folder for copies of books: %w", err)
+	}
+
 	scanCtx, cancelScans := context.WithCancel(ctx)
 	scansDone := make(chan struct{})
-	// Deferred functions run in reverse order, so this one runs before db.Close above. A scan still writes to the database until then.
+	// Deferred functions run in reverse order, so this one runs before db.Close above. Scans and copies can still write to the database until then.
 	defer func() {
 		cancelScans()
 		<-scansDone
 		// ctx has ended, so the scans that were started over the API end too.
 		stop()
 		libraries.Wait()
+		copies.Wait()
 	}()
 
 	go func() {
@@ -165,6 +204,7 @@ func serve() (err error) {
 		DB:             db,
 		Accounts:       accounts,
 		Catalog:        catalog,
+		Copies:         copies,
 		Libraries:      libraries,
 		Events:         hub,
 		Stopping:       ctx.Done(),
@@ -206,9 +246,12 @@ func commandContext() (context.Context, func()) {
 	}
 }
 
+// usage prints the commands and their arguments.
 func usage() {
 	fmt.Fprintf(os.Stderr, "usage: almagest serve\n")
 	fmt.Fprintln(os.Stderr, scanUsage)
+	fmt.Fprintln(os.Stderr, backupUsage)
+	fmt.Fprintln(os.Stderr, restoreUsage)
 	fmt.Fprintln(os.Stderr, setupUsage)
 	fmt.Fprintln(os.Stderr, resetUsage)
 	fmt.Fprintf(os.Stderr, "usage: almagest healthcheck\n")

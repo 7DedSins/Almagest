@@ -191,3 +191,45 @@ func (a *app) listen(t *testing.T) (next func(name string)) {
 		t.Fatalf("the events ended before %q: %v", name, lines.Err())
 	}
 }
+
+// TestContainerBackupAndRestore goes the way of the README: make a backup, stop the server, restore it, start again.
+func TestContainerBackupAndRestore(t *testing.T) {
+	volume := createVolume(t)
+	name := startServer(t, volume+":/data", true)
+	a := &app{address: healthyURL(t, name)}
+	code := regexp.MustCompile(`[A-Z2-7]{5}(-[A-Z2-7]{5}){3}`).FindString(docker(t, t.Context(), "exec", name, "/almagest", "setup"))
+	password := rand.Text()
+	a.ask(t, "POST", "/api/v1/auth/setup", map[string]string{"code": code, "username": "owner", "password": password}, 201, nil)
+	signIn := func() string {
+		var answer struct{ Token string }
+		a.ask(t, "POST", "/api/v1/auth/token", map[string]string{"username": "owner", "password": password, "label": "phone"}, 201, &answer)
+
+		return answer.Token
+	}
+	a.token = signIn()
+	// The command prints the path of the backup, for example /data/backups/almagest-20270101T020000.000Z.db.
+	backup := docker(t, t.Context(), "exec", name, "/almagest", "backup")
+
+	if !strings.HasPrefix(backup, "/data/backups/almagest-") {
+		t.Fatalf("backup = %q", backup)
+	}
+
+	// A restore beside the running server is refused.
+	if output, err := runDocker(t.Context(), []string{"exec", name, "/almagest", "restore", backup}); err == nil {
+		t.Fatalf("restore beside the server worked: %s", output)
+	}
+
+	docker(t, t.Context(), "stop", name)
+	output := docker(t, t.Context(), "run", "--rm", "--user", "10002:10002", "--read-only", "--volume", volume+":/data", *image, "restore", backup)
+
+	if !strings.Contains(output, "before-restore") {
+		t.Fatalf("restore said %q", output)
+	}
+
+	docker(t, t.Context(), "start", name)
+	a.address = healthyURL(t, name)
+	// The token of before has ended. The password is the same.
+	a.ask(t, "GET", "/api/v1/home", nil, 401, nil)
+	a.token = signIn()
+	a.ask(t, "GET", "/api/v1/home", nil, 200, nil)
+}

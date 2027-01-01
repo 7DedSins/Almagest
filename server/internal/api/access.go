@@ -47,6 +47,8 @@ func (s *Server) guard(route Route) http.HandlerFunc {
 	switch route.Access {
 	case Public:
 		return route.Handler
+	case AppPassword:
+		return s.withAppPassword(route.Handler)
 	case SignedIn, Owner, Scan:
 		return s.signedIn(func(w http.ResponseWriter, r *http.Request) {
 			if !callerOf(r).may(route.Access) {
@@ -92,7 +94,7 @@ func (s *Server) checkSignIn(r *http.Request) (caller, bool, error) {
 	user, credential, err := s.options.Accounts.Use(r.Context(), secret)
 
 	// A cookie holds a session and the header holds a token. Mixing them could get around the CSRF check.
-	if err == nil && fromCookie != (credential.Kind == store.KindSession) {
+	if err == nil && (credential.Kind == store.KindAppPassword || fromCookie != (credential.Kind == store.KindSession)) {
 		err = store.ErrNoCredential
 	}
 
@@ -124,4 +126,37 @@ func requestSecret(r *http.Request) (secret string, fromCookie bool) {
 // unknownAddress answers for addresses that do not exist. Only people who are signed in hear it.
 func unknownAddress(w http.ResponseWriter, _ *http.Request) {
 	writeProblem(w, notFound)
+}
+
+// withAppPassword checks only HTTP Basic, so a browser session cannot open an OPDS feed.
+func (s *Server) withAppPassword(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		const challenge = `Basic realm="Almagest", charset="UTF-8"`
+		username, password, ok := r.BasicAuth()
+
+		if !ok {
+			s.signInChallenge(w, r, challenge)
+			return
+		}
+
+		if s.appPasswordPaused(w, r, username) {
+			return
+		}
+
+		user, credential, err := s.options.Accounts.UseAppPassword(r.Context(), username, password)
+
+		if errors.Is(err, store.ErrNoCredential) {
+			s.countWrongAppPassword(r, username)
+			s.signInChallenge(w, r, challenge)
+			return
+		}
+
+		if err != nil {
+			s.fail(w, r, "app password check failed", err)
+			return
+		}
+
+		ctx := context.WithValue(r.Context(), callerKey{}, caller{user, credential})
+		next(w, r.WithContext(ctx))
+	}
 }

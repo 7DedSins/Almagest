@@ -13,7 +13,7 @@ costs you your place in a book.
 
 > **Status: early development. There is nothing to install yet.**
 > Almagest finds your books, and offers them to apps over an API. In the web page you make
-> your account, add your books and look through them. Books cannot be opened yet.
+> your account, add your books, look through them and download them. Books cannot be read in the browser yet.
 
 ---
 
@@ -30,7 +30,7 @@ costs you your place in a book.
 | **0.7** | KOReader sync, highlights and notes, search inside books |
 | **1.0** | Hardened, documented, with a tested upgrade path |
 
-Nothing in this table works yet. A source or format is listed as supported only
+Of this table, only the list, the search and the download work. A source or format is listed as supported only
 once a test proves it.
 
 ## Why another book server
@@ -201,6 +201,36 @@ storages:
 Folders on the same drive should name the same storage. This was tested with a pretend slow
 storage, not yet with a real cloud drive.
 
+### Download a book
+
+The page of a book has a Download button for each of its files. The first time, Almagest copies the file into
+`/data/blobs` and then sends the copy. Later downloads do not touch your storage, so they also work while a
+drive is off. A download that stopped can be continued.
+
+The copies take at most 4 GiB, and Almagest keeps 2 GiB free on the disk of `/data`. When there is no more room,
+the copy that was used longest ago is deleted first. You can change both in the settings file:
+
+```yaml
+cache:
+  max_size: 20GiB
+  min_free: 5GiB
+```
+
+You may delete `/data/blobs` while Almagest is stopped. Books are copied again when somebody asks for them.
+
+### Use an e-reader app
+
+Apps that read OPDS, such as KOReader, can show your library and download books.
+
+1. In Almagest, open Settings, Your devices, and make an app password. It is shown once.
+2. In the app, add a catalog with the address `http://<this computer>:5200/opds/v1.2/catalog` (or your HTTPS
+   address), your user name and the app password.
+
+An app password opens the catalog and nothing else. Each account makes its own, and each can be ended by itself.
+**Over plain HTTP it is sent with every request without protection**, so use HTTPS or a VPN. The catalog has no
+search, because the standard puts the searched words in the address, where logs can keep them. Browse by title,
+author, series or library instead. This was not yet tried with a real e-reader app.
+
 | To | Run |
 |---|---|
 | Stop it and keep the data | `docker compose down` |
@@ -247,6 +277,31 @@ and set `user:` to your own numbers, for example `"1000:1000"`.
 
 If Almagest cannot use the folder, it stops and says how to fix it.
 
+### Backups
+
+Once a day, Almagest copies its database to `/data/backups` and keeps the newest 7. The database has your
+accounts, reading places and what you set by hand. Books are not in it. `backup.keep` in the settings file
+changes the number, and `0` turns the daily copy off. To make one now:
+
+```sh
+docker compose exec almagest /almagest backup
+```
+
+**The copies are on the same disk.** They help against mistakes and a damaged database, not against a dead
+disk, so copy them somewhere else too.
+
+To restore one, stop Almagest first:
+
+```sh
+docker compose stop
+docker compose run --rm almagest restore /data/backups/almagest-20270101T020000.000Z.db
+docker compose up -d
+```
+
+The database of before is kept beside the new one, with `before-restore` in its name. **A restore ends all
+sign-ins and app passwords**, because an old copy would bring back ones that you ended. Passwords stay the same.
+A reader that you blocked after the copy was made can sign in again.
+
 ### Go back after an upgrade
 
 Before an upgrade changes the database, Almagest saves a copy beside it, for
@@ -292,6 +347,8 @@ Only the file can have these:
 | `library_roots` | Folders below which you can make libraries in the web page, without this file. Default `/library` |
 | `storages` | Cloud and network drives, by name, with `speed` (`slow` or `fast`), `type` and `scan` |
 | `scan` | When to scan by itself: `off`, `every 6h` or `daily 02:00`. Default `off` |
+| `cache` | Space for copies of books: `max_size` (default `4GiB`) and `min_free` (default `2GiB`) |
+| `backup` | `keep`: how many daily copies of the database stay. Default `7`, `0` for none |
 
 A library that you remove from the file is not scanned any more. Nothing about it is deleted.
 
@@ -301,6 +358,12 @@ with all its books.
 
 **A program can start a scan**, for example after new books were uploaded. Make a token that can do nothing
 else under Settings, Your devices. The program then calls `POST /api/v1/scans` with it.
+
+**New uploads on a cloud drive** often do not show in an rclone mount until rclone reads its list again. The
+script [scripts/refresh-then-scan.sh](scripts/refresh-then-scan.sh) does that, waits until the upload is
+complete and starts a scan. Run it on the computer with the mount, by hand or from a timer. rclone must run with
+its remote control (`--rc`) on an address that only this computer can reach. The settings are explained at the
+top of the script.
 
 Almagest does not start with a setting it does not know, so a typing mistake is
 not missed.

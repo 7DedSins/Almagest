@@ -99,12 +99,13 @@ type creditJSON struct {
 }
 
 type fileJSON struct {
-	ID       string  `json:"id"`
-	Position int     `json:"position"`
-	Size     int64   `json:"size"`
-	Missing  bool    `json:"missing"`
-	Problem  *string `json:"problem"`
-	Path     *string `json:"path,omitempty"`
+	ID       string   `json:"id"`
+	Position int      `json:"position"`
+	Size     int64    `json:"size"`
+	Missing  bool     `json:"missing"`
+	Problem  *string  `json:"problem"`
+	Path     *string  `json:"path,omitempty"`
+	Copy     copyJSON `json:"copy"`
 }
 
 type editionJSON struct {
@@ -115,7 +116,7 @@ type editionJSON struct {
 }
 
 // describeEditions lists the forms of a book. Only the owner sees where the files are.
-func describeEditions(editions []store.Edition, owner bool) []editionJSON {
+func (s *Server) describeEditions(editions []store.Edition, owner bool) []editionJSON {
 	items := make([]editionJSON, 0, len(editions))
 
 	for _, e := range editions {
@@ -126,7 +127,7 @@ func describeEditions(editions []store.Edition, owner bool) []editionJSON {
 		}
 
 		for _, f := range e.Files {
-			file := fileJSON{ID: f.ID, Position: f.Position, Size: f.Size, Missing: f.Presence == "MISSING"}
+			file := fileJSON{ID: f.ID, Position: f.Position, Size: f.Size, Missing: f.Presence == "MISSING", Copy: describeCopy(s.options.Copies.Status(f.File))}
 
 			if f.MetaError != "" {
 				file.Problem = &f.MetaError
@@ -392,7 +393,7 @@ func (s *Server) writeBook(w http.ResponseWriter, r *http.Request) {
 		SeriesByHand bool              `json:"seriesByHand"`
 	}{
 		describeSummary(book.Summary), book.Description, book.Language, book.Publisher, book.Published,
-		identifiers, people, book.Subjects, describeEditions(book.Editions, callerOf(r).may(Owner)), describeSources(r, sources),
+		identifiers, people, book.Subjects, s.describeEditions(book.Editions, callerOf(r).may(Owner)), describeSources(r, sources),
 		book.SeriesByHand,
 	})
 }

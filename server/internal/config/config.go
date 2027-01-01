@@ -19,6 +19,10 @@ type Config struct {
 	Listen string
 	// DataDir is "/data" by default. Load does not check it. store.Open does, when the server starts.
 	DataDir string
+	// Cache sets how much disk space book copies may use.
+	Cache Cache
+	// BackupKeep is the number of daily database copies to keep. Zero turns them off.
+	BackupKeep int
 	// TrustedProxies are the reverse proxies of the owner. Only they may say who the real visitor is. It is nil without a proxy.
 	TrustedProxies []netip.Prefix
 
@@ -41,6 +45,10 @@ type fileConfig struct {
 	Data struct {
 		Dir string `yaml:"dir"`
 	} `yaml:"data"`
+	Backup struct {
+		Keep yaml.Node `yaml:"keep"`
+	} `yaml:"backup"`
+	Cache        fileCache              `yaml:"cache"`
 	LibraryRoots []string               `yaml:"library_roots"`
 	Libraries    []fileLibrary          `yaml:"libraries"`
 	Storages     map[string]fileStorage `yaml:"storages"`
@@ -49,6 +57,9 @@ type fileConfig struct {
 }
 
 const trustedProxiesEnv = "ALMAGEST_SERVER_TRUSTED_PROXIES"
+
+// DefaultBackupKeep is used when backup.keep is left out.
+const DefaultBackupKeep = 7
 
 // known is every variable this program reads. The error message prints it in this order.
 var known = []string{"ALMAGEST_CONFIG", "ALMAGEST_DATA_DIR", "ALMAGEST_SERVER_LISTEN", trustedProxiesEnv}
@@ -60,7 +71,7 @@ func Load() (Config, error) {
 		return Config{}, err
 	}
 
-	cfg := Config{Listen: ":8080", DataDir: "/data", LibraryRoots: []string{"/library"}}
+	cfg := Config{Listen: ":8080", DataDir: "/data", LibraryRoots: []string{"/library"}, Cache: defaultCache(), BackupKeep: DefaultBackupKeep}
 	path := os.Getenv("ALMAGEST_CONFIG")
 	// ownRoots is true when the file has the line library_roots. The default needs no check, and on Windows it would fail.
 	ownRoots := false
@@ -85,6 +96,16 @@ func Load() (Config, error) {
 
 		if file.Data.Dir != "" {
 			cfg.DataDir = file.Data.Dir
+		}
+
+		if err := cfg.Cache.load(file.Cache); err != nil {
+			return Config{}, fmt.Errorf("%s: %w", path, err)
+		}
+
+		if keep := file.Backup.Keep; keep.Kind != 0 {
+			if keep.ShortTag() != "!!int" || keep.Decode(&cfg.BackupKeep) != nil || cfg.BackupKeep < 0 || cfg.BackupKeep > 1000 {
+				return Config{}, fmt.Errorf("%s: backup.keep must be a whole number from 0 to 1000", path)
+			}
 		}
 
 		cfg.TrustedProxies, err = parseTrustedProxies("server.trusted_proxies", file.Server.TrustedProxies)

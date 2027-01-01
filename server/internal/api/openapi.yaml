@@ -222,9 +222,13 @@ paths:
         "500": {$ref: '#/components/responses/Internal'}
     post:
       operationId: createCredential
-      summary: Make a scan token
+      summary: Make a scan token or an app password
+      description: |-
+        A scan token starts scans and nothing else. Only the owner can make one. An app password is for e-reader apps: it opens the
+        OPDS catalog below /opds and nothing else, and every account can make its own. It is 16 letters and numbers in four groups.
+        The dashes and capitals do not matter when it is typed.
       tags: [Sign-in]
-      x-almagest-access: Owner
+      x-almagest-access: SignedIn
       requestBody:
         required: true
         content:
@@ -233,7 +237,7 @@ paths:
               type: object
               required: [kind, label]
               properties:
-                kind: {type: string, enum: [scan_token]}
+                kind: {type: string, enum: [scan_token, app_password]}
                 label: {type: string}
       responses:
         "201":
@@ -396,13 +400,16 @@ paths:
       x-almagest-access: SignedIn
       responses:
         "200":
-          description: Recent books and libraries with storage state.
+          description: |-
+            Recent books and libraries with storage state. continue has the books that the caller is reading, the one that was read last
+            first, at most 20.
           content:
             application/json:
               schema:
                 type: object
-                required: [newest, libraries]
+                required: [continue, newest, libraries]
                 properties:
+                  continue: {type: array, items: {$ref: '#/components/schemas/Continue'}}
                   newest: {type: array, items: {$ref: '#/components/schemas/BookSummary'}}
                   libraries: {type: array, items: {$ref: '#/components/schemas/Library'}}
         "400": {$ref: '#/components/responses/BadQuery'}
@@ -855,6 +862,200 @@ paths:
         "403": {$ref: '#/components/responses/Refused'}
         "404": {$ref: '#/components/responses/NotFound'}
         "500": {$ref: '#/components/responses/Internal'}
+  /api/v1/files/{id}/copy:
+    get:
+      operationId: getCopy
+      summary: Ask how far the copy of a book file is
+      description: Almagest copies a book from its storage into its own data folder once. This asks about that copy. It never touches the storage.
+      tags: [Download]
+      x-almagest-access: SignedIn
+      parameters:
+        - {name: id, in: path, required: true, description: The id of a file of a book., schema: {type: string}}
+      responses:
+        "200":
+          description: The state of the copy.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Copy'}
+              example: {state: COPYING, copied: 1310720, reason: null}
+        "400": {$ref: '#/components/responses/BadQuery'}
+        "401": {$ref: '#/components/responses/Unauthorized'}
+        "403": {$ref: '#/components/responses/Refused'}
+        "404": {$ref: '#/components/responses/NotFound'}
+        "500": {$ref: '#/components/responses/Internal'}
+    post:
+      operationId: startCopy
+      summary: Copy a book file into the data folder
+      description: |-
+        The answer comes at once. Ask with GET until the state is READY or FAILED. A copy that exists or runs already is left as it is.
+        A download does this by itself, so this call is only for a page or an app that wants to show how far the copy is.
+      tags: [Download]
+      x-almagest-access: SignedIn
+      parameters:
+        - {name: id, in: path, required: true, description: The id of a file of a book., schema: {type: string}}
+      responses:
+        "200":
+          description: The state of the copy. It is FAILED with a reason when no copy can start now.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Copy'}
+              example: {state: COPYING, copied: 0, reason: null}
+        "400": {$ref: '#/components/responses/BadQuery'}
+        "401": {$ref: '#/components/responses/Unauthorized'}
+        "403": {$ref: '#/components/responses/Refused'}
+        "404": {$ref: '#/components/responses/NotFound'}
+        "500": {$ref: '#/components/responses/Internal'}
+  /api/v1/files/{id}/download:
+    get:
+      operationId: downloadFile
+      summary: Download a book file
+      description: |-
+        Also when the file is not copied yet: it is copied and sent at the same time. The last byte comes only after the whole copy was
+        checked, so a broken copy always arrives too short, and the connection is cut. Never keep a download that is shorter than
+        Content-Length. Range requests work, to continue a download. The ETag is the SHA-256 of the file, and it is there only when the copy
+        was complete before this request. HEAD answers without starting a copy.
+      tags: [Download]
+      x-almagest-access: SignedIn
+      parameters:
+        - {name: id, in: path, required: true, description: The id of a file of a book., schema: {type: string}}
+        - {name: Range, in: header, required: false, description: "For example bytes=1000-.", schema: {type: string}}
+      responses:
+        "200":
+          description: The file, with its media type and a safe name in Content-Disposition.
+          content:
+            "*/*":
+              schema: {type: string, format: binary}
+        "206":
+          description: The part that Range asked for.
+          content:
+            "*/*":
+              schema: {type: string, format: binary}
+        "304": {description: The file is still the one that you have (If-None-Match).}
+        "400": {$ref: '#/components/responses/BadQuery'}
+        "401": {$ref: '#/components/responses/Unauthorized'}
+        "403": {$ref: '#/components/responses/Refused'}
+        "404": {$ref: '#/components/responses/FileNotFound'}
+        "409": {$ref: '#/components/responses/FileChanged'}
+        "416": {description: The Range lies outside the file.}
+        "500": {$ref: '#/components/responses/Internal'}
+        "503": {$ref: '#/components/responses/StorageOff'}
+        "507": {$ref: '#/components/responses/NoSpace'}
+  /api/v1/editions/{id}/progress:
+    get:
+      operationId: getProgress
+      summary: Ask for the caller's place in one edition
+      description: An edition is one form of a book, such as its EPUB. Its id is in the book. Every person has an own place.
+      tags: [Reading]
+      x-almagest-access: SignedIn
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      responses:
+        "200":
+          description: The saved place. Without one, locator is null and version is 0.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Place'}
+              example: {locator: {href: "chapter3.xhtml", type: "application/xhtml+xml", locations: {progression: 0.42}}, totalProgression: 0.31, version: 4, device: "My phone", updatedAt: "2026-01-02T03:04:05Z"}
+        "400": {$ref: '#/components/responses/BadQuery'}
+        "401": {$ref: '#/components/responses/Unauthorized'}
+        "403": {$ref: '#/components/responses/Refused'}
+        "404": {$ref: '#/components/responses/NotFound'}
+        "500": {$ref: '#/components/responses/Internal'}
+    put:
+      operationId: saveProgress
+      summary: Save the caller's place in one edition
+      description: |-
+        Send the version that you read last, or 0 when there was no place. When another device saved since then, nothing is written and
+        the answer is 409 newer-place with that place in current. Let the reader choose, and save again with its version. The locator is
+        a Readium Locator: href and type are needed, everything else is kept as it is. It may have at most 8 KB. The first saved place
+        turns an unread book into a book that the caller is reading.
+      tags: [Reading]
+      x-almagest-access: SignedIn
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [locator, totalProgression, baseVersion]
+              properties:
+                locator: {type: object, additionalProperties: true}
+                totalProgression: {type: number, minimum: 0, maximum: 1, description: "0.25 after a quarter of the book."}
+                baseVersion: {type: integer, minimum: 0}
+      responses:
+        "200":
+          description: The place as it is saved now.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Place'}
+        "400": {$ref: '#/components/responses/BadRequest'}
+        "401": {$ref: '#/components/responses/Unauthorized'}
+        "403": {$ref: '#/components/responses/Refused'}
+        "404": {$ref: '#/components/responses/NotFound'}
+        "413": {$ref: '#/components/responses/TooLarge'}
+        "415": {$ref: '#/components/responses/NotJSON'}
+        "409":
+          description: "newer-place: another device saved since baseVersion. Nothing was written."
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/NewerPlace'}
+        "422":
+          description: "bad-place: the locator has no href or type or is larger than 8 KB, or a number is out of range."
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Problem'}
+        "500": {$ref: '#/components/responses/Internal'}
+  /api/v1/books/{id}/state:
+    get:
+      operationId: getBookState
+      summary: Ask what the caller says about a book
+      tags: [Reading]
+      x-almagest-access: SignedIn
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      responses:
+        "200":
+          description: Status and favourite of the caller.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/BookState'}
+        "400": {$ref: '#/components/responses/BadQuery'}
+        "401": {$ref: '#/components/responses/Unauthorized'}
+        "403": {$ref: '#/components/responses/Refused'}
+        "404": {$ref: '#/components/responses/NotFound'}
+        "500": {$ref: '#/components/responses/Internal'}
+    put:
+      operationId: saveBookState
+      summary: Set the status of a book, or make it a favourite
+      description: Send one of the two fields or both. The other one stays as it is.
+      tags: [Reading]
+      x-almagest-access: SignedIn
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                status: {type: string, enum: [UNREAD, READING, FINISHED, SET_ASIDE]}
+                favorite: {type: boolean}
+      responses:
+        "200":
+          description: Status and favourite as they are now.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/BookState'}
+        "400": {$ref: '#/components/responses/BadRequest'}
+        "401": {$ref: '#/components/responses/Unauthorized'}
+        "403": {$ref: '#/components/responses/Refused'}
+        "404": {$ref: '#/components/responses/NotFound'}
+        "413": {$ref: '#/components/responses/TooLarge'}
+        "415": {$ref: '#/components/responses/NotJSON'}
+        "500": {$ref: '#/components/responses/Internal'}
   /api/v1/events:
     get:
       operationId: streamEvents
@@ -915,6 +1116,273 @@ paths:
         "401": {$ref: '#/components/responses/Unauthorized'}
         "403": {$ref: '#/components/responses/Refused'}
         "500": {$ref: '#/components/responses/Internal'}
+  /opds/v1.2/catalog:
+    get:
+      operationId: opdsCatalog
+      summary: The start of the OPDS catalog
+      description: Give an e-reader app this address. There is no search, because its words would stand in the address.
+      tags: [OPDS]
+      x-almagest-access: AppPassword
+      security: [{basic: []}]
+      responses:
+        "200":
+          description: An OPDS 1.2 feed. A list that is longer than 50 has a link with rel next.
+          content:
+            application/atom+xml:
+              schema: {type: string}
+        "400": {$ref: '#/components/responses/BadQuery'}
+        "401": {$ref: '#/components/responses/AppPasswordNeeded'}
+        "403": {$ref: '#/components/responses/Refused'}
+        "429": {$ref: '#/components/responses/RateLimited'}
+        "500": {$ref: '#/components/responses/Internal'}
+  /opds/v1.2/new:
+    get:
+      operationId: opdsNew
+      summary: Books by the time they were added
+      tags: [OPDS]
+      x-almagest-access: AppPassword
+      security: [{basic: []}]
+      parameters:
+        - {name: after, in: query, required: false, description: The id of the last entry of the page before., schema: {type: string}}
+        - {name: limit, in: query, required: false, schema: {type: integer, minimum: 1, maximum: 100, default: 50}}
+      responses:
+        "200":
+          description: An OPDS 1.2 feed. A list that is longer than 50 has a link with rel next.
+          content:
+            application/atom+xml:
+              schema: {type: string}
+        "400": {$ref: '#/components/responses/BadQuery'}
+        "401": {$ref: '#/components/responses/AppPasswordNeeded'}
+        "403": {$ref: '#/components/responses/Refused'}
+        "429": {$ref: '#/components/responses/RateLimited'}
+        "500": {$ref: '#/components/responses/Internal'}
+  /opds/v1.2/letters:
+    get:
+      operationId: opdsLetters
+      summary: The first letters of the titles
+      tags: [OPDS]
+      x-almagest-access: AppPassword
+      security: [{basic: []}]
+      responses:
+        "200":
+          description: An OPDS 1.2 feed. A list that is longer than 50 has a link with rel next.
+          content:
+            application/atom+xml:
+              schema: {type: string}
+        "400": {$ref: '#/components/responses/BadQuery'}
+        "401": {$ref: '#/components/responses/AppPasswordNeeded'}
+        "403": {$ref: '#/components/responses/Refused'}
+        "429": {$ref: '#/components/responses/RateLimited'}
+        "500": {$ref: '#/components/responses/Internal'}
+  /opds/v1.2/books:
+    get:
+      operationId: opdsBooks
+      summary: Books by title
+      tags: [OPDS]
+      x-almagest-access: AppPassword
+      security: [{basic: []}]
+      parameters:
+        - {name: letter, in: query, required: false, description: "A first letter such as A, or # for everything else.", schema: {type: string}}
+        - {name: after, in: query, required: false, description: The id of the last entry of the page before., schema: {type: string}}
+        - {name: limit, in: query, required: false, schema: {type: integer, minimum: 1, maximum: 100, default: 50}}
+      responses:
+        "200":
+          description: An OPDS 1.2 feed. A list that is longer than 50 has a link with rel next.
+          content:
+            application/atom+xml:
+              schema: {type: string}
+        "400": {$ref: '#/components/responses/BadQuery'}
+        "401": {$ref: '#/components/responses/AppPasswordNeeded'}
+        "403": {$ref: '#/components/responses/Refused'}
+        "429": {$ref: '#/components/responses/RateLimited'}
+        "500": {$ref: '#/components/responses/Internal'}
+  /opds/v1.2/authors:
+    get:
+      operationId: opdsAuthors
+      summary: Authors by first letter
+      description: Without letter, the list of first letters. With it, the authors.
+      tags: [OPDS]
+      x-almagest-access: AppPassword
+      security: [{basic: []}]
+      parameters:
+        - {name: letter, in: query, required: false, description: "A first letter such as A, or # for everything else.", schema: {type: string}}
+        - {name: after, in: query, required: false, description: The id of the last entry of the page before., schema: {type: string}}
+        - {name: limit, in: query, required: false, schema: {type: integer, minimum: 1, maximum: 100, default: 50}}
+      responses:
+        "200":
+          description: An OPDS 1.2 feed. A list that is longer than 50 has a link with rel next.
+          content:
+            application/atom+xml:
+              schema: {type: string}
+        "400": {$ref: '#/components/responses/BadQuery'}
+        "401": {$ref: '#/components/responses/AppPasswordNeeded'}
+        "403": {$ref: '#/components/responses/Refused'}
+        "429": {$ref: '#/components/responses/RateLimited'}
+        "500": {$ref: '#/components/responses/Internal'}
+  /opds/v1.2/authors/{id}:
+    get:
+      operationId: opdsAuthor
+      summary: The books of one author
+      tags: [OPDS]
+      x-almagest-access: AppPassword
+      security: [{basic: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+        - {name: after, in: query, required: false, description: The id of the last entry of the page before., schema: {type: string}}
+        - {name: limit, in: query, required: false, schema: {type: integer, minimum: 1, maximum: 100, default: 50}}
+      responses:
+        "200":
+          description: An OPDS 1.2 feed. A list that is longer than 50 has a link with rel next.
+          content:
+            application/atom+xml:
+              schema: {type: string}
+        "400": {$ref: '#/components/responses/BadQuery'}
+        "401": {$ref: '#/components/responses/AppPasswordNeeded'}
+        "403": {$ref: '#/components/responses/Refused'}
+        "404": {$ref: '#/components/responses/NotFound'}
+        "429": {$ref: '#/components/responses/RateLimited'}
+        "500": {$ref: '#/components/responses/Internal'}
+  /opds/v1.2/series:
+    get:
+      operationId: opdsSeriesList
+      summary: All series
+      tags: [OPDS]
+      x-almagest-access: AppPassword
+      security: [{basic: []}]
+      parameters:
+        - {name: after, in: query, required: false, description: The id of the last entry of the page before., schema: {type: string}}
+        - {name: limit, in: query, required: false, schema: {type: integer, minimum: 1, maximum: 100, default: 50}}
+      responses:
+        "200":
+          description: An OPDS 1.2 feed. A list that is longer than 50 has a link with rel next.
+          content:
+            application/atom+xml:
+              schema: {type: string}
+        "400": {$ref: '#/components/responses/BadQuery'}
+        "401": {$ref: '#/components/responses/AppPasswordNeeded'}
+        "403": {$ref: '#/components/responses/Refused'}
+        "429": {$ref: '#/components/responses/RateLimited'}
+        "500": {$ref: '#/components/responses/Internal'}
+  /opds/v1.2/series/{id}:
+    get:
+      operationId: opdsSeries
+      summary: The books of one series, in its order
+      tags: [OPDS]
+      x-almagest-access: AppPassword
+      security: [{basic: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+        - {name: after, in: query, required: false, description: The id of the last entry of the page before., schema: {type: string}}
+        - {name: limit, in: query, required: false, schema: {type: integer, minimum: 1, maximum: 100, default: 50}}
+      responses:
+        "200":
+          description: An OPDS 1.2 feed. A list that is longer than 50 has a link with rel next.
+          content:
+            application/atom+xml:
+              schema: {type: string}
+        "400": {$ref: '#/components/responses/BadQuery'}
+        "401": {$ref: '#/components/responses/AppPasswordNeeded'}
+        "403": {$ref: '#/components/responses/Refused'}
+        "404": {$ref: '#/components/responses/NotFound'}
+        "429": {$ref: '#/components/responses/RateLimited'}
+        "500": {$ref: '#/components/responses/Internal'}
+  /opds/v1.2/libraries:
+    get:
+      operationId: opdsLibraries
+      summary: All libraries with ebooks
+      tags: [OPDS]
+      x-almagest-access: AppPassword
+      security: [{basic: []}]
+      responses:
+        "200":
+          description: An OPDS 1.2 feed. A list that is longer than 50 has a link with rel next.
+          content:
+            application/atom+xml:
+              schema: {type: string}
+        "400": {$ref: '#/components/responses/BadQuery'}
+        "401": {$ref: '#/components/responses/AppPasswordNeeded'}
+        "403": {$ref: '#/components/responses/Refused'}
+        "429": {$ref: '#/components/responses/RateLimited'}
+        "500": {$ref: '#/components/responses/Internal'}
+  /opds/v1.2/libraries/{id}:
+    get:
+      operationId: opdsLibrary
+      summary: The books of one library
+      tags: [OPDS]
+      x-almagest-access: AppPassword
+      security: [{basic: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+        - {name: after, in: query, required: false, description: The id of the last entry of the page before., schema: {type: string}}
+        - {name: limit, in: query, required: false, schema: {type: integer, minimum: 1, maximum: 100, default: 50}}
+      responses:
+        "200":
+          description: An OPDS 1.2 feed. A list that is longer than 50 has a link with rel next.
+          content:
+            application/atom+xml:
+              schema: {type: string}
+        "400": {$ref: '#/components/responses/BadQuery'}
+        "401": {$ref: '#/components/responses/AppPasswordNeeded'}
+        "403": {$ref: '#/components/responses/Refused'}
+        "404": {$ref: '#/components/responses/NotFound'}
+        "429": {$ref: '#/components/responses/RateLimited'}
+        "500": {$ref: '#/components/responses/Internal'}
+  /opds/v1.2/download/{id}:
+    get:
+      operationId: opdsDownload
+      summary: Download a book file in an e-reader app
+      description: The same as GET /api/v1/files/{id}/download, with an app password.
+      tags: [OPDS]
+      x-almagest-access: AppPassword
+      security: [{basic: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+        - {name: Range, in: header, required: false, schema: {type: string}}
+      responses:
+        "200":
+          description: The file.
+          content:
+            "*/*":
+              schema: {type: string, format: binary}
+        "206":
+          description: The part that Range asked for.
+          content:
+            "*/*":
+              schema: {type: string, format: binary}
+        "304": {description: The file is still the one that you have.}
+        "416": {description: The Range lies outside the file.}
+        "400": {$ref: '#/components/responses/BadQuery'}
+        "401": {$ref: '#/components/responses/AppPasswordNeeded'}
+        "403": {$ref: '#/components/responses/Refused'}
+        "404": {$ref: '#/components/responses/FileNotFound'}
+        "409": {$ref: '#/components/responses/FileChanged'}
+        "503": {$ref: '#/components/responses/StorageOff'}
+        "507": {$ref: '#/components/responses/NoSpace'}
+        "429": {$ref: '#/components/responses/RateLimited'}
+        "500": {$ref: '#/components/responses/Internal'}
+  /opds/v1.2/covers/{key}/{file}:
+    get:
+      operationId: opdsCover
+      summary: A cover image for an e-reader app
+      tags: [OPDS]
+      x-almagest-access: AppPassword
+      security: [{basic: []}]
+      parameters:
+        - {name: key, in: path, required: true, schema: {type: string, pattern: '^[0-9a-f]{32}$'}}
+        - {name: file, in: path, required: true, schema: {type: string, enum: [160.jpg, 320.jpg, 640.jpg]}}
+      responses:
+        "200":
+          description: JPEG cover.
+          content:
+            image/jpeg:
+              schema: {type: string, format: binary}
+        "304": {description: The picture is still the one that you have.}
+        "400": {$ref: '#/components/responses/BadQuery'}
+        "401": {$ref: '#/components/responses/AppPasswordNeeded'}
+        "403": {$ref: '#/components/responses/Refused'}
+        "404": {$ref: '#/components/responses/NotFound'}
+        "429": {$ref: '#/components/responses/RateLimited'}
+        "500": {$ref: '#/components/responses/Internal'}
 components:
   securitySchemes:
     bearer:
@@ -924,6 +1392,10 @@ components:
       type: apiKey
       in: cookie
       name: almagest_session
+    basic:
+      type: http
+      scheme: basic
+      description: The user name and an app password. Only for the addresses below /opds.
   responses:
     BadScanRequest:
       description: "bad-accept: accept is negative or a positive number was given without choosing exactly one folder. bad-query: a parameter is unknown. bad-request: the body cannot be read."
@@ -957,6 +1429,11 @@ components:
           schema: {$ref: '#/components/schemas/Problem'}
     Unauthorized:
       description: "setup-needed: the server has no account yet. sign-in-needed: there is no sign-in, or it has ended."
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+    AppPasswordNeeded:
+      description: "sign-in-needed or setup-needed: there is no user name and app password, or they are wrong or ended. The answer has WWW-Authenticate Basic."
       content:
         application/problem+json:
           schema: {$ref: '#/components/schemas/Problem'}
@@ -1017,6 +1494,21 @@ components:
           schema: {$ref: '#/components/schemas/Problem'}
     StorageOff:
       description: "storage-off: the storage of this folder does not answer."
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+    FileNotFound:
+      description: "not-found: there is no book file with this id. file-missing: the file is not in its folder any more, and there is no copy."
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+    FileChanged:
+      description: "file-changed: the file is another one than at the last scan. Scan the library again."
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+    NoSpace:
+      description: "no-space: the data folder has no room for a copy of this file."
       content:
         application/problem+json:
           schema: {$ref: '#/components/schemas/Problem'}
@@ -1122,6 +1614,11 @@ components:
             - urn:almagest:problem:bad-accept
             - urn:almagest:problem:scan-running
             - urn:almagest:problem:scan-not-running
+            - urn:almagest:problem:no-space
+            - urn:almagest:problem:file-changed
+            - urn:almagest:problem:file-missing
+            - urn:almagest:problem:newer-place
+            - urn:almagest:problem:bad-place
         title: {type: string}
         status: {type: integer}
         detail: {type: string}
@@ -1152,7 +1649,7 @@ components:
       required: [id, kind, label, createdAt, lastUsedAt, expiresAt]
       properties:
         id: {type: string}
-        kind: {type: string, enum: [session, app_token, scan_token]}
+        kind: {type: string, enum: [session, app_token, scan_token, app_password]}
         label: {type: string}
         createdAt: {type: string, format: date-time}
         lastUsedAt: {type: string, format: date-time, nullable: true}
@@ -1162,7 +1659,7 @@ components:
       required: [id, kind, label, createdAt, lastUsedAt, expiresAt, current]
       properties:
         id: {type: string}
-        kind: {type: string, enum: [session, app_token, scan_token]}
+        kind: {type: string, enum: [session, app_token, scan_token, app_password]}
         label: {type: string}
         createdAt: {type: string, format: date-time}
         lastUsedAt: {type: string, format: date-time, nullable: true}
@@ -1209,6 +1706,39 @@ components:
         ratio: {type: number, description: "Width divided by height, for example 0.66. 0 when not known."}
         colors: {type: array, items: {type: string}, description: "Three colors of the picture, for example #6a3520: the strongest, a quiet one, and one for text."}
         thumbHash: {type: string, description: "A tiny blurred copy to show while the picture loads, as base64 (evanw/thumbhash)."}
+    Place:
+      type: object
+      required: [locator, totalProgression, version, device, updatedAt]
+      properties:
+        locator: {type: object, additionalProperties: true, nullable: true, description: "The Locator as it was saved. null without a place."}
+        totalProgression: {type: number}
+        version: {type: integer, description: "Goes up by 1 with each save. 0 without a place."}
+        device: {type: string, description: "The name of the sign-in that saved it."}
+        updatedAt: {type: string, format: date-time, nullable: true}
+    NewerPlace:
+      type: object
+      required: [type, title, status, detail, current]
+      properties:
+        type: {type: string, enum: ["urn:almagest:problem:newer-place"]}
+        title: {type: string}
+        status: {type: integer}
+        detail: {type: string}
+        current: {$ref: '#/components/schemas/Place'}
+    BookState:
+      type: object
+      required: [status, favorite, startedAt, finishedAt]
+      properties:
+        status: {type: string, enum: [UNREAD, READING, FINISHED, SET_ASIDE]}
+        favorite: {type: boolean}
+        startedAt: {type: string, format: date-time, nullable: true}
+        finishedAt: {type: string, format: date-time, nullable: true}
+    Continue:
+      type: object
+      required: [book, editionId, totalProgression]
+      properties:
+        book: {$ref: '#/components/schemas/BookSummary'}
+        editionId: {type: string, nullable: true, description: "The edition that was read last. null when no place was saved."}
+        totalProgression: {type: number}
     BookSummary:
       type: object
       required: [id, libraryId, title, subtitle, authors, series, cover, formats, addedAt, missing]
@@ -1302,10 +1832,22 @@ components:
         items: {type: array, items: {$ref: '#/components/schemas/Group'}}
         next: {type: string, nullable: true}
         sources: {type: array, items: {$ref: '#/components/schemas/Source'}}
+    Copy:
+      type: object
+      required: [state, copied, reason]
+      properties:
+        state: {type: string, enum: [NONE, COPYING, READY, FAILED], description: "NONE: not copied yet. COPYING: the copy runs or waits for its turn. READY: the copy is there. FAILED: see reason."}
+        copied: {type: integer, description: Bytes that are copied. The size of the file when READY.}
+        reason:
+          type: string
+          nullable: true
+          enum: [storage-off, no-space, file-changed, file-missing, failed, null]
+          description: Why, when FAILED. null in every other state.
     File:
       type: object
-      required: [id, position, size, missing, problem]
+      required: [id, position, size, missing, problem, copy]
       properties:
+        copy: {$ref: '#/components/schemas/Copy'}
         id: {type: string}
         position: {type: integer}
         size: {type: integer}

@@ -233,7 +233,7 @@ func (s *Server) listCredentials(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, "application/json", map[string]any{"items": items})
 }
 
-// createCredential is POST /api/v1/credentials. Today it makes only scan tokens.
+// createCredential makes a scan token for the owner or an app password for any account.
 func (s *Server) createCredential(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Kind  string `json:"kind"`
@@ -244,16 +244,31 @@ func (s *Server) createCredential(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if body.Kind != store.KindScanToken {
+	c := callerOf(r)
+	var secret, name string
+	var credential store.Credential
+	var err error
+
+	switch body.Kind {
+	case store.KindScanToken:
+		if !c.may(Owner) {
+			writeProblem(w, notAllowed)
+			return
+		}
+
+		name = "scan token"
+		secret, credential, err = s.options.Accounts.NewScanToken(r.Context(), c.user, body.Label)
+	case store.KindAppPassword:
+		name = "app password"
+		secret, credential, err = s.options.Accounts.NewAppPassword(r.Context(), c.user, body.Label)
+	default:
 		writeProblem(w, badKind)
 		return
 	}
 
-	secret, credential, err := s.options.Accounts.NewScanToken(r.Context(), callerOf(r).user, body.Label)
-
 	switch {
 	case err == nil:
-		s.options.Logger.Info("scan token created")
+		s.options.Logger.Info(name + " created")
 		writeJSON(w, http.StatusCreated, "application/json", struct {
 			Token      string         `json:"token"`
 			Credential credentialJSON `json:"credential"`
@@ -261,7 +276,7 @@ func (s *Server) createCredential(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, account.ErrLabel):
 		writeProblem(w, badLabel)
 	default:
-		s.fail(w, r, "making a scan token failed", err)
+		s.fail(w, r, "making a "+name+" failed", err)
 	}
 }
 

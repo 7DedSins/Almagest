@@ -5,11 +5,23 @@ as `## 0.1.0 - 2027-01-31`.
 
 ## Unreleased
 
-Almagest is in early development. It finds your ebooks and offers them to apps over an API. The web
-page is being built, and books cannot be opened yet.
+Almagest is in early development. It finds your ebooks, shows them in the web page and lets you
+download them. Books cannot be read in the browser yet.
 
 ### Added
 
+- **Download books.** The page of a book has a Download button for each file, in every listed ebook format. A
+  book is copied into `/data` once and checked. After that it also downloads while its storage is off. A broken
+  copy never arrives as a whole book. The new setting `cache` says how much room the copies may take.
+- **E-reader apps** can browse and download your library through OPDS, at `/opds/v1.2/catalog`. They sign in with an
+  app password that you make under Settings, Your devices. It opens the catalog and nothing else. There is no search
+  in the catalog, so that searched words never stand in an address.
+- **Reading places for apps.** An app can save where a person is in a book, the status and a favourite, over the
+  API. When another device saved a newer place, nothing is overwritten and the app is told. The web page does not
+  show them yet.
+- **Daily backups** of the database in `/data/backups`, the newest 7. `almagest backup` makes one at once, and
+  `almagest restore` brings one back while the server is stopped. A restore ends all sign-ins and app passwords.
+- A script for cloud drives: `scripts/refresh-then-scan.sh` makes new uploads show up and starts a scan.
 - The web page leads you through the first start: the code from `almagest setup`, your account, the folder
   with your books, and the first scan while you watch. It works on a phone, on a tablet, with the keyboard
   only, and with large text.

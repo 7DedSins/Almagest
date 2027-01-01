@@ -38,6 +38,11 @@ const messages: Record<ProblemKind, string> = {
 	'bad-accept': 'Almagest could not accept that number of lost files. Check the latest scan for this folder.',
 	'scan-running': 'A scan is already running. Wait for it to finish and try again.',
 	'scan-not-running': 'There is no scan to stop here. If you started it on the server, stop it there.',
+	'no-space': 'The server has no room for a copy of this book. Ask the owner to free some space.',
+	'file-changed': 'The file changed since the last scan. Scan the library, then try again.',
+	'file-missing': 'The file is not in its folder any more.',
+	'newer-place': 'Another device saved a newer place in this book. Open the book again to see it.',
+	'bad-place': 'Almagest could not save this place in the book.',
 	'no-answer': 'Almagest did not answer. Look at your connection and try again.'
 };
 

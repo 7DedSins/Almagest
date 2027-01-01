@@ -149,13 +149,22 @@ test('author, series and library links lead to this book', async ({ page, server
 	}
 });
 
-test('the book page has no reading or download controls', async ({ page, server }) => {
+test('a book is copied once and then downloaded', async ({ page, server }) => {
 	await signIn(page, server.owner);
 	await showBook(page, inSeries[1]);
-	await expect(page.getByText('Almagest cannot open or download books yet.', { exact: false })).toBeVisible();
-	const reading = /read|open|download/i;
-	await expect(page.getByRole('link', { name: reading }).or(page.getByRole('button', { name: reading }))).toHaveCount(0);
-	await expect(page.getByRole('button', { name: 'Change the series' })).toBeVisible();
+	await expect(page.getByText('Reading in the browser comes with a later version.')).toBeVisible();
+	await expect(page.getByText('Not on this server yet.', { exact: false })).toBeVisible();
+	const first = page.waitForEvent('download');
+	await page.getByRole('button', { name: /^Download / }).click();
+	const download = await first;
+	expect(download.suggestedFilename()).toMatch(/\.(epub|pdf|mobi|azw3)$/);
+	expect(await download.failure()).toBeNull();
+	// From now on it is a link, also after the page is loaded again.
+	await expect(page.getByRole('link', { name: /^Download / })).toBeVisible();
+	await page.reload();
+	const second = page.waitForEvent('download');
+	await page.getByRole('link', { name: /^Download / }).click();
+	expect(await (await second).failure()).toBeNull();
 });
 
 test('missing books, series, authors and libraries lead back to the start', async ({ page, server }) => {
