@@ -87,8 +87,9 @@
 	}
 	.settings > * { min-width: 0; }
 
-	/* The same room between all cards and notices of a page. Page gives its heading a margin of its own. */
-	.content { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: var(--space-4); max-width: 56rem; }
+	/* The same room between all cards and notices of a page. Page gives its heading a margin of its own.
+	   Columns here and in the cards are flex and not grid: Safari needed 1.5 seconds to lay out five grids inside each other. */
+	.content { display: flex; flex-direction: column; gap: var(--space-4); max-width: 56rem; }
 	.content :global(> header) { margin-bottom: 0; }
 
 	h1 { margin: 0; color: var(--accent-soft); }

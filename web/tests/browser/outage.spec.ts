@@ -122,12 +122,14 @@ test('an open shelf keeps its books when the server stops answering', async ({ p
 		return { observer, wasEmpty: () => emptied };
 	});
 	await cards.last().scrollIntoViewIfNeeded();
-	const notice = main.getByText(/Almagest did not answer/);
+	// The libraries above can say the same with a button of their own, so look only around the books.
+	const books = main.locator('.list');
+	const notice = books.getByText(/Almagest did not answer/);
 	await expect(notice).toBeVisible();
 	await expect(cards).toHaveCount(shown.length);
 	await expect(cards.last()).toBeInViewport();
 	expect(await links.evaluateAll((links) => links.map((link) => link.getAttribute('href')))).toEqual(shown);
-	const retry = main.getByRole('button', { name: 'Try again' });
+	const retry = books.getByRole('button', { name: 'Try again' });
 	await expect(retry).toBeVisible();
 	await page.unroute(api);
 	await retry.click();

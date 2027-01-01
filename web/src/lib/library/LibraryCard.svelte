@@ -219,8 +219,8 @@
 
 <style>
 	.card, form {
-		display: grid;
-		grid-template-columns: minmax(0, 1fr);
+		display: flex;
+		flex-direction: column;
 		gap: var(--space-4);
 		overflow-wrap: anywhere;
 	}
@@ -240,7 +240,8 @@
 	.muted { color: var(--text-muted); font-size: var(--text-label); }
 
 	.folder {
-		display: grid;
+		display: flex;
+		flex-direction: column;
 		gap: var(--space-2);
 		padding-top: var(--space-3);
 		border-top: 1px solid var(--border-subtle);
@@ -252,7 +253,7 @@
 		gap: var(--space-2);
 	}
 
-	.sorting { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); }
+	.sorting { display: flex; flex-direction: column; gap: var(--space-2); }
 	select {
 		min-height: var(--tap-min);
 		max-width: 100%;
