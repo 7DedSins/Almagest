@@ -85,6 +85,7 @@ func TestSeriesFromFile(t *testing.T) {
 		storeOK(t, err)
 		return count
 	}
+
 	storeWant(t, unread(), 0)
 	storeOK(t, s.c.SetSeries(t.Context(), id, &store.Series{Name: "Mine"}))
 	storeOK(t, s.c.SetSeries(t.Context(), id, &store.Series{Name: "Mine", Number: "4"}))
@@ -93,12 +94,12 @@ func TestSeriesFromFile(t *testing.T) {
 	storeWant(t, locked, "title subseries series")
 	storeWant(t, unread(), 0)
 
-	// The old place goes at once, and the next scan opens this one file again.
+	// What the file says comes back at once, without opening the file again.
 	storeOK(t, s.c.SeriesFromFile(t.Context(), id))
-	storeWant(t, s.seriesOf(t, id), "")
+	storeWant(t, s.seriesOf(t, id), "Sand 1")
 	storeOK(t, s.db.QueryRow("SELECT locked_fields FROM books WHERE id = ?", id).Scan(&locked))
 	storeWant(t, locked, "title subseries")
-	storeWant(t, unread(), 1)
+	storeWant(t, unread(), 0)
 	s.scanAgain(t, id, inFile)
 	storeWant(t, s.seriesOf(t, id), "Sand 1")
 	storeWant(t, unread(), 0)
@@ -155,6 +156,7 @@ func TestSeriesAnswer(t *testing.T) {
 			SeriesByHand bool
 			Editions     []struct{ Files []struct{ Path string } }
 		}
+
 		storeOK(t, json.Unmarshal(w.Body.Bytes(), &book))
 		// It is the whole book, as the owner sees it.
 		storeWant(t, book.Editions[0].Files[0].Path, "file2.x")
@@ -165,6 +167,7 @@ func TestSeriesAnswer(t *testing.T) {
 
 		return series, book.SeriesByHand
 	}
+
 	want := func(body, series string, byHand bool) {
 		t.Helper()
 		got, hand := patch(body)
@@ -173,10 +176,11 @@ func TestSeriesAnswer(t *testing.T) {
 			t.Errorf("%s = %q %v, want %q %v", body, got, hand, series, byHand)
 		}
 	}
+
 	want(`{"series":{"name":"Mine","number":"2.50"}}`, "Mine 2.5", true)
 	want(`{"series":{"name":"Mine"}}`, "Mine ", true)
 	want(`{"series":null}`, "", true)
-	want(`{"seriesFromFile":true}`, "", false)
+	want(`{"seriesFromFile":true}`, "Dune 1", false)
 
 	// Other open pages hear of it at once.
 	news, _ := b.options.Events.Since(last)

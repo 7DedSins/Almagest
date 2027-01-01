@@ -44,26 +44,36 @@ func (c *Catalog) SetSeries(ctx context.Context, bookID string, series *Series) 
 	})
 }
 
-// SeriesFromFile forgets what the owner has set. The book is in no series until the next scan opens its file again.
+// SeriesFromFile restores the automatic series from saved metadata and the folder. It leaves the file's read version alone.
 func (c *Catalog) SeriesFromFile(ctx context.Context, bookID string) error {
 	return c.inTx(ctx, false, func(tx *sql.Tx) error {
 		locked, err := lockedFields(ctx, tx, bookID)
 
-		if err != nil || !slices.Contains(locked, "series") {
+		if err != nil {
+			return err
+		}
+
+		if err := backfillMetadata(ctx, tx, bookID); err != nil {
 			return err
 		}
 
 		locked = slices.DeleteFunc(locked, func(field string) bool { return field == "series" })
 
-		if err := saveSeriesEdit(ctx, tx, bookID, locked, nil); err != nil {
+		if _, err := tx.ExecContext(ctx, "UPDATE books SET locked_fields = ? WHERE id = ?", strings.Join(locked, " "), bookID); err != nil {
 			return err
 		}
 
-		// Without a read_version, a file counts as one that nobody has opened yet.
-		_, err = tx.ExecContext(ctx, `UPDATE files SET read_version = NULL WHERE id IN (
-			SELECT ef.file_id FROM edition_files ef JOIN editions e ON e.id = ef.edition_id WHERE e.book_id = ?)`, bookID)
+		folder, err := bookFolder(ctx, tx, bookID)
 
-		return err
+		if err != nil {
+			return err
+		}
+
+		if folder == "" {
+			return tidyRootSeries(ctx, tx, bookID)
+		}
+
+		return tidyFolder(ctx, tx, folder)
 	})
 }
 

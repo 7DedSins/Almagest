@@ -1,141 +1,48 @@
 <script lang="ts">
-	import { resolve } from '$app/paths';
 	import type { ShelfCard } from '#lib/api/types.js';
-	import { coverColour } from '#lib/books/covers.js';
-	import Icon from '#lib/ui/Icon.svelte';
-	import { count } from '#lib/ui/words.js';
-	import Cover from './Cover.svelte';
+	import Card from './Card.svelte';
 
-	let { cards }: { cards: ShelfCard[] } = $props();
+	let { cards, folderHref, volume }: {
+		cards: ShelfCard[];
+		folderHref?: (id?: string) => string;
+		volume?: { id: string; name: string };
+	} = $props();
 
-	// A series looks like a book with the name of the series.
-	const entries = $derived(cards.map(({ id, book, series, books }) => ({
-		id,
-		book: series ? { ...book, title: series.name } : book,
-		series,
-		books,
-		authors: book.authors.map(({ name }) => name).join(', '),
-		firstSeries: book.series[0],
-		href: resolve('/') + (series ? 'series/' + encodeURIComponent(series.id) : 'book/' + encodeURIComponent(book.id))
-	})));
+	const shelves = $derived(cards.filter(({ folder }) => folder && folder.folders > 0));
+	const others = $derived(cards.filter(({ folder }) => !folder || folder.folders === 0));
 </script>
 
-<ul role="list">
-	{#each entries as { id, book, series, books, authors, firstSeries, href } (id)}
-		<li>
-			<a {href}>
-				<div class={['art', series && 'stack']} style:--cover={coverColour(book.cover)}>
-					<Cover {book} sizes="(min-width: 37.5em) 10rem, 8rem" />
-				</div>
-				<strong>{book.title}</strong>
-				<span class="line">{authors}</span>
-				{#if series}
-					<span class="note"><Icon name="layers" /> {count(books, 'book')}</span>
-				{:else if firstSeries}
-					<span class="line series">{firstSeries.name} {firstSeries.number}</span>
-				{/if}
-				{#if !series && book.missing}
-					<span class="note"><Icon name="triangle-alert" /> File not found</span>
-				{/if}
-			</a>
-		</li>
-	{/each}
-</ul>
+{#if shelves.length}
+	<ul class="shelves" role="list" aria-label="Shelves">
+		{#each shelves as card (card.id)}
+			<li><Card {card} {folderHref} wide /></li>
+		{/each}
+	</ul>
+{/if}
+
+{#if others.length}
+	<ul role="list">
+		{#each others as card (card.id)}
+			<li><Card {card} {folderHref} {volume} /></li>
+		{/each}
+	</ul>
+{/if}
 
 <style>
 	ul {
 		display: grid;
-		grid-template-columns: repeat(auto-fill, minmax(min(6.25rem, 45%), 1fr));
-		gap: var(--space-5) var(--space-4);
+		grid-template-columns: repeat(auto-fill, minmax(min(8.625rem, 45%), 1fr));
+		gap: 2rem 1.1rem;
 		margin: 0;
-		padding: 0;
+		padding: .65rem 0 0;
 		list-style: none;
 	}
 
-	li {
-		min-width: 0;
+	.shelves {
+		grid-template-columns: repeat(auto-fill, minmax(min(16.25rem, 100%), 1fr));
+		gap: 1rem;
+		margin-bottom: 1.25rem;
 	}
 
-	a {
-		display: grid;
-		gap: var(--space-1);
-		min-width: var(--tap-min);
-		min-height: var(--tap-min);
-		color: var(--text);
-		text-decoration: none;
-		overflow-wrap: anywhere;
-	}
-
-	.art {
-		position: relative;
-		margin-block: var(--space-2);
-		transition: transform var(--dur-fast) var(--ease-standard);
-	}
-
-	a:hover .art {
-		transform: translateY(calc(-1 * var(--space-1)));
-	}
-
-	a:hover strong {
-		text-decoration: underline;
-	}
-
-	.stack {
-		isolation: isolate;
-	}
-
-	/* Two more edges behind the cover make it look like a small pile of books. They reach into the space between the cards, so
-	   the cover itself is as large as all others. */
-	.stack::before, .stack::after {
-		content: '';
-		position: absolute;
-		z-index: -1;
-		inset: 0;
-		border: 1px solid var(--bg);
-		border-radius: var(--radius-cover);
-		background: var(--cover, var(--surface-raised));
-		transform: translate(var(--space-1), calc(-1 * var(--space-1)));
-	}
-
-	.stack::before {
-		transform: translate(var(--space-2), calc(-1 * var(--space-2)));
-	}
-
-	strong, .line {
-		display: -webkit-box;
-		-webkit-box-orient: vertical;
-		overflow: hidden;
-	}
-
-	strong {
-		line-height: var(--leading-tight);
-		-webkit-line-clamp: 2;
-		line-clamp: 2;
-	}
-
-	.line {
-		-webkit-line-clamp: 1;
-		line-clamp: 1;
-	}
-
-	.line, .note {
-		color: var(--text-muted);
-		font-size: var(--text-label);
-	}
-
-	.series {
-		color: var(--text-faint);
-	}
-
-	.note {
-		display: flex;
-		align-items: flex-start;
-		gap: var(--space-1);
-	}
-
-	@media (width >= 37.5em) {
-		ul {
-			grid-template-columns: repeat(auto-fill, minmax(7rem, 1fr));
-		}
-	}
+	li { min-width: 0; }
 </style>

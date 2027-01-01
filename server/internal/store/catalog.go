@@ -28,6 +28,7 @@ func NewCatalog(db *sql.DB) *Catalog {
 // Library is one collection, for example "Novels".
 type Library struct {
 	ID, Name  string
+	SortBy    string
 	ManagedBy string // "FILE" for the settings file, or "BROWSER".
 	Kind      format.Kind
 	CreatedAt time.Time
@@ -41,7 +42,7 @@ func (c *Catalog) AddLibrary(ctx context.Context, name string, kind format.Kind)
 
 	// rand.Text() gives 26 random letters and digits, so two libraries never get the same id.
 	// The database keeps milliseconds. Truncate makes the returned time equal to the saved one.
-	l := Library{ID: rand.Text(), Name: name, Kind: kind, ManagedBy: "FILE", CreatedAt: time.Now().UTC().Truncate(time.Millisecond)}
+	l := Library{ID: rand.Text(), Name: name, Kind: kind, ManagedBy: "FILE", SortBy: "FOLDERS", CreatedAt: time.Now().UTC().Truncate(time.Millisecond)}
 	_, err := c.db.ExecContext(ctx, "INSERT INTO libraries (id, name, kind, created_at) VALUES (?, ?, ?, ?)",
 		l.ID, l.Name, l.Kind, saveTime(l.CreatedAt))
 
@@ -54,10 +55,10 @@ func (c *Catalog) AddLibrary(ctx context.Context, name string, kind format.Kind)
 
 // Libraries gives all libraries by name.
 func (c *Catalog) Libraries(ctx context.Context) ([]Library, error) {
-	rows, err := c.db.QueryContext(ctx, "SELECT id, name, kind, created_at, managed_by FROM libraries WHERE removed_at IS NULL ORDER BY name, id")
+	rows, err := c.db.QueryContext(ctx, "SELECT id, name, kind, created_at, managed_by, sort_by FROM libraries WHERE removed_at IS NULL ORDER BY name, id")
 	return readRows(rows, err, func(row scanner) (Library, error) {
 		var l Library
-		err := row.Scan(&l.ID, &l.Name, &l.Kind, (*catalogTime)(&l.CreatedAt), &l.ManagedBy)
+		err := row.Scan(&l.ID, &l.Name, &l.Kind, (*catalogTime)(&l.CreatedAt), &l.ManagedBy, &l.SortBy)
 		return l, err
 	})
 }

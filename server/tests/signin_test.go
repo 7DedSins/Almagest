@@ -59,7 +59,7 @@ func loginBody(t *testing.T, name, password, label string) string {
 type signedIn struct {
 	Token string `json:"token"`
 	User  struct {
-		ID, Username, Role string
+		ID, Username, Email, Role string
 	} `json:"user"`
 	Credential credentialAnswer `json:"credential"`
 }
@@ -67,6 +67,7 @@ type signedIn struct {
 type credentialAnswer struct {
 	ID, Kind, Label, CreatedAt string
 	LastUsedAt, ExpiresAt      *string
+	Rights                     []string
 	Current                    *bool
 }
 
@@ -242,6 +243,7 @@ func TestLastUsed(t *testing.T) {
 		snapshotValue(t, a.db.QueryRow("SELECT COUNT(*) FROM credentials WHERE last_used_at IS NULL"), 1)
 		return at
 	}
+
 	storeWant(t, used(), "2026-12-30T23:30:00.000Z")
 	a.wait(5*time.Minute - time.Millisecond)
 	storeWant(t, used(), "2026-12-30T23:30:00.000Z")
@@ -329,7 +331,7 @@ func TestScanToken(t *testing.T) {
 	scan := "Bearer " + got.Token
 
 	for _, route := range a.server.Routes() {
-		if route.Access == api.SignedIn || route.Access == api.Owner {
+		if route.Access != api.Public && route.Access != api.Scan && route.Access != api.AppPassword {
 			wantProblem(t, a.send(route.Method, strings.ReplaceAll(route.Path, "{id}", "x"), "{}", "Authorization", scan), 403, "not-allowed")
 		}
 	}
@@ -437,6 +439,7 @@ func TestChangePassword(t *testing.T) {
 	change := func(old, new string) *httptest.ResponseRecorder {
 		return a.send("POST", passwordPath, body(old, new), "Cookie", pair(here), csrf, "1")
 	}
+
 	wantProblem(t, change("wrong password", next), 403, "wrong-password")
 	wantProblem(t, change(testPassword, "short"), 422, "bad-password")
 	wantProblem(t, change(testPassword, "aNNa"), 422, "bad-password")

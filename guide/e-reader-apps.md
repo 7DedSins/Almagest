@@ -15,14 +15,14 @@ cache:
   min_free: 5GiB
 ```
 
-You may delete `/data/blobs` while Almagest is stopped. Books are copied again when somebody asks for them.
+In Settings, Storage and copies, you can delete finished copies that nobody is using. Books are copied again when somebody asks for them.
 
 ## Use an e-reader app
 
 Apps that read OPDS, such as KOReader, can show your library and download books.
 
-1. In Almagest, open Settings, Your devices, and make an app password. It is shown once.
-2. In the app, add a catalog with the address `http://<this computer>:5200/opds/v1.2/catalog` (or your HTTPS address), your
+1. In Almagest, open Settings, E-reader apps, and make an app password. It is shown once.
+2. In the app, add a catalog with the address shown on that page, your
    user name and the app password.
 
 An app password opens the catalog and nothing else. Each account makes its own, and each can be ended by itself. **Over plain

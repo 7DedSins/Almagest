@@ -15,6 +15,7 @@ import (
 type Zip struct {
 	file  *File
 	parts map[string]*zip.File // By name, for example "OEBPS/content.opf".
+	files []*zip.File          // In ZIP order, without folders.
 }
 
 // directoryReader stands between Go's ZIP reader and the File. Go's reader has no limit: from a file of 47 MB that is only a table of
@@ -96,6 +97,10 @@ func (f *File) Zip() (*Zip, error) {
 
 		left -= entry.UncompressedSize64
 
+		if !entry.FileInfo().IsDir() {
+			z.files = append(z.files, entry)
+		}
+
 		if safeName(entry.Name) {
 			// When a name is there twice, the later entry replaces the first one, as in most programs.
 			z.parts[entry.Name] = entry
@@ -158,11 +163,41 @@ func (z *Zip) Find(name string) (string, bool) {
 
 // Read gives one whole part. The caller says with max how many bytes it can use. An error never comes with half a part.
 func (z *Zip) Read(name string, max int64) ([]byte, error) {
+	return z.read(z.parts[name], name, max)
+}
+
+// Part is a ZIP entry's name and claimed unpacked size.
+type Part struct {
+	Name string `json:"name"`
+	Size uint64 `json:"size"`
+}
+
+// Parts lists every file in ZIP order, even when two entries have the same name.
+func (z *Zip) Parts() []Part {
+	parts := make([]Part, len(z.files))
+
+	for i, entry := range z.files {
+		parts[i] = Part{Name: entry.Name, Size: entry.UncompressedSize64}
+	}
+
+	return parts
+}
+
+// ReadPart reads the entry at number in Parts. Names are never used to open a disk file.
+func (z *Zip) ReadPart(number int, max int64) ([]byte, string, error) {
+	if number < 0 || number >= len(z.files) {
+		return nil, "", &BookError{Kind: ErrNoPart, Detail: "the ZIP file has no such part"}
+	}
+
+	entry := z.files[number]
+	data, err := z.read(entry, entry.Name, max)
+	return data, entry.Name, err
+}
+
+func (z *Zip) read(entry *zip.File, name string, max int64) ([]byte, error) {
 	if max < 1 {
 		return nil, errors.New("reading a part needs a limit of at least 1 byte")
 	}
-
-	entry := z.parts[name]
 
 	if entry == nil {
 		return nil, &BookError{Kind: ErrNoPart, Part: name, Detail: "the ZIP file has no such part"}

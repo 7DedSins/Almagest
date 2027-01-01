@@ -51,6 +51,7 @@ libraries:
       - ROOT/Novels/
   - id: listening
     kind: audiobooks
+    sort_by: books
     folders:
       - ROOT/Audio
       - id: cloud
@@ -76,8 +77,8 @@ func TestLibrariesFullFile(t *testing.T) {
 	}
 
 	storeWant(t, cfg.Libraries, []config.Library{
-		{ID: "novels", Name: "My Novels", Kind: format.Ebook, TextFiles: true, Folders: []config.Folder{{ID: "novels", Path: filepath.Join(root, "Novels")}}},
-		{ID: "listening", Name: "listening", Kind: format.Audiobook, Folders: []config.Folder{
+		{ID: "novels", Name: "My Novels", SortBy: "folders", Kind: format.Ebook, TextFiles: true, Folders: []config.Folder{{ID: "novels", Path: filepath.Join(root, "Novels")}}},
+		{ID: "listening", Name: "listening", SortBy: "books", Kind: format.Audiobook, Folders: []config.Folder{
 			// The folder without an id keeps the id of the library, also beside new ones.
 			{ID: "listening", Path: filepath.Join(root, "Audio")},
 			{ID: "listening/cloud", Path: filepath.Join(root, "pikpak", "Audio"), Storage: "pikpak"},
@@ -129,6 +130,7 @@ func TestLibrariesMistakes(t *testing.T) {
 		{"same id", "libraries: [{id: a, kind: ebooks, folders: [ROOT]}, {id: a, kind: ebooks, folders: [ROOT]}]", `two libraries have the id "a"`},
 		{"wrong kind", "libraries: [{id: a, kind: comics, folders: [ROOT]}]", `library "a": kind must be ebooks or audiobooks, not "comics"`},
 		{"no kind", "libraries: [{id: a, folders: [ROOT]}]", `library "a": kind must be ebooks or audiobooks, not ""`},
+		{"wrong order", lib("    sort_by: title\n    folders: [ROOT]"), `library "novels": sort_by must be folders or books`},
 		{"no folders", lib(""), `library "novels" has no folders`},
 		{"empty path", lib("    folders: [{id: x}]"), `library "novels": a folder has no path`},
 		{"short path", lib("    folders: [books]"), `library "novels": folder "books" must be a full path`},

@@ -49,6 +49,7 @@ func New(files fs.FS) (http.Handler, error) {
 	}
 
 	policy := pagePolicy(pages...)
+	reading := readerPolicy(pages...)
 	copies, err := packFiles(files)
 
 	if err != nil {
@@ -58,7 +59,13 @@ func New(files fs.FS) (http.Handler, error) {
 	serveFile := func(w http.ResponseWriter, r *http.Request, name string) {
 		// index.html and other .html files get the page policy. Other files keep the strict policy.
 		if strings.HasSuffix(name, ".html") {
-			w.Header().Set("Content-Security-Policy", policy)
+			pageCSP := policy
+
+			if name == "200.html" && (r.URL.Path == "/read" || strings.HasPrefix(r.URL.Path, "/read/")) {
+				pageCSP = reading
+			}
+
+			w.Header().Set("Content-Security-Policy", pageCSP)
 		}
 
 		// A cache between us and the browser must keep both forms apart.

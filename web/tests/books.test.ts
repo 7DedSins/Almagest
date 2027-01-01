@@ -23,7 +23,7 @@ import Menu from '../src/lib/ui/Menu.svelte';
 const key = 'ab'.repeat(16);
 const cover = { key, ratio: 0.66, colors: ['#112233', '#445566', '#778899'], thumbHash: '' };
 const book = {
-	id: 'b1', libraryId: 'l', title: 'Dune', subtitle: '', authors: [{ id: 'a1', name: 'Mira Vale' }, { id: 'a2', name: 'Jon Hale' }],
+	id: 'b1', libraryId: 'l', title: 'Glass Hollow', subtitle: '', authors: [{ id: 'a1', name: 'Mira Vale' }, { id: 'a2', name: 'Jon Hale' }],
 	series: [{ id: 's1', name: 'Sand', number: '2.5' }], cover, formats: ['EPUB'], addedAt: '2026-01-01T00:00:00Z', missing: false
 };
 const single = { id: 'b:b1', series: null, books: 1, book };
@@ -66,10 +66,10 @@ describe('a cover', () => {
 	});
 
 	it('is the title in letters when there is no picture', () => {
-		const { body } = render(Cover, { props: { book: { ...book, cover: null, title: '<b>Dune</b>' }, sizes: '10rem' } });
+		const { body } = render(Cover, { props: { book: { ...book, cover: null, title: '<b>Glass Hollow</b>' }, sizes: '10rem' } });
 
 		expect(body).not.toContain('<img');
-		expect(body).toContain('&lt;b>Dune&lt;/b>');
+		expect(body).toContain('&lt;b>Glass Hollow&lt;/b>');
 		expect(body).toContain('Mira Vale');
 		expect(body).toContain('aria-hidden="true"');
 	});
@@ -99,7 +99,7 @@ describe('the shelf', () => {
 		expect(body).toContain('Sand');
 		expect(body).toContain('12 books');
 		expect(body).toContain('Mira Vale');
-		expect(body).not.toContain('Dune');
+		expect(body).not.toContain('Glass Hollow');
 	});
 
 	it('says that a book is missing', () => {

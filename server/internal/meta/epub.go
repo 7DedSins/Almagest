@@ -61,7 +61,7 @@ func EPUB(file *bookfile.File) (Info, error) {
 		return info, err
 	}
 
-	err = checkProtection(z, limits)
+	err = CheckProtection(z, limits)
 	var bad *bookfile.BookError
 
 	if err != nil && !errors.As(err, &bad) {
@@ -156,9 +156,9 @@ func rootfilePath(z *bookfile.Zip, part string, limits bookfile.Limits) (string,
 	return path, err
 }
 
-// checkProtection gives an error when a shop has locked the book (DRM). Almagest does not open such books and never removes a lock.
+// CheckProtection gives an error when a shop has locked the book (DRM). Almagest does not open such books and never removes a lock.
 // encryption.xml lists everything that is encrypted. Many good books have one too, because they scramble their fonts, and that is no lock.
-func checkProtection(z *bookfile.Zip, limits bookfile.Limits) error {
+func CheckProtection(z *bookfile.Zip, limits bookfile.Limits) error {
 	protected := &bookfile.BookError{Kind: bookfile.ErrProtected, Detail: "only an app of the shop can open it"}
 
 	if _, ok := z.Find("META-INF/sinf.xml"); ok {
@@ -363,6 +363,7 @@ func (m metadata) info(limits bookfile.Limits) Info {
 		Series:      m.series(r, limits.Line),
 		Subjects:    m.subjects(limits.Line),
 	}
+
 	info.Title, info.Subtitle, info.SortTitle = m.titles(r, info.Language, limits.Line)
 	return info
 }

@@ -6,6 +6,7 @@
 		kind = 'quiet',
 		type = 'button',
 		busy = false,
+		expanded,
 		href,
 		download,
 		onclick,
@@ -14,6 +15,7 @@
 		kind?: 'primary' | 'quiet' | 'danger';
 		type?: 'button' | 'submit';
 		busy?: boolean;
+		expanded?: boolean;
 		href?: string;
 		download?: boolean;
 		onclick?: (event: MouseEvent) => void;
@@ -43,7 +45,7 @@
 		{@render children()}
 	</a>
 {:else}
-	<button class={kind} {type} aria-disabled={busy || undefined} onclick={press} bind:this={element}>
+	<button class={kind} {type} aria-disabled={busy || undefined} aria-expanded={expanded} onclick={press} bind:this={element}>
 		{@render children()}
 	</button>
 {/if}
@@ -72,7 +74,8 @@
 
 	.primary {
 		border-color: var(--accent);
-		background: var(--accent);
+		background: var(--button-primary-fill, var(--accent));
+		box-shadow: var(--button-primary-shadow, none);
 		color: var(--on-accent);
 	}
 

@@ -39,7 +39,8 @@ test('search remembers results on Back and clears them on reload', async ({ page
 	await signIn(page, server.owner);
 	await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Search' }).click();
 	const field = searchField(page);
-	const results = page.getByRole('region', { name: 'Series' }).getByRole('link');
+	// The row "New series" is there before somebody types.
+	const results = page.getByRole('region', { name: 'Series', exact: true }).getByRole('link');
 	const books = page.getByRole('region', { name: 'Books' }).getByRole('link');
 	await field.pressSequentially(words);
 	await expect(results.first()).toBeVisible();
@@ -105,7 +106,7 @@ test('the owner can set a series and restore the series from the file', async ({
 	await expect(page.getByRole('heading', { name: ownSeries, exact: true })).toBeVisible();
 	const card = page.getByRole('main').getByRole('link', { name: book.title });
 	await expect(card).toHaveAttribute('href', path);
-	await expect(card.getByText('Book 2.5', { exact: true })).toBeVisible();
+	await expect(card.getByText('2.5', { exact: true })).toBeVisible();
 
 	await server.scan(token);
 	await showBook(page, book);
@@ -152,7 +153,10 @@ test('author, series and library links lead to this book', async ({ page, server
 test('a book is copied once and then downloaded', async ({ page, server }) => {
 	await signIn(page, server.owner);
 	await showBook(page, inSeries[1]);
-	await expect(page.getByText('Reading in the browser comes with a later version.')).toBeVisible();
+	const detail = await server.ask('GET', '/books/' + encodeURIComponent(inSeries[1].id), undefined, token);
+	const readable = (detail.data as Book).editions.some(({ format, files }) =>
+		(format === 'EPUB' || format === 'KEPUB') && files.some((file) => !file.missing));
+	await expect(page.getByRole('link', { name: /^Read(?: EPUB| KEPUB)?$/ })).toHaveCount(readable ? 1 : 0);
 	await expect(page.getByText('Not on this server yet.', { exact: false })).toBeVisible();
 	const first = page.waitForEvent('download');
 	await page.getByRole('button', { name: /^Download / }).click();

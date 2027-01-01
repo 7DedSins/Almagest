@@ -23,8 +23,13 @@ func in(places ...string) []store.Series {
 	return series
 }
 
-// card gives "Saga*3(One)" for a series of three books whose picture is the one of "One", and "Emma" for a book that stands alone.
+// card gives "Saga*3(One)" for a series of three books whose picture is the one of "One", "[Chinese 2]*9(One)" for a folder with two folders and nine books
+// inside, and "Emma" for a book.
 func card(c store.Card) string {
+	if c.Folder != nil {
+		return fmt.Sprintf("[%s %d]*%d(%s)", c.Folder.Name, c.Folder.Folders, c.Books, c.Book.Title)
+	}
+
 	if c.Series == nil {
 		if c.Books != 1 {
 			return fmt.Sprintf("%s has %d books", c.Book.Title, c.Books)
@@ -78,14 +83,14 @@ func TestShelfOrder(t *testing.T) {
 	s.add(t, store.Book{Title: "The Hobbit", SortTitle: "Hobbit, The"})
 	s.add(t, store.Book{Title: "Alone", Series: in("Short 1")})
 
-	// "The Dune Tales" stands under D, as "The Hobbit" stands under H. "Short" has one book, so the book itself is there.
-	const byTitle = "Alone, The Dune Tales*3(Dune), emma, The Hobbit, Night*2(Yak)"
+	// "The Dune Tales" stands under D, as "The Hobbit" stands under H. "Short" has one book, so it is no series here. Books without a series are in the other two views.
+	const byTitle = "The Dune Tales*3(Dune), Night*2(Yak)"
 	storeWant(t, s.cards(t, store.ShelfQuery{Limit: 100}), byTitle)
 	storeWant(t, s.cards(t, store.ShelfQuery{Limit: 5, Order: "title"}), byTitle)
-	storeWant(t, s.cards(t, store.ShelfQuery{Limit: 2}), "Alone, The Dune Tales*3(Dune) | emma, The Hobbit | Night*2(Yak)")
+	storeWant(t, s.cards(t, store.ShelfQuery{Limit: 2}), "The Dune Tales*3(Dune), Night*2(Yak)")
 
 	// A series is as new as its newest book.
-	const byTime = "Alone, The Hobbit, The Dune Tales*3(Dune), emma, Night*2(Yak)"
+	const byTime = "The Dune Tales*3(Dune), Night*2(Yak)"
 	storeWant(t, s.cards(t, store.ShelfQuery{Limit: 100, Order: "added"}), byTime)
 	storeWant(t, s.cards(t, store.ShelfQuery{Limit: 1, Order: "added"}), strings.ReplaceAll(byTime, ", ", " | "))
 
@@ -110,7 +115,7 @@ func TestShelfCard(t *testing.T) {
 	s.add(t, store.Book{Title: "Solo", Series: in("Tiny 7"), People: by("Cy Solo")})
 	cards, _, err := s.c.Shelf(t.Context(), store.ShelfQuery{Limit: 10})
 	storeOK(t, err)
-	storeWant(t, len(cards), 2)
+	storeWant(t, len(cards), 1)
 
 	// The first book has no picture, so the first one with a picture stands for the series.
 	saga := cards[0]
@@ -119,20 +124,12 @@ func TestShelfCard(t *testing.T) {
 	storeWant(t, saga.Book.Authors[0].Name, "Bob Two")
 	storeWant(t, saga.Series.ID, saga.Book.Series[0].ID)
 
-	solo := cards[1]
-	storeWant(t, card(solo), "Solo")
-	storeWant(t, solo.Book.ID, s.ids["Solo"])
-	storeWant(t, solo.Book.Series[0].Name+solo.Book.Series[0].Number, "Tiny7")
-	storeWant(t, strings.Join(solo.Book.Formats, ","), "EPUB")
-
-	// The ids of the two kinds can never be mixed up.
-	if saga.ID == saga.Series.ID || solo.ID == solo.Book.ID || saga.ID[0] == solo.ID[0] {
-		t.Errorf("ids = %q and %q, want a mark in front that says what they are", saga.ID, solo.ID)
-	}
+	// The id says what the card is.
+	storeWant(t, saga.ID, "s:"+saga.Series.ID)
 }
 
-// Nobody may lose a book by looking at series: each book is on a card of its own or in a series that has a card.
-func TestShelfHasEveryBook(t *testing.T) {
+// A book in two series is behind both, and a series with one book has no card.
+func TestShelfSeriesOnly(t *testing.T) {
 	s := newShelf(t)
 	s.add(t, store.Book{Title: "Both", Series: in("Long 1", "Short 1")})
 	s.add(t, store.Book{Title: "Second", Series: in("Long 2")})
@@ -140,7 +137,7 @@ func TestShelfHasEveryBook(t *testing.T) {
 	s.add(t, store.Book{Title: "No number", Series: in("Long ")})
 	s.add(t, store.Book{Title: "Left", Series: in("East 1", "West 1")})
 	s.add(t, store.Book{Title: "Right", Series: in("East 2", "West 2")})
-	storeWant(t, s.cards(t, store.ShelfQuery{Limit: 100}), "East*2(Left), In two short ones, Long*3(Both), West*2(Left)")
+	storeWant(t, s.cards(t, store.ShelfQuery{Limit: 100}), "East*2(Left), Long*3(Both), West*2(Left)")
 }
 
 func TestShelfFilters(t *testing.T) {
@@ -151,14 +148,14 @@ func TestShelfFilters(t *testing.T) {
 	s.add(t, store.Book{Title: "Three", Series: in("Saga 3"), LibraryID: "m"})
 	storeWant(t, s.cards(t, store.ShelfQuery{Limit: 9}), "Saga*3(One)")
 	storeWant(t, s.cards(t, store.ShelfQuery{Limit: 9, LibraryID: "l"}), "Saga*2(One)")
-	// In this library the series has one book, so the book is there and not the series.
-	storeWant(t, s.cards(t, store.ShelfQuery{Limit: 9, LibraryID: "m"}), "Three")
+	// In this library the series has one book.
+	storeWant(t, s.cards(t, store.ShelfQuery{Limit: 9, LibraryID: "m"}), "")
 
 	// Hidden books and removed libraries do not count.
 	catalogExec(t, s.db, "UPDATE books SET hidden_at = ? WHERE id = ?", catalogTime, s.ids["One"])
 	storeWant(t, s.cards(t, store.ShelfQuery{Limit: 9}), "Saga*2(Two)")
 	catalogExec(t, s.db, "UPDATE libraries SET removed_at = ? WHERE id = 'm'", catalogTime)
-	storeWant(t, s.cards(t, store.ShelfQuery{Limit: 9}), "Two")
+	storeWant(t, s.cards(t, store.ShelfQuery{Limit: 9}), "")
 
 	// "m" was removed, and "no" was never there.
 	for _, id := range []string{"m", "no"} {
@@ -170,33 +167,33 @@ func TestShelfFilters(t *testing.T) {
 
 func TestShelfCursor(t *testing.T) {
 	s := newShelf(t)
-	s.add(t, store.Book{Title: "A one", Series: in("Mid 1")})
-	s.add(t, store.Book{Title: "B two", Series: in("Mid 2")})
-	s.add(t, store.Book{Title: "Apple"})
-	s.add(t, store.Book{Title: "Pear"})
+
+	for _, name := range []string{"Ant", "Mid", "Pear"} {
+		s.add(t, store.Book{Title: name + " one", Series: in(name + " 1")})
+		s.add(t, store.Book{Title: name + " two", Series: in(name + " 2")})
+	}
+
 	after := func(id, order string) string {
 		t.Helper()
 		return s.cards(t, store.ShelfQuery{Limit: 9, After: id, Order: order})
 	}
+
 	cards, _, err := s.c.Shelf(t.Context(), store.ShelfQuery{Limit: 9})
 	storeOK(t, err)
 	storeWant(t, len(cards), 3)
-	apple, mid := cards[0].ID, cards[1].ID
-	storeWant(t, after(apple, ""), "Mid*2(A one), Pear")
-	storeWant(t, after(mid, ""), "Pear")
+	ant, mid := cards[0].ID, cards[1].ID
+	storeWant(t, after(ant, ""), "Mid*2(Mid one), Pear*2(Pear one)")
+	storeWant(t, after(mid, ""), "Pear*2(Pear one)")
 
-	// A series can shrink to one book between two pages, and a book can come into a series. The list goes on behind the old place.
-	catalogExec(t, s.db, "UPDATE books SET hidden_at = ? WHERE id = ?", catalogTime, s.ids["A one"])
-	storeWant(t, after(mid, ""), "Pear")
-	catalogExec(t, s.db, "UPDATE books SET hidden_at = NULL")
-	catalogExec(t, s.db, "INSERT INTO book_series (book_id, series_id, position) SELECT ?, id, 3 FROM series WHERE name = 'Mid'", s.ids["Apple"])
-	storeWant(t, after(apple, ""), "Mid*3(A one), Pear")
+	// A series can shrink to one book between two pages. The list goes on behind the old place.
+	catalogExec(t, s.db, "UPDATE books SET hidden_at = ? WHERE id = ?", catalogTime, s.ids["Mid one"])
+	storeWant(t, after(mid, ""), "Pear*2(Pear one)")
 
 	// All books of the series are gone: with the title the place is still known, with the time it is not.
-	catalogExec(t, s.db, "UPDATE books SET hidden_at = ? WHERE id <> ?", catalogTime, s.ids["Pear"])
-	storeWant(t, after(mid, ""), "Pear")
+	catalogExec(t, s.db, "UPDATE books SET hidden_at = ? WHERE title LIKE 'Mid%'", catalogTime)
+	storeWant(t, after(mid, ""), "Pear*2(Pear one)")
 
-	for _, id := range []string{"unknown", "s:unknown", "b:unknown", mid[2:], "x:" + mid[2:], ":", "s:"} {
+	for _, id := range []string{"unknown", "s:unknown", "b:unknown", "b:" + s.ids["Ant one"], "f:x", mid[2:], "x:" + mid[2:], ":", "s:"} {
 		for _, order := range []string{"title", "added"} {
 			if _, _, err := s.c.Shelf(t.Context(), store.ShelfQuery{Limit: 9, After: id, Order: order}); !errors.Is(err, store.ErrCursor) {
 				t.Errorf("after %q by %s = %v, want ErrCursor", id, order, err)
@@ -205,12 +202,11 @@ func TestShelfCursor(t *testing.T) {
 	}
 }
 
-// Two series and two books with the same name, or from the same moment, must not be lost at the border of a page.
+// Series with the same name, or from the same moment, must not be lost at the border of a page.
 func TestShelfEqualNames(t *testing.T) {
 	s := newShelf(t)
 
 	for _, name := range []string{"same", "Same", "sAme", "saMe", "samE"} {
-		s.add(t, store.Book{Title: "Same"})
 		s.add(t, store.Book{Title: "Part", Series: in(name + " 1")})
 		s.add(t, store.Book{Title: "Part", Series: in(name + " 2")})
 	}
@@ -219,7 +215,7 @@ func TestShelfEqualNames(t *testing.T) {
 
 	for _, order := range []string{"title", "added"} {
 		all := strings.Split(s.cards(t, store.ShelfQuery{Limit: 100, Order: order}), ", ")
-		storeWant(t, len(all), 10)
+		storeWant(t, len(all), 5)
 
 		for limit := 1; limit < 6; limit++ {
 			got := strings.Split(strings.ReplaceAll(s.cards(t, store.ShelfQuery{Limit: limit, Order: order}), " | ", ", "), ", ")
@@ -242,7 +238,7 @@ func TestShelfManyBooks(t *testing.T) {
 
 	for name, q := range map[string]store.ShelfQuery{
 		"first page": {Limit: 60}, "one library": {Limit: 60, LibraryID: "l"}, "newest": {Limit: 60, Order: "added"},
-		"a page behind a series": {Limit: 60, After: "s:s1000"}, "a page behind a book": {Limit: 60, After: "b:b10500", Order: "added"},
+		"a page behind a series": {Limit: 60, After: "s:s1000"}, "a page behind a series, newest first": {Limit: 60, After: "s:s1000", Order: "added"},
 	} {
 		begin := time.Now()
 		cards, _, err := s.c.Shelf(t.Context(), q)
@@ -259,13 +255,12 @@ func TestShelfAnswer(t *testing.T) {
 	b := newBrowseTest(t)
 	b.shelf.add(t, store.Book{Title: "Messiah", Series: in("Dune 2")})
 	sources := `"sources":[` + emptyReader + `,` + novelsReader + `]}`
-	dune := `{"id":"s:series1","series":{"id":"series1","name":"Dune"},"books":2,"book":{` + duneSummary + `}}`
-	omens := `{"id":"b:OMENS","series":null,"books":1,"book":{` + omensSummary + `}}`
-	wantJSON(t, b.get(t, b.bob, "/api/v1/shelf"), `{"items":[`+dune+`,`+omens+`],"next":null,`+sources)
-	wantJSON(t, b.get(t, b.bob, "/api/v1/shelf?order=added&limit=1"), `{"items":[`+dune+`],"next":"s:series1",`+sources)
-	wantJSON(t, b.get(t, b.bob, "/api/v1/shelf?library=empty"), `{"items":[],"next":null,"sources":[`+emptyReader+`]}`)
+	dune := `{"id":"s:series1","folder":null,"series":{"id":"series1","name":"Dune"},"books":2,"book":{` + duneSummary + `}}`
+	wantJSON(t, b.get(t, b.bob, "/api/v1/shelf"), `{"items":[`+dune+`],"next":null,"place":null,`+sources)
+	wantJSON(t, b.get(t, b.bob, "/api/v1/shelf?view=series&order=added&limit=1"), `{"items":[`+dune+`],"next":null,"place":null,`+sources)
+	wantJSON(t, b.get(t, b.bob, "/api/v1/shelf?library=empty"), `{"items":[],"next":null,"place":null,"sources":[`+emptyReader+`]}`)
 
-	for _, query := range []string{"limit=0", "limit=101", "order=series", "author=x", "library=l&library=l"} {
+	for _, query := range []string{"limit=0", "limit=101", "order=series", "author=x", "library=l&library=l", "view=", "view=x", "view=Folders", "view=folders&folder="} {
 		wantProblem(t, b.send("GET", "/api/v1/shelf?"+query, "", "Authorization", b.bob), 400, "bad-query")
 	}
 

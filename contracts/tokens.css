@@ -113,11 +113,11 @@
 
   --text: var(--mist-050);
   --text-muted: var(--mist-300);
-  --text-faint: #8496ae;
+  --text-faint: #a5b5cb;
 
   --border: var(--sky-600);
   --border-subtle: var(--sky-700);
-  --border-control: #6f829b;          /* the edge of a field or a button */
+  --border-control: #8d9eb5;          /* the edge of a field or a button */
   --border-accent: rgb(212 168 71 / 0.45);
 
   --accent: var(--gold-500);          /* primary actions, selection, progress */
@@ -129,6 +129,18 @@
   --focus-ring: var(--aqua-400);
   --secondary: var(--violet-300);
 
+  --wash-tint: #8a6df0;
+  --wash-blue: rgb(102 163 212 / .12);
+  --wash-violet: rgb(138 109 240 / .11);
+  --menu-glass: rgb(15 25 41 / .94);
+  --selection-glass: rgb(212 168 71 / .13);
+  --primary-top: #e7c169;
+  --primary-bottom: #cf9f3c;
+  --cover-foot: #101321;
+  --cover-ink: #f4ecd8;
+  --cover-byline: #cfe6f5;
+  --cover-star: #f2f7ff;
+  --cover-halo-strength: 35%;
   --star: var(--mist-000);
   --glow: rgb(143 231 255 / 0.18);
   --glow-warm: rgb(212 168 71 / 0.22);
@@ -149,6 +161,7 @@
   --surface: #06090e;
   --surface-raised: #0b111a;
   --surface-glass: rgb(6 9 14 / 0.85);
+  --menu-glass: rgb(6 9 14 / .94);
   --border: #1a2636;
   --border-subtle: #111a26;
   --glow: rgb(143 231 255 / 0.1);
@@ -164,6 +177,11 @@
   --surface: #fbf7ec;
   --surface-raised: #ffffff;
   --surface-glass: rgb(251 247 236 / 0.8);
+  --menu-glass: rgb(251 247 236 / .96);
+  --selection-glass: rgb(125 90 12 / .12);
+  --cover-halo-strength: 15%;
+  --primary-top: var(--accent);
+  --primary-bottom: var(--accent);
   --scrim: rgb(40 30 10 / 0.35);
 
   --text: #231d12;

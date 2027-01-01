@@ -77,6 +77,12 @@ export class Almagest {
 		this.#run(madeup, ['-dir', this.library(folder), '-books', String(count)]);
 	}
 
+	reading(folder: string, hostile = false): void {
+		mkdirSync(this.library(folder), { recursive: true });
+		const title = hostile ? 'Hostile test' : 'Reading test';
+		this.#run(madeup, [hostile ? '-hostile' : '-reading', this.library(folder, title + '.epub')]);
+	}
+
 	// unplug takes a folder away, like a disk that is not connected, and plug brings it back.
 	unplug(folder: string): void {
 		renameSync(this.library(folder), join(this.#dir, 'unplugged-' + folder));
@@ -94,17 +100,6 @@ export class Almagest {
 
 	copy(from: string, to: string): void {
 		cpSync(this.library(from), this.library(to), { recursive: true });
-	}
-
-	// setupCode runs the command that an owner runs, and gives for example "K7QMX-2RVTA-PLN4C-WZ3HD".
-	setupCode(): string {
-		const code = this.#run(program, ['setup']).match(/[A-Z2-7]{5}(-[A-Z2-7]{5}){3}/)?.[0];
-
-		if (!code) {
-			throw new Error('"almagest setup" printed no code');
-		}
-
-		return code;
 	}
 
 	#run(path: string, args: string[]): string {
@@ -141,7 +136,7 @@ export class Almagest {
 
 	// ready makes the owner account, a library for each folder, and scans them. It is what first-start.spec.ts does by hand.
 	async ready(...folders: string[]): Promise<string> {
-		await this.ask('POST', '/auth/setup', { code: this.setupCode(), ...this.owner });
+		await this.ask('POST', '/auth/setup', { ...this.owner, email: '' });
 		const token = await this.token();
 
 		for (const name of folders) {

@@ -1,16 +1,19 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 
-	let { title, children, lead, actions }: {
+	let { title, children, lead, actions, browserTitle }: {
 		title: string;
+		browserTitle?: string;
 		children: Snippet;
 		lead?: Snippet;
 		actions?: Snippet;
 	} = $props();
+
+	const tabTitle = $derived(browserTitle ?? title);
 </script>
 
 <svelte:head>
-	<title>{title} - Almagest</title>
+	<title>{tabTitle === 'Almagest' ? tabTitle : tabTitle + ' - Almagest'}</title>
 </svelte:head>
 
 <header>

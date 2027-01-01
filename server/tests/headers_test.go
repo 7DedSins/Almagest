@@ -101,12 +101,26 @@ func TestWebdistPagePolicy(t *testing.T) {
 		"connect-src 'self'; media-src 'self'; frame-src 'self'; worker-src 'self'; manifest-src 'self'; " +
 		"base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 
-	for _, path := range []string{"/", "/library/1", "/200.html", "/other.html"} {
+	for _, path := range []string{"/", "/library/1", "/200.html", "/other.html", "/reader", "/readme", "/book/read"} {
 		w := webRequest(h, http.MethodGet, path)
 		got := w.Result().Header.Values(cspHeader)
 
 		if w.Code != http.StatusOK || len(got) != 1 || got[0] != want {
 			t.Errorf("%s: status = %d, CSP = %q, want 200 and %q", path, w.Code, got, want)
+		}
+	}
+
+	reader := "default-src 'none'; script-src 'self' " + scriptHash(first) + " " + scriptHash(second) +
+		"; style-src 'self' 'unsafe-inline' blob:; style-src-attr 'unsafe-inline'; img-src data: blob:; font-src 'self' data: blob:; " +
+		"connect-src 'self'; media-src 'none'; frame-src blob:; worker-src 'self'; manifest-src 'self'; " +
+		"base-uri 'none'; form-action 'none'; frame-ancestors 'self'"
+
+	for _, path := range []string{"/read", "/read/", "/read/a/b"} {
+		w := webRequest(h, http.MethodGet, path)
+		got := w.Result().Header.Values(cspHeader)
+
+		if w.Code != http.StatusOK || len(got) != 1 || got[0] != reader {
+			t.Errorf("%s: status = %d, CSP = %q, want 200 and %q", path, w.Code, got, reader)
 		}
 	}
 

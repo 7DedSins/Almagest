@@ -34,8 +34,9 @@ test('an unplugged library keeps its books and names the storage that is off', a
 	const series = book.series[0];
 	const bookPath = '/book/' + encodeURIComponent(book.id);
 	const seriesPath = '/series/' + encodeURIComponent(series.id);
+	const home = await server.ask('GET', '/home', undefined, token);
 	const pages = [
-		{ path: '/', heading: 'Your library' },
+		{ path: '/', heading: home.data.newest[0].title },
 		{ path: '/library/' + encodeURIComponent(science.id), heading: 'Science' },
 		{ path: '/books', heading: 'Library' },
 		{ path: bookPath, heading: book.title },
@@ -60,7 +61,7 @@ test('an unplugged library keeps its books and names the storage that is off', a
 		} else if (path === seriesPath) {
 			await expect(bookLink).toBeVisible();
 		} else if (path === '/') {
-			await expect(main.getByRole('region', { name: 'Recently added' }).getByRole('listitem').first()).toBeVisible();
+			await expect(main.getByRole('region', { name: 'New series' }).getByRole('listitem').first()).toBeVisible();
 		} else {
 			await expect(main.getByRole('listitem').first()).toBeVisible();
 		}
@@ -121,12 +122,14 @@ test('an open shelf keeps its books when the server stops answering', async ({ p
 		return { observer, wasEmpty: () => emptied };
 	});
 	await cards.last().scrollIntoViewIfNeeded();
-	const notice = main.getByText(/Almagest did not answer/);
+	// The libraries above can say the same with a button of their own, so look only around the books.
+	const books = main.locator('.list');
+	const notice = books.getByText(/Almagest did not answer/);
 	await expect(notice).toBeVisible();
 	await expect(cards).toHaveCount(shown.length);
 	await expect(cards.last()).toBeInViewport();
 	expect(await links.evaluateAll((links) => links.map((link) => link.getAttribute('href')))).toEqual(shown);
-	const retry = main.getByRole('button', { name: 'Try again' });
+	const retry = books.getByRole('button', { name: 'Try again' });
 	await expect(retry).toBeVisible();
 	await page.unroute(api);
 	await retry.click();
@@ -144,7 +147,7 @@ test('ending this browser sign-in elsewhere clears the open library', async ({ p
 	const events = page.waitForResponse((response) => response.url() === server.url + '/api/v1/events' && response.ok());
 	await signIn(page, server.owner);
 	const main = page.getByRole('main');
-	await expect(main.getByRole('region', { name: 'Recently added' }).getByRole('listitem').first()).toBeVisible();
+	await expect(main.getByRole('region', { name: 'New series' }).getByRole('listitem').first()).toBeVisible();
 	await events;
 	const me = await page.request.get('/api/v1/auth/me');
 	expect(me.status()).toBe(200);
@@ -161,7 +164,7 @@ test('ending this browser sign-in elsewhere clears the open library', async ({ p
 	expect(ended.status).toBe(204);
 	await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible({ timeout: 30_000 });
 	await expect(page.getByRole('navigation', { name: 'Main' })).toHaveCount(0);
-	await expect(main.getByRole('heading', { name: 'Your library' })).toHaveCount(0);
+	await expect(main.getByRole('link', { name: 'Open the book' })).toHaveCount(0);
 	await expect(main.getByRole('listitem')).toHaveCount(0);
 });
 

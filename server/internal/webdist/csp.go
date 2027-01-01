@@ -49,6 +49,34 @@ func pagePolicy(pages ...[]byte) string {
 	return strings.Join(parts, "; ")
 }
 
+func readerPolicy(pages ...[]byte) string {
+	parts := []string{
+		"default-src 'none'",
+		strings.Join(append([]string{"script-src 'self'"}, inlineScriptHashes(pages)...), " "),
+		// "'unsafe-inline' blob:" allows styles inside the book.
+		"style-src 'self' 'unsafe-inline' blob:",
+		"style-src-attr 'unsafe-inline'",
+		// "data: blob:" allows the book's pictures. Without 'self', a picture cannot request anything from this server.
+		"img-src data: blob:",
+		// "data: blob:" allows fonts made from the book.
+		"font-src 'self' data: blob:",
+		"connect-src 'self'",
+		// "'none'" keeps media out of the book.
+		"media-src 'none'",
+		// "blob:" allows frames our page made from the book.
+		"frame-src blob:",
+		"worker-src 'self'",
+		"manifest-src 'self'",
+		"base-uri 'none'",
+		// "'none'" prevents the book from submitting a form.
+		"form-action 'none'",
+		// "'self'" allows the book frame. WebKit passes this policy on and would refuse the frame with 'none'.
+		"frame-ancestors 'self'",
+	}
+
+	return strings.Join(parts, "; ")
+}
+
 // <script>start()</script> gives 'sha256-...', a fingerprint of exactly the text start().
 // Change one letter and the fingerprint changes. The browser refuses the changed script.
 func inlineScriptHashes(pages [][]byte) []string {

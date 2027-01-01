@@ -24,7 +24,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -191,17 +190,15 @@ func (c *client) ask(t *testing.T, method, path string, body any, want int, targ
 	}
 }
 
-// signUp makes the owner account with the code of the server and keeps the token of an app.
-func (c *client) signUp(t *testing.T, code string) {
+// signUp makes the owner account and keeps the token of an app.
+func (c *client) signUp(t *testing.T) {
 	t.Helper()
 	password := rand.Text()
-	c.ask(t, "POST", "/api/v1/auth/setup", map[string]string{"code": code, "username": "drill", "password": password}, 201, nil)
+	c.ask(t, "POST", "/api/v1/auth/setup", map[string]string{"username": "drill", "password": password}, 201, nil)
 	var signIn struct{ Token string }
 	c.ask(t, "POST", "/api/v1/auth/token", map[string]string{"username": "drill", "password": password, "label": "drill"}, 201, &signIn)
 	c.token = signIn.Token
 }
-
-var codePattern = regexp.MustCompile(`[A-Z2-7]{5}(-[A-Z2-7]{5}){3}`)
 
 type book struct {
 	ID, Title string
@@ -219,6 +216,7 @@ func (c *client) books(t *testing.T) []book {
 			Items []book
 			Next  *string
 		}
+
 		c.ask(t, "GET", "/api/v1/books?limit=100"+after, nil, 200, &page)
 		all = append(all, page.Items...)
 
@@ -279,6 +277,7 @@ func (c *client) source(t *testing.T) (state, detail string) {
 	var page struct {
 		Sources []struct{ State, Detail string }
 	}
+
 	c.ask(t, "GET", "/api/v1/books?limit=1", nil, 200, &page)
 
 	return page.Sources[0].State, page.Sources[0].Detail
@@ -414,7 +413,7 @@ func serve(t *testing.T, data, config string) *client {
 
 		return err == nil && answer.StatusCode == 200
 	})
-	c.signUp(t, codePattern.FindString(run(t, env, *program, "setup")))
+	c.signUp(t)
 
 	return c
 }
@@ -585,7 +584,7 @@ func TestReplacedMountInContainer(t *testing.T) {
 
 		return err == nil && answer.StatusCode == 200
 	})
-	c.signUp(t, codePattern.FindString(run(t, nil, "docker", "exec", name, "/almagest", "setup")))
+	c.signUp(t)
 	c.scan(t)
 	c.nothingLost(t, "in the container", 8)
 	other := c.fileNamed(t, "other.mobi")

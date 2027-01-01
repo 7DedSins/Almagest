@@ -1,6 +1,7 @@
 package blobs
 
 import (
+	"context"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -25,7 +26,7 @@ func (c *Cache) makeRoom(size int64) error {
 		return localError(err)
 	}
 
-	blobs, used, err := c.diskBlobs()
+	blobs, used, _, err := c.diskBlobs()
 
 	if err != nil {
 		return err
@@ -94,11 +95,23 @@ func (c *Cache) busyPaths() map[string]bool {
 }
 
 // diskBlobs gives the copies that may be deleted, and the size of all copies together, also of the busy ones.
-func (c *Cache) diskBlobs() ([]blob, int64, error) {
+func (c *Cache) diskBlobs() ([]blob, int64, int, error) {
+	// sha256 is below blobs. A link in place of blobs could lead outside the data folder.
+	parent, err := os.Lstat(filepath.Dir(c.complete))
+
+	if err != nil {
+		return nil, 0, 0, localError(err)
+	}
+
+	if !parent.IsDir() {
+		return nil, 0, 0, localError(fs.ErrInvalid)
+	}
+
 	busy := c.busyPaths()
 	var blobs []blob
 	var used int64
-	err := filepath.WalkDir(c.complete, func(path string, item fs.DirEntry, err error) error {
+	var count int
+	err = filepath.WalkDir(c.complete, func(path string, item fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
@@ -115,6 +128,7 @@ func (c *Cache) diskBlobs() ([]blob, int64, error) {
 
 		if info.Mode().IsRegular() {
 			used += info.Size()
+			count++
 
 			if !busy[path] {
 				blobs = append(blobs, blob{path: path, size: info.Size(), used: info.ModTime()})
@@ -124,5 +138,44 @@ func (c *Cache) diskBlobs() ([]blob, int64, error) {
 		return nil
 	})
 
-	return blobs, used, localError(err)
+	return blobs, used, count, localError(err)
+}
+
+// Usage counts finished copies, including the ones that are open.
+func (c *Cache) Usage() (bytes int64, count int, maxBytes int64, free *int64, minFree int64, err error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	_, bytes, count, err = c.diskBlobs()
+	available, freeErr := c.options.Free(c.options.DataDir)
+
+	if freeErr == nil {
+		free = &available
+	}
+
+	return bytes, count, c.options.MaxSize, free, c.options.MinFree, err
+}
+
+// Clear removes finished copies that have no reader and are past publication.
+func (c *Cache) Clear(ctx context.Context) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	copies, _, _, err := c.diskBlobs()
+
+	if err != nil {
+		return err
+	}
+
+	for _, copy := range copies {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+
+		if err := os.Remove(copy.path); err != nil && !os.IsNotExist(err) {
+			return localError(err)
+		}
+	}
+
+	return nil
 }

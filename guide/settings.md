@@ -1,6 +1,6 @@
 # Settings
 
-None are required. The page can make your libraries. With a settings file you can do more: several folders in one library, a
+None are required. Make libraries in Settings, Libraries and folders. Choose Folders to sort by where you put the books, or What the books say to use the series saved inside them. With a settings file you can do more: several folders in one library, a
 timetable, and rules for cloud drives.
 
 ## The settings file
@@ -36,7 +36,7 @@ Only the file can have these:
 
 | In the file | Meaning |
 |---|---|
-| `libraries` | Your libraries, each with `id`, `kind` and `folders`. `name` is what people see. `text_files: true` also lists `.txt`, `.md` and `.html` |
+| `libraries` | Your libraries, each with `id`, `kind` and `folders`. `name` is what people see. `text_files: true` also lists `.txt`, `.md` and `.html`. `sort_by: books` sorts by the series written inside the books. Without it, the folders are the series |
 | `library_roots` | Folders below which you can make libraries in the web page, without this file. Default `/library` |
 | `storages` | [Cloud and network drives](cloud-drives.md), by name, with `speed` (`slow` or `fast`), `type` and `scan` |
 | `scan` | When to scan by itself: `off`, `every 6h` or `daily 02:00`. Default `off` |
@@ -53,7 +53,7 @@ scan: daily 02:00       # or: every 6h
 
 The time is UTC unless you set the variable `TZ`, for example to `Europe/Berlin`.
 
-You can start a scan in the page under Settings, Libraries and scans, or with a command:
+You can start a scan in the page under Settings, Scans, or with a command:
 
 ```sh
 docker compose exec almagest /almagest scan

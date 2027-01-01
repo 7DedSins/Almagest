@@ -1,5 +1,1 @@
-<script lang="ts">
-	import Directory from '#lib/books/Directory.svelte';
-</script>
-
-<Directory kind="series" />
+<!-- The route load redirects to the series view before this page is rendered. -->

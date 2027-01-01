@@ -229,7 +229,7 @@ func catalogSettings(libraries []config.Library) []store.LibrarySetting {
 	settings := make([]store.LibrarySetting, 0, len(libraries))
 
 	for _, library := range libraries {
-		setting := store.LibrarySetting{ID: library.ID, Name: library.Name, Kind: library.Kind}
+		setting := store.LibrarySetting{ID: library.ID, Name: library.Name, Kind: library.Kind, SortBy: library.SortBy}
 
 		for _, folder := range library.Folders {
 			setting.Sources = append(setting.Sources, store.SourceSetting{ID: folder.ID, Path: folder.Path})

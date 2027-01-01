@@ -53,6 +53,7 @@ func TestPeopleAreSaved(t *testing.T) {
 		{Name: "Leo Tolstoy", SortName: "Tolstoy, Leo, graf", Role: "author"}, {Name: "Louise Maude", SortName: "Maude, Louise", Role: "translator"}, {Name: "Ann", SortName: "Ann", Role: "author"},
 		{Name: "Ann", SortName: "Ann", Role: "illustrator"}, {Name: "caf\uFFFD Bar", SortName: "Bar, caf\uFFFD", Role: "editor"},
 	}
+
 	series := []store.Series{{Name: "Zebra", Number: "1.5"}, {Name: "Alpha"}, {Name: "Two", Number: "2"}, {Name: "Zero", Number: "0"}, {Name: "Odd"}, {Name: "Not"}, {Name: "Inf"}}
 	storeWant(t, []any{b.People, b.Series, b.Subjects}, []any{people, series, []string{"War stories", "Russia"}})
 	wantLists(t, c, b.ID, people, series, []string{"War stories", "Russia"})
@@ -83,7 +84,7 @@ func TestPeopleSortNames(t *testing.T) {
 	}
 }
 
-// TestPeopleOneNameOnePerson: the same name in two books and two libraries is one person, and every other spelling is another one.
+// TestPeopleOneNameOnePerson: the same words in two books and two libraries are one person, also with other signs or capitals. A series keeps its exact name.
 func TestPeopleOneNameOnePerson(t *testing.T) {
 	db, c, b := peopleSetup(t)
 	other, err := c.AddLibrary(t.Context(), "Other", format.Ebook)
@@ -96,8 +97,8 @@ func TestPeopleOneNameOnePerson(t *testing.T) {
 
 	b.People, b.Series, b.Subjects = []store.Person{author("J. R. R. Tolkien")}, []store.Series{{Name: "J. R. R. Tolkien"}}, []string{"j. r. r. TOLKIEN"}
 	storeOK(t, c.UpdateBook(t.Context(), b))
-	snapshotValue(t, db.QueryRow("SELECT (SELECT COUNT(*) FROM people) || ' ' || (SELECT COUNT(*) FROM series) || ' ' || (SELECT COUNT(*) FROM subjects)"), "3 3 2")
-	snapshotValue(t, db.QueryRow("SELECT COUNT(*) FROM book_people bp JOIN people p ON p.id = bp.person_id WHERE p.name = 'J. R. R. Tolkien'"), 3)
+	snapshotValue(t, db.QueryRow("SELECT (SELECT COUNT(*) FROM people) || ' ' || (SELECT COUNT(*) FROM series) || ' ' || (SELECT COUNT(*) FROM subjects)"), "1 3 2")
+	snapshotValue(t, db.QueryRow("SELECT COUNT(*) FROM book_people bp JOIN people p ON p.id = bp.person_id WHERE p.name = 'J. R. R. Tolkien'"), 5)
 	// The spelling that came first stays.
 	wantLists(t, c, b.ID, []store.Person{{Name: "J. R. R. Tolkien", SortName: "Tolkien, J. R. R.", Role: "author"}}, []store.Series{{Name: "J. R. R. Tolkien"}}, []string{"J. R. R. Tolkien"})
 }
@@ -163,6 +164,7 @@ func TestReadPeople(t *testing.T) {
 		r.list(t)
 		r.read(t)
 	}
+
 	terry, neil := store.Person{Name: "Terry Pratchett", SortName: "Pratchett, Terry", Role: "author"}, store.Person{Name: "Neil Gaiman", SortName: "Gaiman, Neil", Role: "author"}
 	lator := store.Person{Name: "Trans Lator", SortName: "Lator, Trans", Role: "translator"}
 	change("omens.epub", smallBook(omens, ""))

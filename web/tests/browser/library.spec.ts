@@ -25,7 +25,7 @@ function firstFullCard(cards: Locator) {
 	})?.getAttribute('href'));
 }
 
-test('the whole shelf has 500 books and 160 different cards', async ({ page, server }) => {
+test('the folders have 500 books on 150 different cards, and the series are another view', async ({ page, server }) => {
 	await signIn(page, server.owner);
 	await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Library' }).click();
 	const cards = cardsOn(page);
@@ -53,15 +53,24 @@ test('the whole shelf has 500 books and 160 different cards', async ({ page, ser
 		}
 	}
 
-	await expect(cards).toHaveCount(160);
+	// Each author has a folder. Every seventh book lies beside them, and a folder with one book is shown as the book.
+	await expect(cards).toHaveCount(150);
 	await expect(more).toBeHidden();
 	const links = await cards.getByRole('link').evaluateAll((links) => links.map((link) => link.getAttribute('href')));
-	expect(new Set(links).size).toBe(160);
-	expect(links.filter((link) => link?.startsWith('/series/'))).toHaveLength(55);
-	expect(links.filter((link) => link?.startsWith('/book/'))).toHaveLength(105);
+	expect(new Set(links).size).toBe(150);
+	const folders = links.filter((link) => link?.includes('folder=')).length;
+	const books = links.filter((link) => link?.startsWith('/book/')).length;
+	expect([folders > 30, folders + books]).toEqual([true, 150]);
 	const counts = await cards.getByText(/\d+ books$/).allTextContents();
-	expect(counts).toHaveLength(55);
-	expect(counts.reduce((sum, count) => sum + Number.parseInt(count, 10), 105)).toBe(500);
+	expect(counts).toHaveLength(folders);
+	// No book is lost: what the folders say and the single books are together all 500.
+	expect(counts.reduce((sum, count) => sum + Number.parseInt(count, 10), books)).toBe(500);
+
+	await page.getByText('Series', { exact: true }).click();
+	// 55 series that the books name, and three folders. No book names the authors of these three, so nobody can tell that they are no series.
+	await expect(cards).toHaveCount(58);
+	const series = await cards.getByRole('link').evaluateAll((links) => links.map((link) => link.getAttribute('href')));
+	expect(series.every((link) => link?.startsWith('/series/'))).toBe(true);
 });
 
 test('going back restores the first fully visible card and the loaded cards', async ({ page, server }) => {
@@ -71,7 +80,10 @@ test('going back restores the first fully visible card and the loaded cards', as
 	const cards = cardsOn(page);
 	await expect(cards.nth(59)).toBeVisible();
 	await nextCards(page, cards, 60);
-	const total = await cards.count();
+	await nextCards(page, cards, 120);
+	// The whole list. With fewer, the next page could arrive between the counting and the click.
+	const total = 150;
+	await expect(cards).toHaveCount(total);
 	await cards.nth(Math.floor(total / 2)).scrollIntoViewIfNeeded();
 	await expect.poll(() => firstFullCard(cards)).toBeTruthy();
 	const address = await firstFullCard(cards);
@@ -116,11 +128,22 @@ test('view and order survive reload and go back one choice at a time', async ({ 
 });
 
 test('the desktop menu marks one page and the phone menu hides the library list', async ({ page, server }) => {
+	const response = await server.ask('GET', '/libraries', undefined, token);
+	const [novelLibrary] = response.data.items;
+	await page.route('**/api/v1/home', async (route) => {
+		const answer = await route.fetch();
+		const home = await answer.json();
+		await route.fulfill({ response: answer, json: { ...home, libraries: [novelLibrary, { ...novelLibrary, id: 'second', name: 'Other novels' }] } });
+	});
+	await page.route('**/api/v1/libraries', async (route) => {
+		const answer = await route.fetch();
+		await route.fulfill({ response: answer, json: { items: [novelLibrary, { ...novelLibrary, id: 'second', name: 'Other novels' }] } });
+	});
 	await page.setViewportSize({ width: 1280, height: 800 });
 	await signIn(page, server.owner);
 	const menu = page.getByRole('navigation', { name: 'Main' });
 	const libraries = menu.getByRole('list', { name: 'Libraries' });
-	const novels = libraries.getByRole('link', { name: 'Novels 500' });
+	const novels = libraries.getByRole('link', { name: 'Novels 500', exact: true });
 	await expect(novels).toBeVisible();
 	await expect(novels).toHaveAttribute('href', /^\/library\//);
 	const targets = [

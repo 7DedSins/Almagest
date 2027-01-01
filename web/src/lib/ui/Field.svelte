@@ -17,7 +17,7 @@
 	}: {
 		label: string;
 		name: string;
-		type?: 'text' | 'password' | 'search';
+		type?: 'text' | 'password' | 'search' | 'email';
 		autocomplete: HTMLInputAttributes['autocomplete'];
 		hint?: string;
 		error?: string;
@@ -100,7 +100,7 @@
 		min-height: var(--tap-min);
 		border: 1px solid var(--border-control);
 		border-radius: var(--radius-md);
-		background: var(--surface);
+		background: var(--field-fill, var(--surface));
 		color: var(--text);
 		font: inherit;
 	}

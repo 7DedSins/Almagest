@@ -245,28 +245,50 @@ func (s *Server) books(w http.ResponseWriter, r *http.Request) {
 }
 
 type shelfCardJSON struct {
-	ID     string      `json:"id"`
-	Series *namedJSON  `json:"series"`
-	Books  int         `json:"books"`
-	Book   summaryJSON `json:"book"`
+	Folder *store.ShelfFolder `json:"folder"`
+	ID     string             `json:"id"`
+	Series *namedJSON         `json:"series"`
+	Books  int                `json:"books"`
+	Book   summaryJSON        `json:"book"`
 }
 
-// shelf is GET /api/v1/shelf. It gives one card for each series with at least two visible books and for each book that stands alone.
+// shelf is GET /api/v1/shelf. It gives a page of series or of folders and books.
 func (s *Server) shelf(w http.ResponseWriter, r *http.Request) {
-	values, limit, ok := readPage(w, r, "library", "order")
+	values, limit, ok := readPage(w, r, "library", "order", "view", "folder")
 
 	if !ok {
 		return
 	}
 
-	q := store.ShelfQuery{LibraryID: values.Get("library"), Order: values.Get("order"), After: values.Get("after"), Limit: limit}
-	cards, next, err := s.options.Catalog.Shelf(r.Context(), q)
+	view := values.Get("view")
+
+	if values.Has("folder") && view != "folders" {
+		mistake := badRequest
+		mistake.Detail = "Use the folder parameter with the folders view."
+		writeProblem(w, mistake)
+		return
+	}
+
+	if (values.Has("view") && view != "folders" && view != "series") || (values.Has("folder") && values.Get("folder") == "") {
+		writeProblem(w, badQuery)
+		return
+	}
+
+	q := store.ShelfQuery{LibraryID: values.Get("library"), Order: values.Get("order"), After: values.Get("after"),
+		View: view, FolderID: values.Get("folder"), Limit: limit}
+	cards, next, place, err := s.options.Catalog.ShelfWithPlace(r.Context(), q)
 
 	if !s.catalogOK(w, r, err) {
 		return
 	}
 
-	sources, err := s.options.Catalog.AllSources(r.Context(), q.LibraryID)
+	libraryID := q.LibraryID
+
+	if place != nil {
+		libraryID = place.LibraryID
+	}
+
+	sources, err := s.options.Catalog.AllSources(r.Context(), libraryID)
 
 	if !s.catalogOK(w, r, err) {
 		return
@@ -275,7 +297,7 @@ func (s *Server) shelf(w http.ResponseWriter, r *http.Request) {
 	items := make([]shelfCardJSON, 0, len(cards))
 
 	for _, card := range cards {
-		item := shelfCardJSON{ID: card.ID, Books: card.Books, Book: describeSummary(card.Book)}
+		item := shelfCardJSON{ID: card.ID, Folder: card.Folder, Books: card.Books, Book: describeSummary(card.Book)}
 
 		if card.Series != nil {
 			item.Series = &namedJSON{card.Series.ID, card.Series.Name}
@@ -285,7 +307,7 @@ func (s *Server) shelf(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, http.StatusOK, "application/json", map[string]any{
-		"items": items, "next": nextID(next), "sources": describeSources(r, sources),
+		"items": items, "next": nextID(next), "sources": describeSources(r, sources), "place": place,
 	})
 }
 
@@ -327,6 +349,7 @@ func (s *Server) editBook(w http.ResponseWriter, r *http.Request) {
 			Name   string `json:"name"`
 			Number string `json:"number"`
 		}
+
 		decoder := json.NewDecoder(bytes.NewReader(body.Series))
 		decoder.DisallowUnknownFields()
 

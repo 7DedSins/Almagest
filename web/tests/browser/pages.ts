@@ -5,6 +5,7 @@ import type { Almagest } from './server';
 
 let book: BookSummary;
 let inSeries: BookSummary;
+let newest: BookSummary;
 
 // prepare makes a small library with every kind of page: a very long title, and a book in a series.
 export async function prepare(server: Almagest): Promise<void> {
@@ -22,6 +23,7 @@ export async function prepare(server: Almagest): Promise<void> {
 
 	book = longTitle;
 	inSeries = seriesBook;
+	newest = (await server.ask('GET', '/home', undefined, token)).data.newest[0];
 }
 
 type Destination = {
@@ -37,8 +39,15 @@ const list = async (page: Page) => expect(main(page).getByRole('listitem').first
 // path and heading are functions, because the ids are known only after prepare.
 export const pages: Destination[] = [
 	{
-		name: 'Home', path: () => '/', heading: () => 'Your library',
-		ready: async (page) => expect(main(page).getByRole('region', { name: 'Recently added' }).getByRole('listitem').first()).toBeVisible()
+		name: 'Home', path: () => '/', heading: () => newest.title,
+		ready: async (page) => {
+			// The row asks for its books when it comes near, and then its heading is made anew. So try until the books are there.
+			await expect(async () => {
+				await main(page).getByRole('heading', { name: 'New series', exact: true }).scrollIntoViewIfNeeded({ timeout: 1000 });
+				await expect(main(page).getByRole('region', { name: 'New series' }).getByRole('listitem').first()).toBeVisible({ timeout: 1000 });
+			}).toPass();
+			await page.getByRole('heading', { level: 1 }).scrollIntoViewIfNeeded();
+		}
 	},
 	{ name: 'Books', path: () => '/books', heading: () => 'Library', ready: list },
 	{ name: 'Library', path: () => '/library/' + encodeURIComponent(book.libraryId), heading: () => 'Novels', ready: list },
@@ -48,7 +57,14 @@ export const pages: Destination[] = [
 	},
 	{ name: 'Series detail', path: () => '/series/' + encodeURIComponent(inSeries.series[0].id), heading: () => inSeries.series[0].name, ready: list },
 	{ name: 'Authors', path: () => '/authors', heading: () => 'Authors', ready: list },
-	{ name: 'Series list', path: () => '/series', heading: () => 'Series', ready: list },
+	{
+		name: 'Series redirect', path: () => '/series', heading: () => 'Library',
+		ready: async (page) => {
+			await expect(page).toHaveURL(/\/books\?view=series$/);
+			await expect(main(page).getByRole('radio', { name: 'Series' })).toBeChecked();
+			await list(page);
+		}
+	},
 	{
 		name: 'Search results', path: () => '/search', heading: () => 'Search',
 		ready: async (page) => {
@@ -58,22 +74,33 @@ export const pages: Destination[] = [
 	},
 	{
 		name: 'Settings', path: () => '/settings', heading: () => 'Settings',
-		ready: async (page) => expect(main(page).getByRole('button', { name: 'Sign out' })).toBeVisible()
+		ready: async (page) => expect(main(page).getByRole('navigation', { name: 'Settings' })).toBeVisible()
 	},
-	{
-		name: 'Libraries and scans', path: () => '/settings/libraries', heading: () => 'Libraries and scans',
-		ready: async (page) => expect(main(page).getByRole('heading', { name: 'Novels' })).toBeVisible()
-	},
-	{
-		name: 'Readers', path: () => '/settings/readers', heading: () => 'Readers',
-		ready: async (page) => expect(main(page).getByRole('button', { name: 'Add reader' })).toBeVisible()
-	}
+	...[
+		['account', 'Account'], ['appearance', 'Appearance'], ['reading', 'Reading'], ['devices', 'Devices'],
+		['keys', 'API keys'], ['apps', 'E-reader apps'], ['api', 'What the API can do'],
+		['libraries', 'Libraries and folders'], ['scans', 'Scans'], ['problems', 'Problems'],
+		['people', 'People'], ['security', 'Security'], ['storage', 'Storage and copies'],
+		['backups', 'Backups'], ['about', 'About']
+	].map(([path, title]) => ({
+		name: title, path: () => '/settings/' + path, heading: () => title,
+		ready: async (page: Page) => {
+			if (path === 'api') {
+				await expect(main(page).getByText(/Programs can use \d+ addresses/)).toBeVisible();
+			} else {
+				await expect(main(page).getByText(/^Loading(?: .+)?$/)).toHaveCount(0);
+			}
+		}
+	}))
+
 ];
 
 // visit opens a page and waits until its content and the fonts are there.
 export async function visit(page: Page, destination: Destination) {
 	await page.goto(destination.path());
-	await expect(main(page).getByRole('heading', { name: destination.heading(), exact: true, level: 1 })).toBeVisible();
+	const wideIndex = destination.path() === '/settings' && await page.evaluate(() => matchMedia('(min-width: 62.5em)').matches);
+	await expect(main(page).getByRole('heading', { name: wideIndex ? 'Account' : destination.heading(), exact: true, level: 1 })).toBeVisible();
+	await expect(main(page).getByRole('heading', { level: 1 })).toHaveCount(1);
 	await destination.ready(page);
 	// Font metrics can change the width after the words first appear.
 	await page.evaluate(async () => { await document.fonts.ready; });

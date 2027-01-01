@@ -1,13 +1,14 @@
 import { Problem } from '#lib/api/client.js';
-import type { Source } from '#lib/api/types.js';
+import type { ShelfPlace, Source } from '#lib/api/types.js';
 
 export type PageQuestion<Item> = (request: { after?: string; limit: number; signal: AbortSignal }) =>
-	Promise<{ items: Item[]; next: string | null; sources: Source[] }>;
+	Promise<{ items: Item[]; next: string | null; sources: Source[]; place?: ShelfPlace | null }>;
 
 // Pages is a list that grows while somebody scrolls. The server gives it in pieces, each beginning after the last item of the one before.
 export class Pages<Item extends { id: string }> {
 	items = $state.raw<Item[]>([]);
 	sources = $state.raw<Source[]>([]);
+	place = $state.raw<ShelfPlace | null>(null);
 	busy = $state(false);
 	problem = $state.raw<Problem>();
 	// True when the first page is there, and true when there are no more pages.
@@ -59,6 +60,7 @@ export class Pages<Item extends { id: string }> {
 		const seen = new Set(items.map(({ id }) => id));
 		let after = fromStart ? null : this.#next;
 		let sources: Source[];
+		let place: ShelfPlace | null;
 
 		try {
 			do {
@@ -73,6 +75,7 @@ export class Pages<Item extends { id: string }> {
 				fresh.forEach(({ id }) => seen.add(id));
 				items.push(...fresh);
 				sources = page.sources;
+				place = page.place ?? null;
 				after = page.next;
 			} while (after !== null && items.length < wanted);
 		} catch (error) {
@@ -97,6 +100,7 @@ export class Pages<Item extends { id: string }> {
 		// Everything changes at once, so the page never shows half a list.
 		this.items = items;
 		this.sources = sources;
+		this.place = place;
 		this.#next = after;
 		this.started = true;
 		this.ended = after === null;

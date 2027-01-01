@@ -84,24 +84,24 @@ describe('signing in', () => {
 
 	it('makes the first account and then signs in with it', async () => {
 		mocked.ask.mockResolvedValueOnce(anna).mockResolvedValueOnce(signIn);
-		await session.setUp('CODE', 'anna', 'secret-secret');
+		await session.setUp('anna', 'anna@example.org', 'secret-secret');
 
 		expect(mocked.ask.mock.calls.map(([name]) => name)).toEqual(['setUpOwner', 'logIn']);
-		expect(mocked.ask.mock.calls[0][1].body).toEqual({ code: 'CODE', username: 'anna', password: 'secret-secret' });
+		expect(mocked.ask.mock.calls[0][1].body).toEqual({ username: 'anna', email: 'anna@example.org', password: 'secret-secret' });
 		expect(session.state).toBe('signed-in');
 	});
 
 	// The account exists then. Asking for the code again would be a dead end.
 	it('shows the sign-in when only the second half of the setup fails', async () => {
 		mocked.ask.mockResolvedValueOnce(anna).mockImplementationOnce(refuse('no-answer', 0));
-		await session.setUp('CODE', 'anna', 'secret-secret').catch(() => {});
+		await session.setUp('anna', 'anna@example.org', 'secret-secret').catch(() => {});
 
 		expect(session.state).toBe('signed-out');
 	});
 
 	it('shows the sign-in when somebody else was faster with the setup', async () => {
 		mocked.ask.mockImplementationOnce(refuse('setup-done', 409));
-		await session.setUp('CODE', 'anna', 'secret-secret').catch(() => {});
+		await session.setUp('anna', 'anna@example.org', 'secret-secret').catch(() => {});
 
 		expect(session.state).toBe('signed-out');
 	});

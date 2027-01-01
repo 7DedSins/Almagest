@@ -6,9 +6,10 @@
 	import type { Copy, File as BookFile } from '#lib/api/types.js';
 	import Button from '#lib/ui/Button.svelte';
 	import Notice from '#lib/ui/Notice.svelte';
+	import { copyMessage } from './copy-message.js';
 	import { size } from '#lib/ui/words.js';
 
-	let { file, format }: { file: BookFile; format: string } = $props();
+	let { file, format, quiet = false }: { file: BookFile; format: string; quiet?: boolean } = $props();
 
 	let copy = $state(untrack(() => file.copy));
 	let starting = $state(false);
@@ -19,24 +20,8 @@
 
 	const address = $derived('/api/v1/files/' + encodeURIComponent(file.id) + '/download');
 	const label = $derived(`Download ${format} (${size(file.size)})`);
-	const percent = $derived(file.size > 0 ? Math.floor(100 * copy.copied / file.size) : 0);
 
-	const warning = $derived.by(() => {
-		switch (copy.reason) {
-			case 'storage-off':
-				return 'The storage with this book does not answer. Try again when it is connected.';
-			case 'no-space':
-				return session.isOwner
-					? 'The server has no room for a copy of this book. Free some space on its data disk.'
-					: 'The server has no room for a copy of this book. Tell the owner of the server.';
-			case 'file-changed':
-				return 'The file changed since the last scan. Scan the library, then try again.';
-			case 'file-missing':
-				return 'The file is not in its folder any more.';
-			default:
-				return 'The copy did not work. The log of the server has the reason.';
-		}
-	});
+	const warning = $derived(copyMessage(copy.reason, session.isOwner));
 
 	// The book was loaded again, so its news about the copy counts. While we ask ourselves, our own answers are newer.
 	$effect(() => {
@@ -142,7 +127,7 @@
 			{/snippet}
 		</Notice>
 	{:else if copy.state === 'READY'}
-		<div><Button kind="primary" href={address} download>{label}</Button></div>
+		<div><Button kind={quiet ? 'quiet' : 'primary'} href={address} download>{label}</Button></div>
 	{:else if copy.state === 'FAILED'}
 		<Notice kind="warning">
 			{warning}
@@ -151,10 +136,14 @@
 			{/snippet}
 		</Notice>
 	{:else}
-		<div><Button kind="primary" busy={starting || copy.state === 'COPYING'} onclick={start}>{label}</Button></div>
+		<div><Button kind={quiet ? 'quiet' : 'primary'} busy={starting || copy.state === 'COPYING'} onclick={start}>{label}</Button></div>
 		{#if copy.state === 'COPYING'}
-			<p>Copying the book to this server: {percent}%</p>
-			<progress aria-label={`Copying ${format} to this server`} max={file.size} value={copy.copied}></progress>
+			<div class="copy">
+				<p class="overline">While a book is fetched</p>
+				<p>Fetching the book from its storage &middot; {size(copy.copied)} of {size(file.size)}</p>
+				<progress aria-label={`Fetching the ${format} file`} max={file.size || 1} value={file.size ? copy.copied : undefined}></progress>
+				<p>This happens once.</p>
+			</div>
 		{:else}
 			<p>Not on this server yet. It is copied from its storage first.</p>
 		{/if}
@@ -162,7 +151,21 @@
 </div>
 
 <style>
+	.copy {
+		display: grid;
+		gap: var(--space-2);
+		max-width: 46rem;
+		padding: .8rem 1rem;
+		border: 1px solid var(--border-control);
+		border-radius: 18px;
+		background: var(--surface-glass);
+	}
+
+	.overline { text-transform: uppercase; letter-spacing: .14em; font-size: var(--text-overline); }
+
 	.download {
+		--button-primary-fill: linear-gradient(var(--primary-top), var(--primary-bottom));
+		--button-primary-shadow: 0 0 34px var(--glow-warm);
 		display: grid;
 		grid-template-columns: minmax(0, 1fr);
 		gap: var(--space-2);

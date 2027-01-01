@@ -81,7 +81,7 @@
 	{#if readers.length}
 		<ul role="list">
 			{#each readers as reader (reader.id)}
-				<li>
+				<li class="row-line">
 					<div class="details">
 						<strong>{reader.username}</strong>
 						<p>Since <time datetime={reader.createdAt}>{date(reader.createdAt)}</time></p>
@@ -140,11 +140,11 @@
 	}
 
 	li {
-		display: grid;
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: space-between;
 		gap: var(--space-3);
-		padding: var(--space-3);
-		border: 1px solid var(--border);
-		border-radius: var(--radius-md);
 		overflow-wrap: anywhere;
 	}
 

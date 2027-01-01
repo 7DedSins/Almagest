@@ -2,50 +2,59 @@
 	import { resolve } from '$app/paths';
 	import type { Group } from '#lib/api/types.js';
 	import { count } from '#lib/ui/words.js';
+	import { authorLetter } from './names.js';
 
-	let { items, kind }: { items: Group[]; kind: 'author' | 'series' } = $props();
+	let { items, grouped = false }: { items: Group[]; grouped?: boolean } = $props();
+
+	const groups = $derived.by(() => {
+		if (!grouped) return new Map([['', items]]);
+
+		const index = new Map<string, Group[]>();
+
+		for (const item of items) {
+			const letter = authorLetter(item.name);
+			const group = index.get(letter);
+
+			if (group) {
+				group.push(item);
+			} else {
+				index.set(letter, [item]);
+			}
+		}
+
+		return index;
+	});
 </script>
 
-<ul role="list">
-	{#each items as { id, name, books } (id)}
-		<li>
-			<a href={resolve('/') + kind + '/' + encodeURIComponent(id)}>
-				<strong>{name}</strong>
-				<span>{count(books, 'book')}</span>
-			</a>
-		</li>
-	{/each}
-</ul>
+{#each groups as [letter, authors] (letter)}
+	{#if letter}<h2>{letter}</h2>{/if}
+	<ul role="list" aria-label={letter ? 'Authors under ' + letter : undefined}>
+		{#each authors as { id, name, books } (id)}
+			<li>
+				<a href={resolve('/') + 'author/' + encodeURIComponent(id)}>
+					<strong>{name}</strong>
+					<span>{count(books, 'book')}</span>
+				</a>
+			</li>
+		{/each}
+	</ul>
+{/each}
 
 <style>
-	ul {
-		display: grid;
-		grid-template-columns: repeat(auto-fill, minmax(min(12rem, 100%), 1fr));
-		gap: var(--space-3);
-		margin: 0;
-		padding: 0;
-		list-style: none;
-	}
-
+	h2 { margin: 0; color: var(--accent-soft); }
+	ul { padding: 0; margin: 0; list-style: none; }
+	li + li { border-top: 1px solid var(--border-subtle); }
 	a {
-		display: grid;
-		gap: var(--space-1);
+		display: flex;
+		flex-wrap: wrap;
+		justify-content: space-between;
+		align-items: center;
+		gap: .25rem .75rem;
 		min-height: var(--tap-min);
 		min-width: var(--tap-min);
-		height: 100%;
-		padding: var(--space-2) var(--space-3);
-		border: 1px solid var(--border-control);
-		border-radius: var(--radius-md);
+		padding-block: .35rem;
 		color: var(--link);
-		text-decoration: none;
 		overflow-wrap: anywhere;
 	}
-
-	strong {
-		text-decoration: underline;
-	}
-
-	span {
-		color: var(--text-muted);
-	}
+	span { color: var(--text-muted); }
 </style>

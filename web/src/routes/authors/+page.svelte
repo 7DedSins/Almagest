@@ -2,4 +2,4 @@
 	import Directory from '#lib/books/Directory.svelte';
 </script>
 
-<Directory kind="author" />
+<Directory />

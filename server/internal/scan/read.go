@@ -29,9 +29,9 @@ type ReadReport struct {
 // ErrSlowStorage says that three books in a row took too long. All others would take just as long now.
 var ErrSlowStorage = errors.New("the storage is too slow now")
 
-// readerVersions gives the number of the reader for each format, for example 4 for EPUB. When a reader learns something new, it gets a higher number, and
+// ReaderVersions gives the number of the reader for each format, for example 4 for EPUB. When a reader learns something new, it gets a higher number, and
 // the next scan opens all files of that format again. Audiobooks are not in the list yet: 300 MP3 files are one book and not 300.
-func readerVersions() map[string]int {
+func ReaderVersions() map[string]int {
 	versions := make(map[string]int)
 
 	for _, f := range format.All() {
@@ -53,7 +53,7 @@ func readerVersions() map[string]int {
 // progress may be nil. It is told how many of the files are done, first 0 and then after each file.
 func Read(ctx context.Context, catalog *store.Catalog, src source.Source, covers *cover.Folder, progress func(done, total int)) (ReadReport, error) {
 	const pageSize = 100
-	versions := readerVersions()
+	versions := ReaderVersions()
 	sourceID := src.ID()
 	total, err := catalog.CountUnread(ctx, sourceID, versions)
 	report := ReadReport{Total: total}
@@ -110,6 +110,12 @@ func Read(ctx context.Context, catalog *store.Catalog, src source.Source, covers
 
 	if err := ctx.Err(); err != nil {
 		return report, err
+	}
+
+	if report.Opened > 0 {
+		if err := catalog.TidyFolders(ctx, sourceID); err != nil {
+			return report, err
+		}
 	}
 
 	return report, report.readFolderCovers(ctx, catalog, src, covers)
@@ -171,10 +177,6 @@ func (r *ReadReport) readOne(ctx context.Context, catalog *store.Catalog, src so
 
 	for _, series := range info.Series {
 		book.Series = append(book.Series, store.Series(series))
-	}
-
-	if book.Title == "" {
-		book.Title = format.Title(file.Path)
 	}
 
 	content := store.FileContent{Version: version, QuickHash: quickHash, Book: book, PageCount: info.Pages}
@@ -239,7 +241,7 @@ func checkFile(ctx context.Context, src source.Source, file store.File) (problem
 		return nil, "", meta.Info{}, err
 	}
 
-	// Unread gives only formats in readerVersions, which comes from the same list as Get.
+	// Unread gives only formats in ReaderVersions, which comes from the same list as Get.
 	f, _ := format.Get(file.Format)
 
 	if f.Check(head) == format.Differs {

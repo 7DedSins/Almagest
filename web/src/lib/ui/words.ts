@@ -48,9 +48,10 @@ export function language(code: string): string {
 	}
 }
 
-// size(1_572_864) gives "1.5 MB".
+// size(1_572_864) gives "1.5 MB", and size(4_294_967_296) gives "4 GB".
 export function size(bytes: number): string {
-	const [value, unit] = bytes < 1024 * 1024 ? [bytes / 1024, 'KB'] : [bytes / 1024 / 1024, 'MB'];
+	const mega = bytes / 1024 / 1024;
+	const [value, unit] = mega < 1 ? [bytes / 1024, 'KB'] : mega < 1024 ? [mega, 'MB'] : [mega / 1024, 'GB'];
 
 	return `${sizes.format(value)} ${unit}`;
 }

@@ -45,15 +45,20 @@ describe('signing in', () => {
 describe('the first account', () => {
 	const { body } = render(SetUp);
 
-	it('shows the command that gives the code', () => {
-		expect(body).toContain('docker compose exec almagest /almagest setup');
+	// Nobody has to open a terminal to begin.
+	it('needs no command', () => {
+		expect(body).not.toContain('docker');
+		expect(body).toContain('Make your account. It owns this library.');
+		expect(body).toContain('Go on');
+		expect(body).toContain('Step 1 of 2');
 	});
 
-	it('asks for a new password twice, and for nothing else', () => {
+	it('asks for a name, an email that may stay empty, and a new password twice', () => {
 		const fields = inputs(body);
 
-		expect(Object.keys(fields)).toEqual(['code', 'username', 'password', 'again']);
-		expect(fields.code).toContain('autocomplete="off"');
+		expect(Object.keys(fields)).toEqual(['username', 'email', 'password', 'again']);
+		expect(fields.email).toContain('type="email"');
+		expect(fields.email).not.toContain('required');
 		expect(fields.password).toContain('autocomplete="new-password"');
 		expect(fields.again).toContain('autocomplete="new-password"');
 	});
@@ -91,6 +96,8 @@ describe('the first steps', () => {
 
 	it('lets the owner choose a folder', () => {
 		expect(steps([])).toContain('Where are your books?');
+		expect(steps([])).toContain('Almagest only reads this folder. It never changes it.');
+		expect(steps([])).toContain('Step 2 of 2');
 	});
 
 	it('tells a reader to wait for the owner', () => {

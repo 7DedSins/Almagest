@@ -140,7 +140,7 @@ func checkReference(t *testing.T, r *http.Request, body string, w *httptest.Resp
 func TestReferenceHasAllAddresses(t *testing.T) {
 	ref := loadReference()
 	storeOK(t, ref.err)
-	names := map[api.Access]string{api.Public: "Public", api.SignedIn: "SignedIn", api.Owner: "Owner", api.Scan: "Scan", api.AppPassword: "AppPassword"}
+	names := map[api.Access]string{api.Public: "Public", api.SignedIn: "SignedIn", api.Owner: "Owner", api.Scan: "Scan", api.Look: "Look", api.Read: "Read", api.AppPassword: "AppPassword"}
 	var want, got []string
 
 	for _, route := range newAPITest(t).server.Routes() {

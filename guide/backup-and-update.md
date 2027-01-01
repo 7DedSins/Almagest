@@ -33,7 +33,7 @@ there. Delete it when you no longer need it.
 
 Once a day, Almagest copies its database to `/data/backups` and keeps the newest 7. The database has your accounts, reading
 places and what you set by hand. Books are not in it. `backup.keep` in the [settings file](settings.md) changes the number,
-and `0` turns the daily copy off. To make one now:
+and `0` turns the daily copy off. To make one now, open Settings, Backups, or run:
 
 ```sh
 docker compose exec almagest /almagest backup
@@ -69,5 +69,5 @@ same. A reader that you blocked after the copy was made can sign in again.
 |---|---|---|
 | `db` | The database, and the copies from before upgrades | **No** |
 | `backups` | The daily copies | Better not |
-| `blobs` | Copies of books that somebody opened | Yes, while Almagest is stopped |
+| `blobs` | Copies of books that somebody opened | Delete finished copies in Settings, Storage and copies |
 | `derived` | Small pictures of the covers | Yes. The next scan makes them again |

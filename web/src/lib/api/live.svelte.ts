@@ -18,6 +18,9 @@ class Live {
 	#retry: ReturnType<typeof setTimeout> | undefined;
 	#cooldown: ReturnType<typeof setTimeout> | undefined;
 	#pendingChange = false;
+	#firstResync = true;
+	#initialChange = false;
+	#initialWait: ReturnType<typeof setTimeout> | undefined;
 
 	start(): void {
 		if (this.#page) {
@@ -26,6 +29,14 @@ class Live {
 
 		this.#page = document;
 		this.#page.addEventListener('visibilitychange', this.#visibilityChanged);
+		this.#initialWait = setTimeout(() => {
+			this.#initialWait = undefined;
+
+			if (this.#initialChange) {
+				this.#initialChange = false;
+				this.#changed();
+			}
+		}, changeInterval);
 		this.#visibilityChanged();
 	}
 
@@ -39,6 +50,10 @@ class Live {
 		this.#cooldown = undefined;
 		this.#pendingChange = false;
 		this.scan = null;
+		clearTimeout(this.#initialWait);
+		this.#initialWait = undefined;
+		this.#initialChange = false;
+		this.#firstResync = true;
 	}
 
 	#visibilityChanged = (): void => {
@@ -100,6 +115,17 @@ class Live {
 			// After a break nobody knows whether the scan still runs. When it does, its progress comes within a second.
 			if (event.type === 'resync') {
 				this.scan = null;
+
+				// The first snapshot may arrive while the first pictures are loading.
+				// Keep its change until five seconds after start. Later snapshots use the normal change interval.
+				if (this.#firstResync) {
+					this.#firstResync = false;
+
+					if (this.#initialWait !== undefined) {
+						this.#initialChange = true;
+						return;
+					}
+				}
 			}
 
 			this.#changed();

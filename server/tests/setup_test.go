@@ -44,7 +44,7 @@ func (c *commandTest) startServe(t *testing.T) (address string, stop func() stri
 	return "http://" + address, func() string { return string(stopAlmagest(t, cmd, done)) }
 }
 
-// TestSetupCommand goes the way of a new owner with the real program: start, get a code, make the account, start again.
+// TestSetupCommand goes the way of a new owner with the real program: start, make the account, start again.
 func TestSetupCommand(t *testing.T) {
 	c := newCommandTest(t, "")
 	client := &http.Client{Timeout: 20 * time.Second}
@@ -60,51 +60,34 @@ func TestSetupCommand(t *testing.T) {
 		return resp.StatusCode, string(text)
 	}
 
-	// Before the first start there are no tables, and this command never makes them.
-	_, errOut := c.run(t, 1, "setup")
+	// Before the first start there are no tables, and a command never makes them.
+	_, errOut := c.run(t, 1, "reset-password")
 
 	if !strings.Contains(errOut, "almagest serve") {
 		t.Errorf("before the first start: %q, want the advice to start the server", errOut)
 	}
 
 	address, stop := c.startServe(t)
-	first, errOut := c.run(t, 0, "setup")
-	storeWant(t, errOut, "")
-	second, _ := c.run(t, 0, "setup")
-	find := regexp.MustCompile(`(?m)^Setup code: ([A-Z2-7]{5}(?:-[A-Z2-7]{5}){3})$`)
-	old, code := find.FindStringSubmatch(first), find.FindStringSubmatch(second)
-
-	if old == nil || code == nil || old[1] == code[1] || !strings.Contains(second, "1 hour") {
-		t.Fatalf("setup printed\n%s\nand then\n%s", first, second)
-	}
 
 	const name = "Owner.Of-This_Server"
-	status, _ := post(address, setupBody(t, old[1], name, testPassword))
-	storeWant(t, status, http.StatusForbidden)
-	status, _ = post(address, setupBody(t, code[1], name, "short"))
+	status, _ := post(address, setupBody(t, name, "short"))
 	storeWant(t, status, http.StatusUnprocessableEntity)
-	status, text := post(address, setupBody(t, strings.ToLower(code[1]), name, testPassword))
+	status, text := post(address, setupBody(t, name, testPassword))
 
 	if status != http.StatusCreated || !strings.Contains(text, name) {
 		t.Fatalf("setup = %d %s, want 201", status, text)
 	}
 
-	status, _ = post(address, setupBody(t, code[1], name, testPassword))
+	status, _ = post(address, setupBody(t, name, testPassword))
 	storeWant(t, status, http.StatusConflict)
-	out, errOut := c.run(t, 1, "setup")
-
-	if out != "" || !strings.Contains(errOut, "already has an account") {
-		t.Errorf("setup with an account printed %q and %q", out, errOut)
-	}
-
 	log := stop()
 
-	if strings.Count(log, `"msg":"no account yet"`) != 1 || !strings.Contains(log, "almagest setup") {
-		t.Errorf("log = %s\nwant the hint about the command once", log)
+	if strings.Count(log, "no account yet: open the web page from your own network") != 1 {
+		t.Errorf("log = %s\nwant the hint about the first account once", log)
 	}
 
 	address, stop = c.startServe(t)
-	status, _ = post(address, setupBody(t, code[1], name, testPassword))
+	status, _ = post(address, setupBody(t, name, testPassword))
 	storeWant(t, status, http.StatusConflict)
 	secondLog := stop()
 
@@ -131,6 +114,7 @@ func TestSetupCommand(t *testing.T) {
 		storeOK(t, err)
 		return resp.StatusCode, resp, string(text)
 	}
+
 	var app signedIn
 	status, _, text = send("POST", tokenPath, loginBody(t, name, testPassword, "My phone"))
 	storeWant(t, status, http.StatusCreated)
@@ -165,7 +149,7 @@ func TestSetupCommand(t *testing.T) {
 	status, _, _ = send("POST", loginPath, loginBody(t, name, newPassword[1], ""))
 	storeWant(t, status, http.StatusOK)
 	secondLog += thirdLog + stop()
-	secrets := []string{old[1], code[1], strings.ReplaceAll(code[1], "-", ""), testPassword, newPassword[1], app.Token, cookie.Value, app.Token[8:], cookie.Value[8:]}
+	secrets := []string{testPassword, newPassword[1], app.Token, cookie.Value, app.Token[8:], cookie.Value[8:]}
 
 	for _, secret := range append([]string{name, "My phone", app.Credential.ID}, secrets...) {
 		if strings.Contains(strings.ToLower(log+secondLog), strings.ToLower(secret)) {
@@ -218,17 +202,22 @@ func TestSetupCommandArguments(t *testing.T) {
 	c := newCommandTest(t, "")
 	c.migrate(t)
 
-	for _, args := range [][]string{{"setup", "now"}, {"setup", "--help"}, {"setup", ""}, {"reset-password", "anna"}} {
+	for _, args := range [][]string{{"reset-password", "anna"}, {"reset-password", "--help"}, {"reset-password", ""}} {
 		if out, errOut := c.run(t, 2, args...); out != "" || !strings.Contains(errOut, "usage: almagest "+args[0]) {
 			t.Errorf("%q printed %q and %q, want the usage", args, out, errOut)
 		}
 	}
 
-	if _, errOut := c.run(t, 2); !strings.Contains(errOut, "usage: almagest setup") || !strings.Contains(errOut, "usage: almagest reset-password") {
-		t.Errorf("the usage does not have both commands: %q", errOut)
+	if _, errOut := c.run(t, 2); !strings.Contains(errOut, "usage: almagest reset-password") {
+		t.Errorf("the usage does not have the command: %q", errOut)
 	}
 
-	if out, errOut := c.run(t, 1, "reset-password"); out != "" || !strings.Contains(errOut, "almagest setup") {
+	// The command of older versions is gone.
+	if out, errOut := c.run(t, 2, "setup"); out != "" || !strings.Contains(errOut, "usage: almagest") || strings.Contains(errOut, "almagest setup") {
+		t.Errorf("setup printed %q and %q, want the usage without it", out, errOut)
+	}
+
+	if out, errOut := c.run(t, 1, "reset-password"); out != "" || !strings.Contains(errOut, "make the first account") {
 		t.Errorf("reset-password without an account printed %q and %q", out, errOut)
 	}
 }
@@ -242,6 +231,7 @@ func TestTrustedProxies(t *testing.T) {
 		cfg, err := config.Load()
 		return cfg.TrustedProxies, err
 	}
+
 	list := func(entries ...string) string {
 		text, err := json.Marshal(entries)
 		storeOK(t, err)

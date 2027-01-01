@@ -1,9 +1,12 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
+	import type { ShelfCard } from '#lib/api/types.js';
 	import { libraries } from '#lib/library/libraries.svelte.js';
 	import { count } from '#lib/ui/words.js';
 	import Icon from './Icon.svelte';
+
+	let { shelves = [] }: { shelves?: ShelfCard[] } = $props();
 
 	const links = [
 		{ path: '/', label: 'Home', icon: 'house' },
@@ -23,12 +26,17 @@
 		return libraryParts.includes(first) ? '/books' : '/' + first;
 	}
 
-	const entries = $derived(libraries.list?.map((library) => ({
-		...library,
-		href: resolve('/library/[id]', { id: library.id })
-	})) ?? []);
-	// On desktop the open library itself is marked in the list below. Then the entry Library only says "somewhere in here", which is aria-current="true".
-	const activeLibrary = $derived(entries.find(({ href }) => href === page.url.pathname));
+	const manyLibraries = $derived((libraries.list?.length ?? 0) > 1);
+	const entries = $derived(manyLibraries
+		? (libraries.list ?? []).map(({ id, name, books }) => ({ id, name, total: books, href: resolve('/') + 'library/' + encodeURIComponent(id) }))
+		: shelves.slice(0, 8).flatMap(({ folder }) => folder ? [{
+			id: folder.id, name: folder.name, total: folder.folders,
+			href: resolve('/books') + '?view=folders&folder=' + encodeURIComponent(folder.id)
+		}] : []));
+	// On desktop the open library itself is marked in the list below. Then the entry Library only says "somewhere in here", which is aria-current="location".
+	const activeLibrary = $derived(entries.find(({ id, href }) => manyLibraries
+		? href === page.url.pathname
+		: page.url.pathname === resolve('/books') && id === page.url.searchParams.get('folder')));
 	const current = $derived(place(page.url.pathname));
 </script>
 
@@ -37,7 +45,7 @@
 	<ul role="list">
 		{#each links as { path, label, icon } (path)}
 			<li>
-				<a href={resolve(path)} aria-current={current !== path ? undefined : activeLibrary ? 'true' : 'page'}>
+				<a href={resolve(path)} class={[activeLibrary && current === path && 'has-current-library']} aria-current={current !== path ? undefined : page.url.pathname === resolve(path) && !activeLibrary ? 'page' : 'location'}>
 					<Icon name={icon} />
 					{label}
 				</a>
@@ -46,13 +54,13 @@
 	</ul>
 	{#if entries.length}
 		<div class="libraries">
-			<p id="menu-libraries">Libraries</p>
+			<p id="menu-libraries">{manyLibraries ? 'Libraries' : 'Shelves'}</p>
 			<ul role="list" aria-labelledby="menu-libraries">
 				{#each entries as library (library.id)}
 					<li>
 						<a href={library.href} aria-current={activeLibrary?.id === library.id ? 'page' : undefined}>
 							<span>{library.name}</span>
-							<span class="count">{count(library.books)}</span>
+							<span class="count">{count(library.total)}</span>
 						</a>
 					</li>
 				{/each}
@@ -68,8 +76,16 @@
 		padding-left: max(var(--space-2), env(safe-area-inset-left));
 		padding-right: max(var(--space-2), env(safe-area-inset-right));
 		padding-bottom: calc(var(--space-2) + env(safe-area-inset-bottom));
-		border-top: 1px solid var(--border);
-		background: var(--bg);
+		border: 1px solid var(--border-control);
+		border-radius: 22px;
+		background: var(--surface);
+	}
+
+	@supports (backdrop-filter: blur(18px)) {
+		nav {
+			background: var(--menu-glass);
+			backdrop-filter: blur(18px);
+		}
 	}
 
 	.libraries, .wordmark {
@@ -79,7 +95,7 @@
 	ul {
 		display: grid;
 		/* With twice the text size on a small phone, the four entries become two rows of two. */
-		grid-template-columns: repeat(auto-fit, minmax(4rem, 1fr));
+		grid-template-columns: repeat(auto-fit, minmax(min(4rem, 100%), 1fr));
 		gap: var(--space-1);
 		margin: 0;
 		padding: 0;
@@ -102,7 +118,7 @@
 		padding: var(--space-2) var(--space-1);
 		border-radius: var(--radius-md);
 		color: var(--text-muted);
-		font-size: var(--text-label);
+		font-size: var(--text-caption);
 		text-align: center;
 		text-decoration: none;
 		overflow-wrap: anywhere;
@@ -114,8 +130,8 @@
 	}
 
 	a[aria-current] {
-		background: var(--surface);
-		color: var(--accent);
+		background: var(--selection-glass);
+		color: var(--accent-strong);
 	}
 
 	a[aria-current]::after {
@@ -135,8 +151,8 @@
 			height: 100dvh;
 			padding-top: max(var(--space-2), env(safe-area-inset-top));
 			overflow: auto;
-			border-top: 0;
-			background: none;
+			border: 0;
+			border-radius: 0;
 			border-right: 1px solid var(--border);
 		}
 
@@ -154,12 +170,12 @@
 
 	@media (width >= 68.75em) {
 		/* The library below is marked, so this one is not. */
-		a[aria-current='true'] {
+		a.has-current-library {
 			background: none;
 			color: var(--text-muted);
 		}
 
-		a[aria-current='true']::after {
+		a.has-current-library::after {
 			display: none;
 		}
 

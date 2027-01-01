@@ -7,24 +7,16 @@
 	import GroupList from './GroupList.svelte';
 	import ListEnd from './ListEnd.svelte';
 
-	// The list of all authors, or of all series.
-	let { kind }: { kind: 'author' | 'series' } = $props();
-
-	const title = $derived(kind === 'author' ? 'Authors' : 'Series');
-	const pages = $derived.by(() => {
-		const question = kind === 'author' ? 'listAuthors' : 'listSeries';
-
-		return keepPages('all ' + kind, () => new Pages<Group>(({ after, limit, signal }) => ask(question, { query: { after, limit } }, signal), 100));
-	});
+	const pages = keepPages('all author', () => new Pages<Group>(({ after, limit, signal }) => ask('listAuthors', { query: { after, limit } }, signal), 100));
 </script>
 
-<Page {title}>
+<Page title="Authors">
 	<div class="list">
 		<SourceNotice sources={pages.sources} />
 		{#if pages.items.length}
-			<GroupList items={pages.items} {kind} />
+			<GroupList items={pages.items} grouped />
 		{:else if pages.started && !pages.problem}
-			<p>There are no {title.toLowerCase()} yet. They come from inside your books.</p>
+			<p>There are no authors yet. They come from inside your books.</p>
 		{/if}
 		<ListEnd {pages} />
 	</div>

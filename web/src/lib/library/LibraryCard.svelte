@@ -8,8 +8,9 @@
 	import Confirm from '#lib/ui/Confirm.svelte';
 	import Field from '#lib/ui/Field.svelte';
 	import Notice from '#lib/ui/Notice.svelte';
+	import Tag from '#lib/ui/Tag.svelte';
 	import { count, dateTime } from '#lib/ui/words.js';
-	import { outcome, storageWords, waitingRun } from './runs';
+	import { storageWords, waitingRun } from './runs';
 	import ScanProgress from './ScanProgress.svelte';
 
 	// One library as its owner sees it: where it is, how its storage is, and what can be done.
@@ -17,16 +18,13 @@
 
 	const headingId = $props.id();
 	const folders = $derived(library.sources.map((source) => ({ source, waiting: waitingRun(runs, source.id) })));
-	const history = $derived(runs.filter((run) => library.sources.some((source) => source.id === run.folderId)));
-	// The newest scan of the folder that is being scanned. Older ones without an end were killed.
-	const running = $derived(history.find((run) => run.folderId === live.scan?.folderId));
-
 	let starting = $state(false);
 	let problem = $state.raw<unknown>();
 	let accepting = $state.raw<ScanRun>();
 	let removing = $state(false);
 	let renaming = $state(false);
 	let saving = $state(false);
+	let sorting = $state(false);
 	let name = $state('');
 	let nameError = $state('');
 	let field: ReturnType<typeof Field> | undefined = $state();
@@ -100,6 +98,23 @@
 		}
 	}
 
+	async function sort(event: Event) {
+		const select = event.currentTarget as HTMLSelectElement;
+		const sortBy = select.value === 'books' ? 'books' : 'folders';
+		sorting = true;
+		problem = undefined;
+
+		try {
+			await ask('renameLibrary', { path: { id: library.id }, body: { sortBy } });
+			onchange?.();
+		} catch (error) {
+			select.value = library.sortBy;
+			problem = error;
+		} finally {
+			sorting = false;
+		}
+	}
+
 	async function remove() {
 		await ask('removeLibrary', { path: { id: library.id } });
 		onchange?.();
@@ -109,7 +124,7 @@
 <section class="card" aria-labelledby={headingId}>
 	<div>
 		<h2 id={headingId}>{library.name}</h2>
-		<p>{count(library.books, 'book')}</p>
+		<p class="muted">{count(library.books, 'book')}</p>
 		{#if library.kind === 'AUDIOBOOK'}
 			<p>Audiobooks are not shown yet.</p>
 		{/if}
@@ -118,12 +133,12 @@
 	{#each folders as { source, waiting } (source.id)}
 		<div class="folder">
 			<p><strong>{source.path}</strong></p>
-			<p>{storageWords[source.state]}</p>
+			<div><Tag tone={source.state === 'OK' ? 'good' : 'warning'}>{storageWords[source.state]}</Tag></div>
 			{#if source.detail}
 				<p>{source.detail}</p>
 			{/if}
 			{#if source.lastGoodScanAt}
-				<p>Last good scan <time datetime={source.lastGoodScanAt}>{dateTime(source.lastGoodScanAt)}</time></p>
+				<p class="muted">Last good scan <time datetime={source.lastGoodScanAt}>{dateTime(source.lastGoodScanAt)}</time></p>
 			{/if}
 			{#if waiting}
 				<Notice kind="warning">
@@ -147,6 +162,18 @@
 		<Notice kind="danger">{explain(problem)}</Notice>
 	{/if}
 
+	{#if library.editable}
+		<div class="sorting">
+			<label>Sort by
+				<select value={library.sortBy} onchange={sort} disabled={sorting}>
+					<option value="folders">Folders</option>
+					<option value="books">What the books say</option>
+				</select>
+			</label>
+			<p class="muted">Folders groups books by where you put them. What the books say groups them by the series saved inside each book.</p>
+		</div>
+	{/if}
+
 	<div class="actions">
 		{#if !live.scan}
 			<Button busy={starting} onclick={scanNow}>Scan now<span class="only-heard"> for {library.name}</span></Button>
@@ -168,45 +195,9 @@
 			</div>
 		</form>
 	{:else if !library.editable}
-		<p>This library is in the settings file and can only be changed there.</p>
+		<p>This library is in the settings file and can only be changed there. Use sort_by to choose how it is sorted.</p>
 	{/if}
 
-	<details>
-		<summary>Last scans<span class="only-heard"> for {library.name}</span></summary>
-		<!-- On a phone the table is wider than the page. With the focus on this box, the arrow keys move it sideways. -->
-		<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-		<div class="history" role="region" aria-label={'Last scans for ' + library.name} tabindex="0">
-			<table>
-				<thead>
-					<tr>
-						<th scope="col">Time</th>
-						<th scope="col">Result</th>
-						<th scope="col">New</th>
-						<th scope="col">Changed</th>
-						<th scope="col">Gone</th>
-					</tr>
-				</thead>
-				<tbody>
-					{#each history as run (run.id)}
-						<tr>
-							<td><time datetime={run.startedAt}>{dateTime(run.startedAt)}</time></td>
-							<td>
-								{outcome(run, run === running)}
-								{#if run.detail}
-									<p class="detail">{run.detail}</p>
-								{/if}
-							</td>
-							<td>{count(run.new)}</td>
-							<td>{count(run.changed)}</td>
-							<td>{count(run.lost)}</td>
-						</tr>
-					{:else}
-						<tr><td colspan="5">No scans to show yet.</td></tr>
-					{/each}
-				</tbody>
-			</table>
-		</div>
-	</details>
 </section>
 
 {#if accepting}
@@ -228,25 +219,29 @@
 
 <style>
 	.card, form {
-		display: grid;
-		grid-template-columns: minmax(0, 1fr);
+		display: flex;
+		flex-direction: column;
 		gap: var(--space-4);
 		overflow-wrap: anywhere;
 	}
 
 	.card {
-		padding: var(--space-4);
-		border: 1px solid var(--border);
+		padding: var(--space-4) min(1.25rem, 4vw);
+		border: 1px solid var(--border-subtle);
 		border-radius: var(--radius-lg);
-		background: var(--surface);
+		background: var(--surface-glass);
 	}
 
 	h2, p {
 		margin: 0;
 	}
 
+	h2 { font-size: var(--text-heading); }
+	.muted { color: var(--text-muted); font-size: var(--text-label); }
+
 	.folder {
-		display: grid;
+		display: flex;
+		flex-direction: column;
 		gap: var(--space-2);
 		padding-top: var(--space-3);
 		border-top: 1px solid var(--border-subtle);
@@ -258,33 +253,15 @@
 		gap: var(--space-2);
 	}
 
-	summary {
-		width: fit-content;
-		max-width: 100%;
-		min-width: var(--tap-min);
+	.sorting { display: flex; flex-direction: column; gap: var(--space-2); }
+	select {
 		min-height: var(--tap-min);
-		padding: var(--space-2);
-		cursor: pointer;
-	}
-
-	.history {
-		overflow-x: auto;
-	}
-
-	table {
-		width: 100%;
-		border-collapse: collapse;
-	}
-
-	th, td {
-		padding: var(--space-2);
-		border-bottom: 1px solid var(--border-subtle);
-		text-align: start;
-		vertical-align: top;
-	}
-
-	.detail {
-		margin-top: var(--space-1);
-		color: var(--text-muted);
+		max-width: 100%;
+		padding: var(--space-1) var(--space-2);
+		border: 1px solid var(--border-control);
+		border-radius: var(--radius-md);
+		background: var(--surface);
+		color: var(--text);
+		font: inherit;
 	}
 </style>

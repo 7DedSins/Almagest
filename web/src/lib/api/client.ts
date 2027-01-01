@@ -1,6 +1,6 @@
 import { addresses, type Operations, type Problem as ApiProblem } from './types';
 
-// 'urn:almagest:problem:wrong-code' gives 'wrong-code'.
+// 'urn:almagest:problem:setup-not-near' gives 'setup-not-near'.
 type ShortName<Type> = Type extends `urn:almagest:problem:${infer Name}` ? Name : never;
 
 // 'no-answer' is our own: the server cannot be reached, or something else answered in its place.
@@ -45,7 +45,7 @@ type RequestParts = {
 	body?: unknown;
 };
 
-function readProblem(response: Response, data: unknown): Problem {
+export function readProblem(response: Response, data: unknown): Problem {
 	const prefix = 'urn:almagest:problem:';
 
 	if (typeof data !== 'object' || data === null || !('type' in data) ||
@@ -100,7 +100,8 @@ export async function ask(name: keyof Operations, request?: RequestParts, signal
 	let problem: Problem;
 
 	try {
-		response = await fetch(address, { method, headers, body, signal, credentials: 'same-origin', cache: 'no-store' });
+		// A reading place can finish saving after the page is closed.
+		response = await fetch(address, { method, headers, body, signal, credentials: 'same-origin', cache: 'no-store', keepalive: name === 'saveProgress' });
 
 		if (response.status === 204) {
 			return undefined;
@@ -135,9 +136,13 @@ export async function ask(name: keyof Operations, request?: RequestParts, signal
 		problem = new Problem('no-answer', response?.status ?? 0, '');
 	}
 
+	noticeSignIn(problem);
+	throw problem;
+}
+
+export function noticeSignIn(problem: Problem): void {
 	if (problem.status === 401 && (problem.kind === 'sign-in-needed' || problem.kind === 'setup-needed')) {
 		signInNeeded?.(problem.kind);
 	}
 
-	throw problem;
 }

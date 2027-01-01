@@ -8,7 +8,7 @@ services:
     image: ghcr.io/7dedsins/almagest:0.1
     ports:
       # Every device in your network can open http://<this computer>:5200
-      # Making the account needs a code that only you can get: docker compose exec almagest /almagest setup
+      # Make your account right after the first start: the first visitor from your own network becomes the owner.
       - "5200:8080"
     volumes:
       - almagest-data:/data

@@ -3,5 +3,6 @@
 	"compilerOptions": {
 		"strict": true
 	},
-	"include": ["src", "vite.config.ts", "tests"]
+	"include": ["src", "vite.config.ts", "tests"],
+	"exclude": ["node_modules", "src/lib/reader/foliate"]
 }

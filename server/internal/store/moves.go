@@ -66,8 +66,17 @@ func (c *Catalog) SaveHash(ctx context.Context, fileID, tag, sha256, koreaderHas
 		if n.edition.Valid && !old.edition.Valid {
 			// Nobody ever put the old file into a book, so nothing hangs on its row. The new row may be in use already:
 			// a reading place in an audiobook holds the id of the file.
-			_, err := tx.ExecContext(ctx, "DELETE FROM files WHERE id = ?", old.id)
-			return err
+			var folder sql.NullString
+
+			if err := tx.QueryRowContext(ctx, "DELETE FROM files WHERE id = ? RETURNING folder_id", old.id).Scan(&folder); err != nil {
+				return err
+			}
+
+			if folder.Valid {
+				return tidyFolderListing(ctx, tx, folder.String)
+			}
+
+			return nil
 		}
 
 		free, err := freeEdition(ctx, tx, n, *old)
@@ -342,6 +351,22 @@ func removeUnusedEdition(ctx context.Context, tx *sql.Tx, n moveFile) (bool, err
 
 // moveFileTo puts the old row at the new path. Its id, chapters, length and place in the book stay.
 func moveFileTo(ctx context.Context, tx *sql.Tx, n moveFile, oldID, koreaderHash string) error {
+	var oldFolder, previous sql.NullString
+	err := tx.QueryRowContext(ctx, `SELECT f.folder_id,
+		(SELECT chosen.folder_id FROM files chosen WHERE chosen.id = `+bookFileID+`)
+		FROM files f LEFT JOIN edition_files ef ON ef.file_id = f.id LEFT JOIN editions e ON e.id = ef.edition_id
+		LEFT JOIN books b ON b.id = e.book_id WHERE f.id = ?`, oldID).Scan(&oldFolder, &previous)
+
+	if err != nil {
+		return err
+	}
+
+	folder, err := fileFolder(ctx, tx, n.sourceID, n.savedPath)
+
+	if err != nil {
+		return err
+	}
+
 	// Two rows cannot have the same source and path, so the new row goes first.
 	if _, err := tx.ExecContext(ctx, "DELETE FROM files WHERE id = ?", n.id); err != nil {
 		return err
@@ -350,8 +375,32 @@ func moveFileTo(ctx context.Context, tx *sql.Tx, n moveFile, oldID, koreaderHash
 	// COALESCE gives the first value that is not NULL. Without a new KOReader fingerprint, the old one stays.
 	result, err := tx.ExecContext(ctx, `UPDATE files SET source_id = ?, path = ?, size = ?, mtime = ?,
 		change_tag = ?, format = ?, koreader_hash = COALESCE(?, koreader_hash), last_seen_at = ?,
-		presence = 'PRESENT' WHERE id = ?`, n.sourceID, n.savedPath, n.size, n.mtime, n.tag, n.format,
-		saveText(koreaderHash), n.lastSeen, oldID)
+		presence = 'PRESENT', folder_id = ? WHERE id = ?`, n.sourceID, n.savedPath, n.size, n.mtime, n.tag, n.format,
+		saveText(koreaderHash), n.lastSeen, folder, oldID)
 
-	return mustAffect(result, err, "file", oldID)
+	if err := mustAffect(result, err, "file", oldID); err != nil {
+		return err
+	}
+
+	if err := tidyLinkedFile(ctx, tx, oldID); err != nil {
+		return err
+	}
+
+	if previous.Valid && previous != folder && previous != oldFolder {
+		if err := tidyFolder(ctx, tx, previous.String); err != nil {
+			return err
+		}
+	}
+
+	if oldFolder.Valid && oldFolder != folder {
+		if err := tidyFolderListing(ctx, tx, oldFolder.String); err != nil {
+			return err
+		}
+	}
+
+	if folder.Valid {
+		return tidyFolderListing(ctx, tx, folder.String)
+	}
+
+	return nil
 }

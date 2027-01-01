@@ -58,6 +58,12 @@
 		width: 100%;
 	}
 
+	form {
+		--field-fill: var(--surface-glass);
+		--button-primary-fill: linear-gradient(var(--primary-top), var(--primary-bottom));
+		--button-primary-shadow: 0 0 34px var(--glow-warm);
+	}
+
 	p {
 		margin: 0;
 	}

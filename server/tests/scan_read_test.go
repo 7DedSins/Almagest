@@ -574,14 +574,14 @@ func TestReadTitles(t *testing.T) {
 	storeWant(t, fileAt(t, r.c, "memory", "locked.epub").MetaError, "protected: only an app of the shop can open it")
 	storeWant(t, []int{fileAt(t, r.c, "memory", "x.kepub.epub").ReadVersion, fileAt(t, r.c, "memory", "dune_v2.epub").ReadVersion, fileAt(t, r.c, "memory", "Not Inside.pdf").ReadVersion}, []int{4, 4, 4})
 
-	// Files that the reader before this one has seen are opened once more. The protected book learns its title then, too.
+	// Files that the reader before this one has seen are opened once more. The protected book learns its title then, too, and a broken one is called like its file.
 	catalogExec(t, r.db, "UPDATE files SET read_version = 1")
 	catalogExec(t, r.db, "UPDATE books SET title = 'old', sort_title = 'old'")
 	report, err = scan.Read(t.Context(), r.c, r.gate, r.covers, nil)
 	storeOK(t, err)
 	wantRead(t, report, 6, 6, "broken.epub locked.epub", "")
 	snapshotValue(t, r.db.QueryRow("SELECT group_concat(title, '; ') FROM (SELECT b.title FROM books b JOIN editions e ON e.book_id = b.id JOIN edition_files ef ON ef.edition_id = e.id JOIN files f ON f.id = ef.file_id ORDER BY f.path)"),
-		"No Title; Not Inside; old; Dune; Locked; The Hobbit")
+		"No Title; Not Inside; broken; Dune; Locked; The Hobbit")
 
 	if _, err := r.c.Titles(t.Context(), "nothing"); !errors.Is(err, store.ErrNotFound) {
 		t.Errorf("Titles of an unknown source = %v, want ErrNotFound", err)
