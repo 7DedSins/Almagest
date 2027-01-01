@@ -82,6 +82,49 @@ func TestNewerDatabaseIsRefused(t *testing.T) {
 	}
 }
 
+// TestNewerDatabaseWhileWaiting: a newer Almagest upgrades in the moment between the first look and the upgrade of this one.
+func TestNewerDatabaseWhileWaiting(t *testing.T) {
+	dir := testDir(t)
+	db, path := snapshotDB(t, dir)
+	first := &fstest.MapFile{Data: []byte("CREATE TABLE notes (text TEXT)")}
+	upgradeFrom(t, db, path, fstest.MapFS{"0001_first.sql": first}, "0001_first")
+	newer := openDB(t, dir)
+	tx, err := newer.Begin()
+	storeOK(t, err)
+	defer tx.Rollback()
+	// Nobody sees this step before the Commit below, but it already keeps everybody else from writing.
+	_, err = tx.Exec(fromTheFuture)
+	storeOK(t, err)
+	result := make(chan error, 1)
+	go func() {
+		logger, _ := snapshotLogger()
+		_, err := store.MigrateFrom(db, path, fstest.MapFS{"0001_first.sql": first, "0002_second.sql": {Data: []byte("CREATE TABLE more (text TEXT)")}}, logger)
+		result <- err
+	}()
+
+	// The copy from before the upgrade comes after the first look. Then the older program waits for the lock.
+	for deadline := time.Now().Add(4 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		if found, _ := filepath.Glob(path + ".*.snap"); len(found) == 1 {
+			break
+		}
+
+		if time.Now().After(deadline) {
+			t.Fatal("the upgrade made no copy")
+		}
+	}
+
+	storeOK(t, tx.Commit())
+	err = <-result
+
+	if !errors.Is(err, store.ErrNewerDatabase) {
+		t.Fatalf("error = %v, want ErrNewerDatabase", err)
+	}
+
+	newerAdvice(t, err.Error())
+	noSnapshots(t, path)
+	snapshotValue(t, db.QueryRow("SELECT count(*) FROM sqlite_master WHERE name = 'more'"), 0)
+}
+
 // TestNewerDatabaseNamesTheNewestStep has two unknown steps. The newest one says best which version is needed.
 func TestNewerDatabaseNamesTheNewestStep(t *testing.T) {
 	db, path := snapshotDB(t, testDir(t))

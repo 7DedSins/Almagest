@@ -28,7 +28,7 @@ func noticeFolder(t *testing.T, files map[string]string) string {
 func TestNotices(t *testing.T) {
 	goRoot := noticeFolder(t, map[string]string{"LICENSE": "Go licence\r\n\r\n", "PATENTS": "Go patents", "README.md": "Go readme"})
 	first := noticeFolder(t, map[string]string{
-		"License.txt": "First licence", "NOTICE": "First notice", "license_test.go": "code", "README": "First readme", "sub/LICENSE": "deeper", "AUTHORS": "people",
+		"License.txt": "First licence", "NOTICE": "First notice", "license_test.go": "code", "README": "First readme", "sub/LICENSE": "deeper", "AUTHORS": "people", "PATENTS": "First patents", "LICENSES/MIT.txt": "a folder",
 	})
 	second := noticeFolder(t, map[string]string{"COPYING": "Second licence\nline two\n\n\n", "LICENSE-SQLITE": "Third party"})
 	var out bytes.Buffer
@@ -36,7 +36,7 @@ func TestNotices(t *testing.T) {
 	line := strings.Repeat("=", 80)
 	want := "Almagest contains these packages. Each one is used under its own licence.\n" +
 		"\n" + line + "\nThe Go standard library\n" + line + "\n\n--- LICENSE ---\n\nGo licence\n\n--- PATENTS ---\n\nGo patents\n" +
-		"\n" + line + "\nexample.org/a v1.0.0\n" + line + "\n\n--- License.txt ---\n\nFirst licence\n\n--- NOTICE ---\n\nFirst notice\n" +
+		"\n" + line + "\nexample.org/a v1.0.0\n" + line + "\n\n--- License.txt ---\n\nFirst licence\n\n--- NOTICE ---\n\nFirst notice\n\n--- PATENTS ---\n\nFirst patents\n" +
 		"\n" + line + "\nexample.org/b v2.0.0\n" + line + "\n\n--- COPYING ---\n\nSecond licence\nline two\n\n--- LICENSE-SQLITE ---\n\nThird party\n"
 
 	if got := out.String(); got != want {
@@ -94,8 +94,8 @@ func TestNoticesCommand(t *testing.T) {
 		return string(output), err
 	}
 
-	if output, err := run(); err == nil {
-		t.Errorf("without -out it worked: %s", output)
+	if output, err := run(); err == nil || !strings.Contains(output, "-out is required") {
+		t.Errorf("without -out: %v, %s", err, output)
 	}
 
 	file := filepath.Join(dir, "new", "folder", "server.txt")
@@ -113,6 +113,11 @@ func TestNoticesCommand(t *testing.T) {
 		if !strings.Contains(text, want) {
 			t.Errorf("the notices have no %q", want)
 		}
+	}
+
+	// Almagest uses many packages of this module, and the licence stands there once.
+	if count := strings.Count(text, "\ngolang.org/x/crypto v"); count != 1 {
+		t.Errorf("golang.org/x/crypto stands there %d times", count)
 	}
 
 	// kin-openapi is only in the tests, and Almagest itself has its licence elsewhere.

@@ -53,7 +53,7 @@ func Newer(version string, tags []string) error {
 	for _, tag := range tags {
 		name, ok := strings.CutPrefix(tag, "v")
 
-		if !ok || name == version {
+		if !ok {
 			continue
 		}
 

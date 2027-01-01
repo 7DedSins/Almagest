@@ -24,9 +24,15 @@ test('settings show the version to the owner, and the licences to everybody', as
 		expect((await answer.text()).toLowerCase(), link).toMatch(/licen[cs]e|permission/);
 	}
 
-	// A click leaves the app for the file, without "There is nothing at this address."
-	await about.getByRole('link', { name: 'The server' }).click();
-	await expect(page.getByText('The Go standard library')).toBeVisible();
+	// A click leaves the app for the file, without "There is nothing at this address." The window is not watched: a browser wants to add an icon
+	// or a style of its own to a plain text, and the strict policy of the file refuses that.
+	const other = await browser.newContext({ baseURL: server.url });
+	const file = await other.newPage();
+	await signIn(file, server.owner);
+	await file.goto('/settings');
+	await file.getByRole('link', { name: 'The server' }).click();
+	await expect(file.getByText('The Go standard library')).toBeVisible();
+	await other.close();
 
 	const token = await server.token();
 	const made = await server.ask('POST', '/users', { username: 'Bob' }, token);
