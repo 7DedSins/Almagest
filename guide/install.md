@@ -3,6 +3,8 @@
 You need Docker with Compose. Almagest itself is a download of about 13 MB. It runs on amd64 (most computers) and arm64 (a
 Raspberry Pi 4 or newer with a 64-bit system, and similar boards).
 
+**Version 0.1.0 is not published yet.** Until then, use the [trial version in the README](../README.md#install). The commands on this page work from 0.1.0 on.
+
 ## The quick way
 
 Make a folder for the file `compose.yaml`, and get the file from the newest release:
