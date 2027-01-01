@@ -1,6 +1,6 @@
 # Install
 
-You need Docker with Compose, and about 50 MB of room for Almagest itself. It runs on amd64 (most computers) and arm64 (a
+You need Docker with Compose. Almagest itself is a download of about 13 MB. It runs on amd64 (most computers) and arm64 (a
 Raspberry Pi 4 or newer with a 64-bit system, and similar boards).
 
 ## The quick way
