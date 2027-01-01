@@ -41,8 +41,11 @@ export const pages: Destination[] = [
 	{
 		name: 'Home', path: () => '/', heading: () => newest.title,
 		ready: async (page) => {
-			await main(page).getByRole('heading', { name: 'New series', exact: true }).scrollIntoViewIfNeeded();
-			await expect(main(page).getByRole('region', { name: 'New series' }).getByRole('listitem').first()).toBeVisible();
+			// The row asks for its books when it comes near, and then its heading is made anew. So try until the books are there.
+			await expect(async () => {
+				await main(page).getByRole('heading', { name: 'New series', exact: true }).scrollIntoViewIfNeeded({ timeout: 1000 });
+				await expect(main(page).getByRole('region', { name: 'New series' }).getByRole('listitem').first()).toBeVisible({ timeout: 1000 });
+			}).toPass();
 			await page.getByRole('heading', { level: 1 }).scrollIntoViewIfNeeded();
 		}
 	},

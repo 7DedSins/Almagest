@@ -140,7 +140,7 @@ test('the desktop menu marks one page and the phone menu hides the library list'
 	await signIn(page, server.owner);
 	const menu = page.getByRole('navigation', { name: 'Main' });
 	const libraries = menu.getByRole('list', { name: 'Libraries' });
-	const novels = libraries.getByRole('link', { name: 'Novels 500' });
+	const novels = libraries.getByRole('link', { name: 'Novels 500', exact: true });
 	await expect(novels).toBeVisible();
 	await expect(novels).toHaveAttribute('href', /^\/library\//);
 	const targets = [

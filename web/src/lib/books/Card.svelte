@@ -14,7 +14,6 @@
 		progress?: number;
 	} = $props();
 
-	const id = $props.id();
 	const book = $derived(card.book);
 	const folder = $derived(card.folder);
 	const group = $derived(folder ?? card.series);
@@ -28,17 +27,15 @@
 		: resolve('/') + (card.series ? 'series/' + encodeURIComponent(card.series.id) : 'book/' + encodeURIComponent(book.id)));
 </script>
 
-<a {href} aria-labelledby={id + '-title' + (authors ? ' ' + id + '-authors' : '') + (totals || series && !volume ? ' ' + id + '-note' : '') + (!group && book.missing ? ' ' + id + '-missing' : '')} class={[wide && 'wide']} style:--card-colour={coverColour(book.cover)}>
+<!-- The words inside are the name of the link: title first, then the authors and the number of books. -->
+<a {href} class={[wide && 'wide']} style:--card-colour={coverColour(book.cover)}>
 	<div class={['art', group && !wide && 'pile']} aria-hidden="true" data-card-cover>
 		<Cover book={cover} sizes="(min-width: 37.5em) 10rem, 8rem" />
 	</div>
 	<div class="caption">
-		{#if progress !== undefined}
-			<progress max="100" value={progress} aria-label="Reading progress"></progress>
-		{/if}
 		<div class={['title', volume && series?.number && 'numbered']}>
 			{#if volume && series?.number}<span class="number" aria-hidden="true">{series.number}</span>{/if}
-			<strong id={id + '-title'}>
+			<strong>
 				{#if title !== cover.title}
 					<span aria-hidden="true">{title}</span><span class="only-heard">{cover.title}</span>
 				{:else}
@@ -46,13 +43,16 @@
 				{/if}
 			</strong>
 		</div>
-		{#if authors}<span id={id + '-authors'} class={['line', wide && 'wide-authors']}>{authors}</span>{/if}
+		{#if authors}<span class={wide ? 'only-heard' : 'line'}>{authors}</span>{/if}
 		{#if totals}
-			<span class="line" id={id + '-note'}>{totals}</span>
+			<span class="line">{totals}</span>
 		{:else if series && !volume}
-			<span class="line" id={id + '-note'}>{series.name} {series.number}</span>
+			<span class="line">{series.name} {series.number}</span>
 		{/if}
-		{#if !group && book.missing}<span class="line" id={id + '-missing'}>File not found</span>{/if}
+		{#if !group && book.missing}<span class="line">File not found</span>{/if}
+		{#if progress !== undefined}
+			<progress max="100" value={progress} aria-label={progress + ' percent read'}></progress>
+		{/if}
 	</div>
 </a>
 
@@ -101,10 +101,12 @@
 	.wide .art::before { transform: rotate(-17deg); }
 	.wide .art::after { transform: rotate(17deg); }
 
+	/* The bar stands between the cover and the title, but in the name of the link it comes last. */
+	.caption { display: grid; }
+	.caption progress { order: -1; }
 	.title { line-height: var(--leading-tight); }
 	.numbered { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: .4rem; align-items: baseline; }
 	.number { font: 500 1.55rem/1 var(--font-display); color: var(--accent); }
 	.line { display: block; color: var(--text-muted); font-size: var(--text-label); }
-	.wide-authors { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 	progress { display: block; width: 100%; height: .35rem; margin-bottom: .4rem; accent-color: var(--accent); }
 </style>

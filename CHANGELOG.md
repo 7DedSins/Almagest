@@ -32,7 +32,8 @@ download them. Books cannot be read in the browser yet.
   your newest book in the middle of the home page. It stands still when your device asks for less motion, and the
   theme Paper has no sky. A book without a picture gets a small drawn cover of its own.
 - Your library is sorted like your folders. A folder with books is a series, and a folder of folders is a shelf.
-  Three views show folders, series or single books.
+  Three views show folders, series or single books. When a storage is off, you still see the books, and a notice
+  says why the list may be old.
 - A page for each book, author and series, and a search that answers while you type. Its words are never in an address
   or in a log.
 - You can set the series of a book by hand, also for PDF and MOBI files. A scan does not change it again, and your

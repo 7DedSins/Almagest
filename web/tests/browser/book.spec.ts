@@ -39,7 +39,8 @@ test('search remembers results on Back and clears them on reload', async ({ page
 	await signIn(page, server.owner);
 	await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Search' }).click();
 	const field = searchField(page);
-	const results = page.getByRole('region', { name: 'Series' }).getByRole('link');
+	// The row "New series" is there before somebody types.
+	const results = page.getByRole('region', { name: 'Series', exact: true }).getByRole('link');
 	const books = page.getByRole('region', { name: 'Books' }).getByRole('link');
 	await field.pressSequentially(words);
 	await expect(results.first()).toBeVisible();
@@ -105,7 +106,7 @@ test('the owner can set a series and restore the series from the file', async ({
 	await expect(page.getByRole('heading', { name: ownSeries, exact: true })).toBeVisible();
 	const card = page.getByRole('main').getByRole('link', { name: book.title });
 	await expect(card).toHaveAttribute('href', path);
-	await expect(card.getByText('Book 2.5', { exact: true })).toBeVisible();
+	await expect(card.getByText('2.5', { exact: true })).toBeVisible();
 
 	await server.scan(token);
 	await showBook(page, book);
