@@ -45,15 +45,17 @@ describe('signing in', () => {
 describe('the first account', () => {
 	const { body } = render(SetUp);
 
-	it('shows the command that gives the code', () => {
-		expect(body).toContain('docker compose exec almagest /almagest setup');
+	// Nobody has to open a terminal to begin.
+	it('needs no command', () => {
+		expect(body).not.toContain('docker');
 	});
 
-	it('asks for a new password twice, and for nothing else', () => {
+	it('asks for a name, an email that may stay empty, and a new password twice', () => {
 		const fields = inputs(body);
 
-		expect(Object.keys(fields)).toEqual(['code', 'username', 'password', 'again']);
-		expect(fields.code).toContain('autocomplete="off"');
+		expect(Object.keys(fields)).toEqual(['username', 'email', 'password', 'again']);
+		expect(fields.email).toContain('type="email"');
+		expect(fields.email).not.toContain('required');
 		expect(fields.password).toContain('autocomplete="new-password"');
 		expect(fields.again).toContain('autocomplete="new-password"');
 	});

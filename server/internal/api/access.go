@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/7DedSins/Almagest/server/internal/store"
@@ -36,7 +37,23 @@ func (c caller) may(access Access) bool {
 	case store.KindScanToken:
 		return access == Scan
 	case store.KindSession, store.KindAppToken:
-		return access == SignedIn || (access == Owner || access == Scan) && c.user.Role == "owner"
+		if c.credential.Kind == store.KindAppToken && c.credential.Scopes != "" {
+			rights := strings.Fields(c.credential.Scopes)
+			canRead := slices.Contains(rights, store.RightRead)
+
+			switch access {
+			case Look:
+				return canRead || slices.Contains(rights, store.RightLook)
+			case Read:
+				return canRead
+			case Scan:
+				return c.user.Role == "owner" && slices.Contains(rights, store.RightScan)
+			default:
+				return false
+			}
+		}
+
+		return access == Look || access == Read || access == SignedIn || (access == Owner || access == Scan) && c.user.Role == "owner"
 	default:
 		return false
 	}
@@ -49,7 +66,7 @@ func (s *Server) guard(route Route) http.HandlerFunc {
 		return route.Handler
 	case AppPassword:
 		return s.withAppPassword(route.Handler)
-	case SignedIn, Owner, Scan:
+	case SignedIn, Owner, Scan, Look, Read:
 		return s.signedIn(func(w http.ResponseWriter, r *http.Request) {
 			if !callerOf(r).may(route.Access) {
 				writeProblem(w, notAllowed)

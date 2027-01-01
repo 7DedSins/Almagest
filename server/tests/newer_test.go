@@ -153,7 +153,7 @@ func TestNewerDatabaseCommands(t *testing.T) {
 	folder := filepath.Join(c.dataDir, "db")
 	before := folderFiles(t, folder)["almagest.db"]
 
-	for _, command := range []string{"serve", "scan", "backup", "setup", "reset-password"} {
+	for _, command := range []string{"serve", "scan", "backup", "reset-password"} {
 		out, errOut := c.run(t, 1, command)
 		newerAdvice(t, strings.ReplaceAll(errOut, `\"`, `"`))
 

@@ -23,7 +23,7 @@ type Account struct {
 	Blocked bool
 }
 
-const accountColumns = "id, username, role, created_at, disabled_at IS NOT NULL"
+const accountColumns = "id, username, email, role, created_at, disabled_at IS NOT NULL"
 
 // selectReader also finds owners so the caller can tell them apart from missing accounts.
 const selectReader = "SELECT " + accountColumns + " FROM users WHERE id = ?"
@@ -31,7 +31,7 @@ const selectReader = "SELECT " + accountColumns + " FROM users WHERE id = ?"
 // scanAccount reads the columns above in order and turns the saved time into a Go time.
 func scanAccount(row scanner) (Account, error) {
 	var user Account
-	err := row.Scan(&user.ID, &user.Username, &user.Role, (*catalogTime)(&user.CreatedAt), &user.Blocked)
+	err := row.Scan(&user.ID, &user.Username, &user.Email, &user.Role, (*catalogTime)(&user.CreatedAt), &user.Blocked)
 
 	return user, err
 }

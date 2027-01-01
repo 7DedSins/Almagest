@@ -1,8 +1,11 @@
 package api
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/7DedSins/Almagest/server/internal/account"
@@ -12,14 +15,18 @@ import (
 type userJSON struct {
 	ID       string `json:"id"`
 	Username string `json:"username"`
+	Email    string `json:"email"`
 	Role     string `json:"role"`
 }
 
 func describeUser(user store.User) userJSON {
-	return userJSON{ID: user.ID, Username: user.Username, Role: user.Role}
+	return userJSON{ID: user.ID, Username: user.Username, Email: user.Email, Role: user.Role}
 }
 
+const kindAPIKey = "api_key"
+
 type credentialJSON struct {
+	Rights     []string   `json:"rights"`
 	ID         string     `json:"id"`
 	Kind       string     `json:"kind"`
 	Label      string     `json:"label"`
@@ -29,7 +36,16 @@ type credentialJSON struct {
 }
 
 func describeCredential(c store.Credential) credentialJSON {
-	return credentialJSON{ID: c.ID, Kind: c.Kind, Label: c.Label, CreatedAt: c.CreatedAt, LastUsedAt: optionalTime(c.LastUsedAt), ExpiresAt: optionalTime(c.ExpiresAt)}
+	kind := c.Kind
+	// Fields splits "look read" into two rights. Start with an empty slice so a credential with no rights gets [] in JSON.
+	rights := []string{}
+
+	if c.Scopes != "" {
+		kind = kindAPIKey
+		rights = strings.Fields(c.Scopes)
+	}
+
+	return credentialJSON{ID: c.ID, Kind: kind, Rights: rights, Label: c.Label, CreatedAt: c.CreatedAt, LastUsedAt: optionalTime(c.LastUsedAt), ExpiresAt: optionalTime(c.ExpiresAt)}
 }
 
 // optionalTime gives nil for the zero time. In JSON that is null and not the year 1.
@@ -172,6 +188,36 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, "application/json", signInJSON{User: describeUser(c.user), Credential: describeCredential(c.credential)})
 }
 
+// changeEmail is PATCH /api/v1/auth/me. An empty string clears the address.
+func (s *Server) changeEmail(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Email *string `json:"email"`
+	}
+
+	if !readJSON(w, r, &body) {
+		return
+	}
+
+	if body.Email == nil {
+		writeProblem(w, badEmail)
+		return
+	}
+
+	c := callerOf(r)
+	user, err := s.options.Accounts.SetEmail(r.Context(), c.user.ID, *body.Email)
+
+	switch {
+	case err == nil:
+		writeJSON(w, http.StatusOK, "application/json", signInJSON{User: describeUser(user), Credential: describeCredential(c.credential)})
+	case errors.Is(err, account.ErrEmail):
+		writeProblem(w, badEmail)
+	case errors.Is(err, store.ErrNotFound):
+		writeProblem(w, notFound)
+	default:
+		s.fail(w, r, "email change failed", err)
+	}
+}
+
 // changePassword is POST /api/v1/auth/password.
 func (s *Server) changePassword(w http.ResponseWriter, r *http.Request) {
 	var body struct {
@@ -208,7 +254,7 @@ func (s *Server) changePassword(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// listCredentials is GET /api/v1/credentials: all devices of the caller that are signed in.
+// listCredentials is GET /api/v1/credentials: working sign-ins and expired API keys.
 func (s *Server) listCredentials(w http.ResponseWriter, r *http.Request) {
 	c := callerOf(r)
 	credentials, err := s.options.Accounts.Credentials(r.Context(), c.user.ID)
@@ -233,11 +279,14 @@ func (s *Server) listCredentials(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, "application/json", map[string]any{"items": items})
 }
 
-// createCredential makes a scan token for the owner or an app password for any account.
+// createCredential makes a scan token, app password or API key.
 func (s *Server) createCredential(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Kind  string `json:"kind"`
 		Label string `json:"label"`
+		// RawMessage is nil for an absent field and contains "null" for an explicit null.
+		Rights        json.RawMessage `json:"rights"`
+		ExpiresInDays json.RawMessage `json:"expiresInDays"`
 	}
 
 	if !readJSON(w, r, &body) {
@@ -245,11 +294,38 @@ func (s *Server) createCredential(w http.ResponseWriter, r *http.Request) {
 	}
 
 	c := callerOf(r)
+
+	if body.Kind != kindAPIKey {
+		if body.Rights != nil {
+			writeProblem(w, badRights)
+			return
+		}
+
+		if body.ExpiresInDays != nil {
+			writeProblem(w, badExpiry)
+			return
+		}
+	}
+
 	var secret, name string
 	var credential store.Credential
 	var err error
 
 	switch body.Kind {
+	case kindAPIKey:
+		scopes, days, ok := keyOptions(w, body.Rights, body.ExpiresInDays)
+
+		if !ok {
+			return
+		}
+
+		if slices.Contains(strings.Fields(scopes), store.RightScan) && !c.may(Owner) {
+			writeProblem(w, notAllowed)
+			return
+		}
+
+		name = "API key"
+		secret, credential, err = s.options.Accounts.NewAPIKey(r.Context(), c.user, body.Label, scopes, days)
 	case store.KindScanToken:
 		if !c.may(Owner) {
 			writeProblem(w, notAllowed)
@@ -269,10 +345,7 @@ func (s *Server) createCredential(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case err == nil:
 		s.options.Logger.Info(name + " created")
-		writeJSON(w, http.StatusCreated, "application/json", struct {
-			Token      string         `json:"token"`
-			Credential credentialJSON `json:"credential"`
-		}{secret, describeCredential(credential)})
+		writeCreatedCredential(w, secret, credential)
 	case errors.Is(err, account.ErrLabel):
 		writeProblem(w, badLabel)
 	default:
@@ -293,4 +366,73 @@ func (s *Server) deleteCredential(w http.ResponseWriter, r *http.Request) {
 	default:
 		s.fail(w, r, "ending a sign-in failed", err)
 	}
+}
+
+// keyOptions reads the rights and expiry fields used only for API keys.
+func keyOptions(w http.ResponseWriter, rawRights, rawExpiry json.RawMessage) (string, int, bool) {
+	var rights []string
+
+	if err := json.Unmarshal(rawRights, &rights); err != nil || len(rights) == 0 {
+		writeProblem(w, badRights)
+		return "", 0, false
+	}
+
+	for _, right := range rights {
+		if right != store.RightLook && right != store.RightRead && right != store.RightScan {
+			writeProblem(w, badRights)
+			return "", 0, false
+		}
+	}
+
+	// ["scan", "look", "scan"] becomes "look scan", in this order with each right once.
+	ordered := make([]string, 0, 3)
+
+	for _, right := range []string{store.RightLook, store.RightRead, store.RightScan} {
+		if slices.Contains(rights, right) {
+			ordered = append(ordered, right)
+		}
+	}
+
+	var expiry *int
+
+	if rawExpiry != nil {
+		if err := json.Unmarshal(rawExpiry, &expiry); err != nil {
+			writeProblem(w, badExpiry)
+			return "", 0, false
+		}
+	}
+
+	days := 0
+
+	if expiry != nil {
+		days = *expiry
+
+		if days != 30 && days != 90 && days != 365 {
+			writeProblem(w, badExpiry)
+			return "", 0, false
+		}
+	}
+
+	return strings.Join(ordered, " "), days, true
+}
+
+// renewCredential is POST /api/v1/credentials/{id}/renew.
+func (s *Server) renewCredential(w http.ResponseWriter, r *http.Request) {
+	secret, credential, err := s.options.Accounts.RenewAPIKey(r.Context(), callerOf(r).user.ID, r.PathValue("id"))
+
+	switch {
+	case err == nil:
+		writeCreatedCredential(w, secret, credential)
+	case errors.Is(err, store.ErrNotFound):
+		writeProblem(w, notFound)
+	default:
+		s.fail(w, r, "renewing an API key failed", err)
+	}
+}
+
+func writeCreatedCredential(w http.ResponseWriter, secret string, credential store.Credential) {
+	writeJSON(w, http.StatusCreated, "application/json", struct {
+		Token      string         `json:"token"`
+		Credential credentialJSON `json:"credential"`
+	}{secret, describeCredential(credential)})
 }

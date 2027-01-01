@@ -1,6 +1,6 @@
 import { addresses, type Operations, type Problem as ApiProblem } from './types';
 
-// 'urn:almagest:problem:wrong-code' gives 'wrong-code'.
+// 'urn:almagest:problem:setup-not-near' gives 'setup-not-near'.
 type ShortName<Type> = Type extends `urn:almagest:problem:${infer Name}` ? Name : never;
 
 // 'no-answer' is our own: the server cannot be reached, or something else answered in its place.

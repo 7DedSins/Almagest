@@ -7,7 +7,7 @@
 
 	let { items, onchange }: { items: CredentialItem[]; onchange: () => void } = $props();
 
-	const kinds = { session: 'Browser', app_token: 'App', scan_token: 'Scan token', app_password: 'App password' };
+	const kinds = { session: 'Browser', app_token: 'App', scan_token: 'Scan token', app_password: 'App password', api_key: 'API key' };
 	// The device for which the question is open.
 	let selected = $state.raw<CredentialItem>();
 
@@ -41,6 +41,9 @@
 						{/if}
 					</p>
 					<p>Since <time datetime={item.createdAt}>{date(item.createdAt)}</time></p>
+					{#if item.kind === 'api_key' && item.expiresAt}
+						<p>{Date.parse(item.expiresAt) <= Date.now() ? 'Expired' : 'Expires'} <time datetime={item.expiresAt}>{dateTime(item.expiresAt)}</time></p>
+					{/if}
 				</div>
 				{#if !item.current}
 					<Button onclick={() => (selected = item)}>End<span class="only-heard"> {item.label}</span></Button>
@@ -56,6 +59,8 @@
 	<Confirm title={`Sign out ${selected.label}?`} action="End" onconfirm={end} onclose={() => (selected = undefined)}>
 		{#if selected.kind === 'scan_token'}
 			<p>Programs with this token can no longer start scans.</p>
+		{:else if selected.kind === 'api_key'}
+			<p>Programs can no longer use this API key.</p>
 		{:else if selected.kind === 'app_password'}
 			<p>The app can no longer open your library.</p>
 		{:else}

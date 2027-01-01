@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -105,4 +106,16 @@ func writeDailyBackup(ctx context.Context, db *sql.DB, dataDir string, keep int,
 	}
 
 	return err
+}
+
+// databaseReadyError prints the readiness problem with the command name and returns 1.
+func databaseReadyError(w io.Writer, name string, err error) int {
+	message := `the database is not ready for this version. Start the server once with "almagest serve", then try again`
+
+	if errors.Is(err, store.ErrNewerDatabase) {
+		message = err.Error()
+	}
+
+	fmt.Fprintf(w, "%s: %s\n", name, message)
+	return 1
 }

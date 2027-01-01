@@ -118,3 +118,19 @@ func (s *Server) warnProxy(address netip.Addr) {
 	s.lastProxyWarn = time.Now()
 	s.options.Logger.Warn("a proxy is not in server.trusted_proxies", "address", address.String())
 }
+
+// isNear says whether the first account may be made from here. visitor gives the proxy itself when the proxy does not say who came. Then it could be
+// anybody on the internet, so that is not near.
+func (s *Server) isNear(r *http.Request) bool {
+	address := s.visitor(r)
+
+	return !s.trustedProxy(address) && nearAddress(address)
+}
+
+// nearAddress allows local networks and the shared IPv4 range used by VPNs such as Tailscale.
+func nearAddress(address netip.Addr) bool {
+	address = address.Unmap()
+
+	return address.IsLoopback() || address.IsPrivate() || address.IsLinkLocalUnicast() ||
+		netip.PrefixFrom(netip.AddrFrom4([4]byte{100, 64, 0, 0}), 10).Contains(address)
+}

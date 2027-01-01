@@ -33,14 +33,11 @@ Open <http://localhost:5200>, or `http://<address of the computer>:5200` from an
 
 ## Make your account
 
-The page asks for a code, so that no stranger can be faster than you. Only somebody who can run commands on your server gets one:
+Choose a user name and a password of at least 8 characters. The email is optional: Almagest sends no mail, and only you see it.
 
-```sh
-docker compose exec almagest /almagest setup
-```
-
-The code is valid for 1 hour and for one account. Lost it? Run the command again. Enter the code, and choose a user name and
-a password of at least 8 characters.
+The first account owns the server, so make it right after the first start. The page for it works only from your own network, from
+the computer itself and through a VPN such as Tailscale. Somebody on the internet cannot use it. Docker Desktop is an exception: it
+can show every visitor as an address at home. So make your account before you open the port to the internet.
 
 Then the page asks where your books are. It shows the folders below `/library`. Choose one, and Almagest reads the titles and
 covers while you watch.
@@ -101,7 +98,6 @@ Docker Desktop can show all visitors as one address. Then they share the 10 trie
 
 ```sh
 docker run -d --name almagest -p 5200:8080 -v almagest-data:/data -v /path/to/your/books:/library:ro ghcr.io/7dedsins/almagest:0.1
-docker exec almagest /almagest setup
 ```
 
 Without the part `-v almagest-data:/data`, the data goes away with the container.

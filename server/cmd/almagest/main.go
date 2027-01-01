@@ -51,9 +51,6 @@ func main() {
 	case "restore":
 		os.Exit(restoreCommand(os.Args[2:], os.Stdout, os.Stderr))
 
-	case "setup":
-		os.Exit(setupCommand(os.Args[2:], os.Stdout, os.Stderr))
-
 	case "reset-password":
 		os.Exit(resetCommand(os.Args[2:], os.Stdout, os.Stderr))
 
@@ -153,9 +150,8 @@ func serve() (err error) {
 		return err
 	}
 
-	// The log names the command and never shows a code. People copy their logs into questions on the internet.
 	if setupNeeded {
-		logger.Info("no account yet", "next", `run "almagest setup" to get a code. In Docker: docker compose exec almagest /almagest setup`)
+		logger.Info("no account yet: open the web page from your own network and make the first one")
 	}
 
 	hub := events.NewHub()
@@ -252,7 +248,6 @@ func usage() {
 	fmt.Fprintln(os.Stderr, scanUsage)
 	fmt.Fprintln(os.Stderr, backupUsage)
 	fmt.Fprintln(os.Stderr, restoreUsage)
-	fmt.Fprintln(os.Stderr, setupUsage)
 	fmt.Fprintln(os.Stderr, resetUsage)
 	fmt.Fprintf(os.Stderr, "usage: almagest healthcheck\n")
 	fmt.Fprintf(os.Stderr, "usage: almagest version\n")

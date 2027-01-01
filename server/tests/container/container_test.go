@@ -25,7 +25,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -171,20 +170,13 @@ func TestContainerScan(t *testing.T) {
 	}
 }
 
-// TestContainerSetup makes the first account in the strict container, with a code from "docker exec". The account survives a new start.
+// TestContainerSetup makes the first account in the strict container, The account survives a new start.
 func TestContainerSetup(t *testing.T) {
 	name := startServer(t, createVolume(t)+":/data", true)
 	baseURL := healthyURL(t, name)
-	printed := docker(t, t.Context(), "exec", name, "/almagest", "setup")
-	code := regexp.MustCompile(`[A-Z2-7]{5}(-[A-Z2-7]{5}){3}`).FindString(printed)
-
-	if code == "" {
-		t.Fatalf("setup printed %q, want a code", printed)
-	}
-
 	// A new password for each run. The body stays the same for both requests.
 	password := rand.Text()
-	body := fmt.Sprintf(`{"code":%q,"username":"anna","password":%q}`, code, password)
+	body := fmt.Sprintf(`{"username":"anna","email":"","password":%q}`, password)
 	client := &http.Client{Timeout: 30 * time.Second}
 	defer client.CloseIdleConnections()
 	post := func(baseURL string, want int) {
@@ -203,13 +195,14 @@ func TestContainerSetup(t *testing.T) {
 			t.Fatalf("setup = %s, want %d", resp.Status, want)
 		}
 	}
+
 	post(baseURL, http.StatusCreated)
 	docker(t, t.Context(), "restart", name)
 	// The port can change with a restart, so the address is asked again. 409 means that the account is still there.
 	post(healthyURL(t, name), http.StatusConflict)
 
-	if logs := docker(t, t.Context(), "logs", name); !strings.Contains(logs, "no account yet") || strings.Contains(logs, code) || strings.Contains(logs, password) {
-		t.Fatal("want the hint about the command in the log, and neither the code nor the password")
+	if logs := docker(t, t.Context(), "logs", name); !strings.Contains(logs, "no account yet") || strings.Contains(logs, password) {
+		t.Fatal("want the hint about the first account in the log, and not the password")
 	}
 }
 
@@ -293,6 +286,7 @@ func TestContainerNotices(t *testing.T) {
 
 		return string(body)
 	}
+
 	server := read("server.txt")
 
 	if len(info.Deps) < 5 || !strings.Contains(server, "\nThe Go standard library\n") {

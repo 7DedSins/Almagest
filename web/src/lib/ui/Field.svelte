@@ -17,7 +17,7 @@
 	}: {
 		label: string;
 		name: string;
-		type?: 'text' | 'password' | 'search';
+		type?: 'text' | 'password' | 'search' | 'email';
 		autocomplete: HTMLInputAttributes['autocomplete'];
 		hint?: string;
 		error?: string;

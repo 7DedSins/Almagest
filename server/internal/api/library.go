@@ -16,7 +16,7 @@ type sourceJSON struct {
 	Detail         *string    `json:"detail,omitempty"`
 }
 
-// describeSources says how each storage is. The path and the reason of a problem name folders, so only the owner sees them. A nil pointer is left out of the JSON.
+// describeSources says how each storage is. The path and the reason of a problem name folders, so only a sign-in with Owner access sees them. A nil pointer is left out of the JSON.
 func describeSources(r *http.Request, sources []store.Source) []sourceJSON {
 	items := make([]sourceJSON, 0, len(sources))
 	owner := callerOf(r).may(Owner)

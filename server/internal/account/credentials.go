@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"time"
 
 	"github.com/7DedSins/Almagest/server/internal/store"
 )
@@ -100,7 +101,7 @@ func (s *Service) Use(ctx context.Context, secret string) (store.User, store.Cre
 	return s.accounts.UseCredential(ctx, hashText(secret), s.now())
 }
 
-// Credentials gives the devices of one user that are signed in, the newest first.
+// Credentials gives working sign-ins and expired API keys of one user.
 func (s *Service) Credentials(ctx context.Context, userID string) ([]store.Credential, error) {
 	return s.accounts.Credentials(ctx, userID, s.now())
 }
@@ -150,7 +151,7 @@ func (s *Service) ChangePassword(ctx context.Context, user store.User, keepID, o
 
 // ResetPassword gives the owner a new random password and ends all sign-ins of the owner. Without an owner the error is store.ErrNotFound.
 func (s *Service) ResetPassword(ctx context.Context) (username, password string, err error) {
-	// A password in the form of a setup code, "K7QMX-2RVTA-PLN4C-WZ3HD", is easy to copy by hand.
+	// A password like "K7QMX-2RVTA-PLN4C-WZ3HD" is easy to copy by hand.
 	password = newCode()
 	hash, err := HashPassword(ctx, password)
 
@@ -165,4 +166,39 @@ func (s *Service) ResetPassword(ctx context.Context) (username, password string,
 	}
 
 	return username, password, nil
+}
+
+// NewAPIKey saves a scoped app token and gives its secret once.
+func (s *Service) NewAPIKey(ctx context.Context, user store.User, label, scopes string, days int) (string, store.Credential, error) {
+	if !store.ValidName(label) {
+		return "", store.Credential{}, ErrLabel
+	}
+
+	_, hash, err := s.accounts.UserByName(ctx, user.Username)
+
+	if err != nil {
+		return "", store.Credential{}, err
+	}
+
+	c := store.Credential{UserID: user.ID, Kind: store.KindAppToken, Label: label, Scopes: scopes, CreatedAt: s.now()}
+
+	if days != 0 {
+		c.ExpiresAt = c.CreatedAt.Add(time.Duration(days) * 24 * time.Hour)
+	}
+
+	secret := "alm_key_" + rand.Text()
+	c, err = s.accounts.AddCredential(ctx, c, hashText(secret), hash)
+
+	return secret, c, err
+}
+
+func (s *Service) RenewAPIKey(ctx context.Context, userID, id string) (string, store.Credential, error) {
+	secret := "alm_key_" + rand.Text()
+	c, err := s.accounts.RenewAPIKey(ctx, userID, id, hashText(secret), s.now())
+
+	return secret, c, err
+}
+
+func (s *Service) SecurityCounts(ctx context.Context) (signIns, apiKeys, apiKeysWithoutEnd int, err error) {
+	return s.accounts.SecurityCounts(ctx, s.now())
 }

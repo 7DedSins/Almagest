@@ -32,10 +32,10 @@ mkdir almagest
 cd almagest
 curl -fLO https://github.com/7DedSins/Almagest/releases/latest/download/compose.yaml
 docker compose up -d
-docker compose exec almagest /almagest setup
 ```
 
-The last command prints a code. Open <http://localhost:5200>, enter the code and make your account.
+Open <http://localhost:5200> and make your account. Do this before you let anybody else reach the server:
+the first visitor from your own network becomes its owner.
 
 Your books come next: in `compose.yaml`, remove the `#` before the line for your books, put in the path to them, and run
 `docker compose up -d` again. Then choose the folder in the page.

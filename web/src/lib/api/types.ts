@@ -95,9 +95,10 @@ export type Credential = {
 	createdAt: string;
 	expiresAt: string | null;
 	id: string;
-	kind: 'session' | 'app_token' | 'scan_token' | 'app_password';
+	kind: 'session' | 'app_token' | 'scan_token' | 'app_password' | 'api_key';
 	label: string;
 	lastUsedAt: string | null;
+	rights: Array<'look' | 'read' | 'scan'>;
 };
 
 export type CredentialItem = {
@@ -105,9 +106,10 @@ export type CredentialItem = {
 	current: boolean;
 	expiresAt: string | null;
 	id: string;
-	kind: 'session' | 'app_token' | 'scan_token' | 'app_password';
+	kind: 'session' | 'app_token' | 'scan_token' | 'app_password' | 'api_key';
 	label: string;
 	lastUsedAt: string | null;
+	rights: Array<'look' | 'read' | 'scan'>;
 };
 
 export type Credit = {
@@ -194,7 +196,7 @@ export type Problem = {
 	detail: string;
 	status: number;
 	title: string;
-	type: 'urn:almagest:problem:bad-query' | 'urn:almagest:problem:bad-cursor' | 'urn:almagest:problem:bad-request' | 'urn:almagest:problem:bad-series' | 'urn:almagest:problem:setup-needed' | 'urn:almagest:problem:sign-in-needed' | 'urn:almagest:problem:wrong-code' | 'urn:almagest:problem:proxy-not-trusted' | 'urn:almagest:problem:method-not-allowed' | 'urn:almagest:problem:setup-done' | 'urn:almagest:problem:too-large' | 'urn:almagest:problem:not-json' | 'urn:almagest:problem:bad-username' | 'urn:almagest:problem:username-used' | 'urn:almagest:problem:not-blocked' | 'urn:almagest:problem:not-a-reader' | 'urn:almagest:problem:bad-password' | 'urn:almagest:problem:csrf-needed' | 'urn:almagest:problem:not-allowed' | 'urn:almagest:problem:wrong-password' | 'urn:almagest:problem:too-many-tries' | 'urn:almagest:problem:not-found' | 'urn:almagest:problem:bad-label' | 'urn:almagest:problem:bad-kind' | 'urn:almagest:problem:bad-name' | 'urn:almagest:problem:folder-place' | 'urn:almagest:problem:folder-missing' | 'urn:almagest:problem:folder-used' | 'urn:almagest:problem:from-file' | 'urn:almagest:problem:storage-off' | 'urn:almagest:problem:too-many-lines' | 'urn:almagest:problem:internal' | 'urn:almagest:problem:bad-accept' | 'urn:almagest:problem:scan-running' | 'urn:almagest:problem:scan-not-running' | 'urn:almagest:problem:no-space' | 'urn:almagest:problem:file-changed' | 'urn:almagest:problem:file-missing' | 'urn:almagest:problem:newer-place' | 'urn:almagest:problem:bad-place';
+	type: 'urn:almagest:problem:bad-query' | 'urn:almagest:problem:bad-cursor' | 'urn:almagest:problem:bad-request' | 'urn:almagest:problem:bad-series' | 'urn:almagest:problem:setup-needed' | 'urn:almagest:problem:sign-in-needed' | 'urn:almagest:problem:setup-not-near' | 'urn:almagest:problem:proxy-not-trusted' | 'urn:almagest:problem:method-not-allowed' | 'urn:almagest:problem:setup-done' | 'urn:almagest:problem:too-large' | 'urn:almagest:problem:not-json' | 'urn:almagest:problem:bad-username' | 'urn:almagest:problem:bad-email' | 'urn:almagest:problem:bad-rights' | 'urn:almagest:problem:bad-expiry' | 'urn:almagest:problem:username-used' | 'urn:almagest:problem:not-blocked' | 'urn:almagest:problem:not-a-reader' | 'urn:almagest:problem:bad-password' | 'urn:almagest:problem:csrf-needed' | 'urn:almagest:problem:not-allowed' | 'urn:almagest:problem:wrong-password' | 'urn:almagest:problem:too-many-tries' | 'urn:almagest:problem:not-found' | 'urn:almagest:problem:bad-label' | 'urn:almagest:problem:bad-kind' | 'urn:almagest:problem:bad-name' | 'urn:almagest:problem:folder-place' | 'urn:almagest:problem:folder-missing' | 'urn:almagest:problem:folder-used' | 'urn:almagest:problem:from-file' | 'urn:almagest:problem:storage-off' | 'urn:almagest:problem:too-many-lines' | 'urn:almagest:problem:internal' | 'urn:almagest:problem:bad-accept' | 'urn:almagest:problem:scan-running' | 'urn:almagest:problem:scan-not-running' | 'urn:almagest:problem:no-space' | 'urn:almagest:problem:file-changed' | 'urn:almagest:problem:file-missing' | 'urn:almagest:problem:newer-place' | 'urn:almagest:problem:bad-place';
 };
 
 export type ScanRun = {
@@ -224,7 +226,13 @@ export type Series = {
 };
 
 export type ServerInfo = {
+	apiKeys: number;
+	apiKeysWithoutEnd: number;
 	commit: string;
+	https: boolean;
+	refusedSignIns: number;
+	signIns: number;
+	trustedProxies: number;
 	version: string;
 };
 
@@ -268,6 +276,7 @@ export type TokenSignIn = {
 };
 
 export type User = {
+	email: string;
 	id: string;
 	role: 'owner' | 'reader';
 	username: string;
@@ -278,6 +287,7 @@ export const addresses = {
 	logIn: 'POST /api/v1/auth/login',
 	logOut: 'POST /api/v1/auth/logout',
 	getCurrentSignIn: 'GET /api/v1/auth/me',
+	changeEmail: 'PATCH /api/v1/auth/me',
 	changePassword: 'POST /api/v1/auth/password',
 	setUpOwner: 'POST /api/v1/auth/setup',
 	getAppToken: 'POST /api/v1/auth/token',
@@ -290,6 +300,7 @@ export const addresses = {
 	listCredentials: 'GET /api/v1/credentials',
 	createCredential: 'POST /api/v1/credentials',
 	deleteCredential: 'DELETE /api/v1/credentials/{id}',
+	renewCredential: 'POST /api/v1/credentials/{id}/renew',
 	getProgress: 'GET /api/v1/editions/{id}/progress',
 	saveProgress: 'PUT /api/v1/editions/{id}/progress',
 	getCopy: 'GET /api/v1/files/{id}/copy',
@@ -320,12 +331,15 @@ export type Operations = {
 	logIn: { body: SignInRequest; answer: SignIn };
 	logOut: { answer: undefined };
 	getCurrentSignIn: { answer: SignIn };
+	changeEmail: { body: {
+		email: string;
+	}; answer: SignIn };
 	changePassword: { body: {
 		newPassword: string;
 		oldPassword: string;
 	}; answer: undefined };
 	setUpOwner: { body: {
-		code: string;
+		email?: string;
 		password: string;
 		username: string;
 	}; answer: User };
@@ -349,10 +363,13 @@ export type Operations = {
 		items: Array<CredentialItem>;
 	} };
 	createCredential: { body: {
-		kind: 'scan_token' | 'app_password';
+		expiresInDays?:  | null;
+		kind: 'scan_token' | 'app_password' | 'api_key';
 		label: string;
+		rights?: Array<'look' | 'read' | 'scan'>;
 	}; answer: CreatedCredential };
 	deleteCredential: { path: { id: string }; answer: undefined };
+	renewCredential: { path: { id: string }; answer: CreatedCredential };
 	getProgress: { path: { id: string }; answer: Place };
 	saveProgress: { path: { id: string }; body: {
 		baseVersion: number;

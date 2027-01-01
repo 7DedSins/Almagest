@@ -10,7 +10,9 @@ import (
 )
 
 type accountJSON struct {
-	userJSON
+	ID        string    `json:"id"`
+	Username  string    `json:"username"`
+	Role      string    `json:"role"`
 	CreatedAt time.Time `json:"createdAt"`
 	Blocked   bool      `json:"blocked"`
 }
@@ -21,7 +23,7 @@ type newAccountJSON struct {
 }
 
 func describeAccount(user store.Account) accountJSON {
-	return accountJSON{userJSON: describeUser(user.User), CreatedAt: user.CreatedAt, Blocked: user.Blocked}
+	return accountJSON{ID: user.ID, Username: user.Username, Role: user.Role, CreatedAt: user.CreatedAt, Blocked: user.Blocked}
 }
 
 // listUsers is GET /api/v1/users.

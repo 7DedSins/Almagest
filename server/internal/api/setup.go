@@ -16,7 +16,7 @@ import (
 // maxJSON is 16,384 bytes, far more than any request in the API needs.
 const maxJSON = 16 * 1024
 
-// setup is POST /api/v1/auth/setup. It makes the owner account with a code from the command "almagest setup".
+// setup is POST /api/v1/auth/setup. It makes the owner account from a near address.
 func (s *Server) setup(w http.ResponseWriter, r *http.Request) {
 	needed, err := s.options.Accounts.SetupNeeded(r.Context())
 
@@ -30,17 +30,37 @@ func (s *Server) setup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if !s.isNear(r) {
+		writeProblem(w, setupNotNear)
+		return
+	}
+
 	var body struct {
-		Code     string `json:"code"`
-		Username string `json:"username"`
-		Password string `json:"password"`
+		Email    json.RawMessage `json:"email"`
+		Username string          `json:"username"`
+		Password string          `json:"password"`
 	}
 
 	if !readJSON(w, r, &body) {
 		return
 	}
 
-	user, err := s.options.Accounts.CreateOwner(r.Context(), body.Code, body.Username, body.Password)
+	var email *string
+
+	if body.Email != nil {
+		if err := json.Unmarshal(body.Email, &email); err != nil || email == nil {
+			writeProblem(w, badEmail)
+			return
+		}
+	}
+
+	address := ""
+
+	if email != nil {
+		address = *email
+	}
+
+	user, err := s.options.Accounts.CreateOwner(r.Context(), body.Username, address, body.Password)
 
 	switch {
 	case err == nil:
@@ -50,8 +70,8 @@ func (s *Server) setup(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, store.ErrOwnerExists):
 		// Somebody else was faster in the last second.
 		writeProblem(w, setupDone)
-	case errors.Is(err, store.ErrNoSetupCode):
-		writeProblem(w, wrongCode)
+	case errors.Is(err, account.ErrEmail):
+		writeProblem(w, badEmail)
 	case errors.Is(err, account.ErrUsername):
 		writeProblem(w, badUsername)
 	case errors.Is(err, account.ErrPassword):

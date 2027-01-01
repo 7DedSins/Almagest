@@ -25,7 +25,7 @@ download them. Books cannot be read in the browser yet.
   changes nothing and says how to go back: `almagest restore` with the copy from before the upgrade.
 - Settings show which version runs, and the licences of everything inside Almagest.
 - A script for cloud drives: `scripts/refresh-then-scan.sh` makes new uploads show up and starts a scan.
-- The web page leads you through the first start: the code from `almagest setup`, your account, the folder
+- The web page leads you through the first start: your account, then the folder
   with your books, and the first scan while you watch. It works on a phone, on a tablet, with the keyboard
   only, and with large text.
 - Your library with covers. A series is one card with the number of its books, and a book without a series has
@@ -61,10 +61,10 @@ download them. Books cannot be read in the browser yet.
 - Covers come from inside EPUB files, or from a picture such as `cover.jpg` in the folder of the
   book. Small copies are saved in `/data/derived`.
 - A renamed or moved ebook keeps its book, with your place in it. A renamed folder does too.
-- Your account: `almagest setup` prints a code, and with it you choose your user name and password. The
-  password is saved as an Argon2id hash.
-- Browsers and apps can sign in, and you can end each device. A scan token lets a program start scans and
-  do nothing else. After 10 wrong passwords in 15 minutes, an address has to wait.
+- Your account: you choose a user name and a password on the first visit, without a command. That page works
+  only from your own network or a VPN. The password is saved as an Argon2id hash.
+- Browsers and apps can sign in, and you can end each device. An API key lets a program look, read or
+  start scans, with an end if you want one. After 10 wrong passwords in 15 minutes, an address has to wait.
 - `almagest reset-password` gives you a new password when you forgot yours.
 - Apps can ask for your libraries, books, authors, series and covers, and search in them. Every list says
   whether its storage can be reached, so a drive that is off never looks like an empty shelf.

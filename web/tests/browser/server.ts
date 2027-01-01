@@ -96,17 +96,6 @@ export class Almagest {
 		cpSync(this.library(from), this.library(to), { recursive: true });
 	}
 
-	// setupCode runs the command that an owner runs, and gives for example "K7QMX-2RVTA-PLN4C-WZ3HD".
-	setupCode(): string {
-		const code = this.#run(program, ['setup']).match(/[A-Z2-7]{5}(-[A-Z2-7]{5}){3}/)?.[0];
-
-		if (!code) {
-			throw new Error('"almagest setup" printed no code');
-		}
-
-		return code;
-	}
-
 	#run(path: string, args: string[]): string {
 		const { status, stdout, stderr } = spawnSync(path, args, { env: this.#environment(), encoding: 'utf8' });
 
@@ -141,7 +130,7 @@ export class Almagest {
 
 	// ready makes the owner account, a library for each folder, and scans them. It is what first-start.spec.ts does by hand.
 	async ready(...folders: string[]): Promise<string> {
-		await this.ask('POST', '/auth/setup', { code: this.setupCode(), ...this.owner });
+		await this.ask('POST', '/auth/setup', { ...this.owner, email: '' });
 		const token = await this.token();
 
 		for (const name of folders) {

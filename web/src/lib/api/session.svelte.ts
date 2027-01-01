@@ -99,9 +99,9 @@ class Session {
 		this.#mark(false);
 	}
 
-	async setUp(code: string, username: string, password: string): Promise<void> {
+	async setUp(username: string, email: string, password: string): Promise<void> {
 		try {
-			await ask('setUpOwner', { body: { code, username, password } });
+			await ask('setUpOwner', { body: { username, email, password } });
 		} catch (error) {
 			if (error instanceof Problem && error.kind === 'setup-done') {
 				this.#forget('signed-out');
@@ -113,7 +113,7 @@ class Session {
 		try {
 			await this.signIn(username, password);
 		} catch (error) {
-			// The account exists now, so the person can try again without the code.
+			// The account exists now, so the person can try signing in again.
 			this.#forget('signed-out');
 			throw error;
 		}

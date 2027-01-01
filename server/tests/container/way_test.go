@@ -11,7 +11,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -77,13 +76,13 @@ func TestContainerWholeWay(t *testing.T) {
 
 	name := startServer(t, createVolume(t)+":/data", true, "--volume", books+":/library:ro")
 	a := &app{address: healthyURL(t, name)}
-	code := regexp.MustCompile(`[A-Z2-7]{5}(-[A-Z2-7]{5}){3}`).FindString(docker(t, t.Context(), "exec", name, "/almagest", "setup"))
 	password := rand.Text()
-	a.ask(t, "POST", "/api/v1/auth/setup", map[string]string{"code": code, "username": "Owner-of-this", "password": password}, 201, nil)
+	a.ask(t, "POST", "/api/v1/auth/setup", map[string]string{"username": "Owner-of-this", "password": password}, 201, nil)
 	var signIn struct {
 		Token      string
 		Credential struct{ ID string }
 	}
+
 	a.ask(t, "POST", "/api/v1/auth/token", map[string]string{"username": "owner-of-this", "password": password, "label": "My phone"}, 201, &signIn)
 	a.token = signIn.Token
 
@@ -112,6 +111,7 @@ func TestContainerWholeWay(t *testing.T) {
 			Cover struct{ Key string }
 		}
 	}
+
 	a.ask(t, "POST", "/api/v1/search", map[string]string{"text": search}, 200, &found)
 
 	if len(found.Books) != 1 || found.Books[0].Title != "Dune" || found.Books[0].Cover.Key == "" {
@@ -151,7 +151,7 @@ func TestContainerWholeWay(t *testing.T) {
 
 	logs := strings.ToLower(docker(t, t.Context(), "logs", name))
 
-	for what, secret := range map[string]string{"code": code, "password": password, "token": a.token, "search": search, "user name": "owner-of-this", "device": "my phone", "library": "my novels"} {
+	for what, secret := range map[string]string{"password": password, "token": a.token, "search": search, "user name": "owner-of-this", "device": "my phone", "library": "my novels"} {
 		if strings.Contains(logs, strings.ToLower(secret)) {
 			t.Errorf("the log has the %s", what)
 		}
@@ -197,15 +197,15 @@ func TestContainerBackupAndRestore(t *testing.T) {
 	volume := createVolume(t)
 	name := startServer(t, volume+":/data", true)
 	a := &app{address: healthyURL(t, name)}
-	code := regexp.MustCompile(`[A-Z2-7]{5}(-[A-Z2-7]{5}){3}`).FindString(docker(t, t.Context(), "exec", name, "/almagest", "setup"))
 	password := rand.Text()
-	a.ask(t, "POST", "/api/v1/auth/setup", map[string]string{"code": code, "username": "owner", "password": password}, 201, nil)
+	a.ask(t, "POST", "/api/v1/auth/setup", map[string]string{"username": "owner", "password": password}, 201, nil)
 	signIn := func() string {
 		var answer struct{ Token string }
 		a.ask(t, "POST", "/api/v1/auth/token", map[string]string{"username": "owner", "password": password, "label": "phone"}, 201, &answer)
 
 		return answer.Token
 	}
+
 	a.token = signIn()
 	// The command prints the path of the backup, for example /data/backups/almagest-20270101T020000.000Z.db.
 	backup := docker(t, t.Context(), "exec", name, "/almagest", "backup")

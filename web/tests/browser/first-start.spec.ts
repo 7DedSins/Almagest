@@ -7,17 +7,16 @@ test('a new owner gets to the books with the keyboard only', async ({ page, serv
 	const press = (...keys: string[]) => keys.reduce((before, key) => before.then(() => page.keyboard.press(key)), Promise.resolve());
 	const focused = page.locator(':focus');
 
-	// Somebody opens an address inside the app before there is an account. The page asks for the code, and the address stays.
+	// Somebody opens an address inside the app before there is an account. The page asks for the first account, and the address stays.
 	await page.goto('/settings');
 	await expect(page.getByRole('heading', { name: 'Welcome' })).toBeVisible();
-	await expect(page.getByText('docker compose exec almagest /almagest setup')).toBeVisible();
 	expect(await checkAccess(page)).toEqual([]);
 
 	await test.step('mistakes are shown at their field', async () => {
-		await page.getByLabel('Code').focus();
-		await page.keyboard.type('WRONG-WRONG-WRONG-WRONG');
+		await page.getByLabel('User name').focus();
+		await page.keyboard.type('not a name');
 		await press('Tab');
-		await page.keyboard.type(server.owner.username);
+		await expect(focused).toHaveAccessibleName('Email');
 		await press('Tab');
 		await page.keyboard.type(server.owner.password);
 		// The first Tab stops at the button that shows the password.
@@ -31,13 +30,13 @@ test('a new owner gets to the books with the keyboard only', async ({ page, serv
 		await press('ControlOrMeta+a');
 		await page.keyboard.type(server.owner.password);
 		await press('Enter');
-		await expect(page.getByText('This code is wrong')).toBeVisible();
-		await expect(focused).toHaveAccessibleName('Code');
+		await expect(page.getByText('A user name can have letters from a to z')).toBeVisible();
+		await expect(focused).toHaveAccessibleName('User name');
 	});
 
-	await test.step('the right code makes the account and signs in', async () => {
+	await test.step('a good name makes the account and signs in, without an email', async () => {
 		await press('ControlOrMeta+a');
-		await page.keyboard.type(server.setupCode());
+		await page.keyboard.type(server.owner.username);
 		await press('Enter');
 		await expect(page).toHaveTitle('Settings - Almagest');
 		expect(new URL(page.url()).pathname + new URL(page.url()).search).toBe('/settings');

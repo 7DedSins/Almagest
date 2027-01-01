@@ -36,7 +36,15 @@ const (
 	Scan
 	// AppPassword is for e-reader apps that use HTTP Basic.
 	AppPassword
+	// Look lets an API key browse the library.
+	Look
+	// Read lets an API key open books and save reading state.
+	Read
 )
+
+func (a Access) open() bool {
+	return a >= Public && a <= Read
+}
 
 // Route is one line in the table of addresses, for example POST /api/v1/auth/setup.
 type Route struct {
@@ -102,44 +110,46 @@ func (s *Server) Routes() []Route {
 		{"POST", "/api/v1/auth/login", Public, s.login},
 		{"POST", "/api/v1/auth/token", Public, s.newToken},
 		{"POST", "/api/v1/auth/logout", SignedIn, s.logout},
-		{"GET", "/api/v1/auth/me", SignedIn, s.me},
+		{"GET", "/api/v1/auth/me", Look, s.me},
+		{"PATCH", "/api/v1/auth/me", SignedIn, s.changeEmail},
 		{"POST", "/api/v1/auth/password", SignedIn, s.changePassword},
 		{"GET", "/api/v1/credentials", SignedIn, s.listCredentials},
 		{"POST", "/api/v1/credentials", SignedIn, s.createCredential},
 		{"DELETE", "/api/v1/credentials/{id}", SignedIn, s.deleteCredential},
-		{"GET", "/api/v1/server", Owner, serverInfo},
+		{"POST", "/api/v1/credentials/{id}/renew", SignedIn, s.renewCredential},
+		{"GET", "/api/v1/server", Owner, s.serverInfo},
 		{"GET", "/api/v1/users", Owner, s.listUsers},
 		{"POST", "/api/v1/users", Owner, s.addReader},
 		{"PATCH", "/api/v1/users/{id}", Owner, s.editReader},
 		{"POST", "/api/v1/users/{id}/password", Owner, s.newReaderPassword},
 		{"DELETE", "/api/v1/users/{id}", Owner, s.deleteReader},
-		{"GET", "/api/v1/home", SignedIn, s.home},
-		{"GET", "/api/v1/libraries", SignedIn, s.libraries},
-		{"GET", "/api/v1/libraries/{id}", SignedIn, s.library},
+		{"GET", "/api/v1/home", Read, s.home},
+		{"GET", "/api/v1/libraries", Look, s.libraries},
+		{"GET", "/api/v1/libraries/{id}", Look, s.library},
 		{"POST", "/api/v1/folders", Owner, s.folders},
 		{"POST", "/api/v1/libraries", Owner, s.addLibrary},
 		{"PATCH", "/api/v1/libraries/{id}", Owner, s.renameLibrary},
 		{"DELETE", "/api/v1/libraries/{id}", Owner, s.removeLibrary},
 		{"POST", "/api/v1/scans", Scan, s.startScan},
 		{"GET", "/api/v1/scans", Owner, s.scans},
-		{"GET", "/api/v1/events", SignedIn, s.eventLine},
+		{"GET", "/api/v1/events", Look, s.eventLine},
 		{"DELETE", "/api/v1/scans/running", Owner, s.stopScan},
-		{"GET", "/api/v1/books", SignedIn, s.books},
-		{"GET", "/api/v1/shelf", SignedIn, s.shelf},
-		{"GET", "/api/v1/books/{id}", SignedIn, s.book},
+		{"GET", "/api/v1/books", Look, s.books},
+		{"GET", "/api/v1/shelf", Look, s.shelf},
+		{"GET", "/api/v1/books/{id}", Look, s.book},
 		{"PATCH", "/api/v1/books/{id}", Owner, s.editBook},
-		{"GET", "/api/v1/books/{id}/state", SignedIn, s.getBookState},
-		{"PUT", "/api/v1/books/{id}/state", SignedIn, s.saveBookState},
-		{"GET", "/api/v1/editions/{id}/progress", SignedIn, s.getProgress},
-		{"PUT", "/api/v1/editions/{id}/progress", SignedIn, s.saveProgress},
-		{"GET", "/api/v1/files/{id}/copy", SignedIn, s.getCopy},
-		{"POST", "/api/v1/files/{id}/copy", SignedIn, s.startCopy},
-		{"GET", "/api/v1/files/{id}/download", SignedIn, s.download},
-		{"GET", "/api/v1/authors", SignedIn, s.groups((*store.Catalog).Authors)},
-		{"GET", "/api/v1/series", SignedIn, s.groups((*store.Catalog).SeriesList)},
-		{"POST", "/api/v1/search", SignedIn, s.search},
-		{"GET", "/api/v1/covers/{key}/{file}", SignedIn, s.cover},
-		{"GET", "/api/v1/openapi.yaml", SignedIn, s.openapi},
+		{"GET", "/api/v1/books/{id}/state", Read, s.getBookState},
+		{"PUT", "/api/v1/books/{id}/state", Read, s.saveBookState},
+		{"GET", "/api/v1/editions/{id}/progress", Read, s.getProgress},
+		{"PUT", "/api/v1/editions/{id}/progress", Read, s.saveProgress},
+		{"GET", "/api/v1/files/{id}/copy", Read, s.getCopy},
+		{"POST", "/api/v1/files/{id}/copy", Read, s.startCopy},
+		{"GET", "/api/v1/files/{id}/download", Read, s.download},
+		{"GET", "/api/v1/authors", Look, s.groups((*store.Catalog).Authors)},
+		{"GET", "/api/v1/series", Look, s.groups((*store.Catalog).SeriesList)},
+		{"POST", "/api/v1/search", Look, s.search},
+		{"GET", "/api/v1/covers/{key}/{file}", Look, s.cover},
+		{"GET", "/api/v1/openapi.yaml", Look, s.openapi},
 		{"GET", opdsRoot + "catalog", AppPassword, s.opdsCatalog},
 		{"GET", opdsRoot + "new", AppPassword, s.opdsBooks("new")},
 		{"GET", opdsRoot + "letters", AppPassword, s.opdsLetters},
@@ -155,15 +165,29 @@ func (s *Server) Routes() []Route {
 	}
 }
 
-// serverInfo returns the build version and commit, for example "0.1.0" and "45c37de".
-func serverInfo(w http.ResponseWriter, r *http.Request) {
+// serverInfo returns the build version and current security counts.
+func (s *Server) serverInfo(w http.ResponseWriter, r *http.Request) {
 	if _, ok := readQuery(w, r); !ok {
 		return
 	}
 
-	writeJSON(w, http.StatusOK, "application/json", map[string]string{
-		"version": version.Version,
-		"commit":  version.Commit,
+	signIns, apiKeys, apiKeysWithoutEnd, err := s.options.Accounts.SecurityCounts(r.Context())
+
+	if err != nil {
+		s.fail(w, r, "security counts failed", err)
+		return
+	}
+
+	now := s.options.Now()
+	writeJSON(w, http.StatusOK, "application/json", map[string]any{
+		"version":           version.Version,
+		"commit":            version.Commit,
+		"https":             s.isHTTPS(r),
+		"trustedProxies":    len(s.options.TrustedProxies),
+		"signIns":           signIns,
+		"apiKeys":           apiKeys,
+		"apiKeysWithoutEnd": apiKeysWithoutEnd,
+		"refusedSignIns":    s.limiter.wrongTries(now) + s.appPasswordLimiter.wrongTries(now),
 	})
 }
 
@@ -194,7 +218,7 @@ func (s *Server) HandlerFor(routes []Route) http.Handler {
 		}
 
 		// A line that is closed for everybody must not show up in the Allow header.
-		if route.Access < Public || route.Access > AppPassword {
+		if !route.Access.open() {
 			continue
 		}
 

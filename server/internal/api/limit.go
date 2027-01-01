@@ -173,3 +173,18 @@ func (s *Server) countWrongAppPassword(r *http.Request, username string) {
 	current(l.addresses, address, now).count++
 	current(l.accounts, name, now).count++
 }
+
+// wrongTries uses the address counts. Each try also counts against an account, so summing both would count it twice.
+func (l *limiter) wrongTries(now time.Time) int {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	total := 0
+
+	for _, t := range l.addresses {
+		if now.Before(t.until) {
+			total += t.count
+		}
+	}
+
+	return total
+}

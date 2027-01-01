@@ -9,6 +9,10 @@ info:
     token in the safe place of the phone, never the password. Send it with every request: "Authorization: Bearer alm_app_...".
     It works until somebody ends it. After a 401, ask the person to sign in again.
 
+    **API keys.** Send a key as "Authorization: Bearer alm_key_...". The look right lets a key browse the library,
+    see covers and search. The read right includes look and lets a key open books and save reading progress and state.
+    The scan right lets an owner give a key permission to start scans.
+
     **Sign in as a web page.** POST /api/v1/auth/login sets a cookie that scripts cannot read. Every request but GET and HEAD
     then also needs the header X-Almagest-CSRF with any value.
 
@@ -66,6 +70,7 @@ paths:
     post:
       operationId: setUpOwner
       summary: Make the first account
+      description: Open Almagest from your own network to make the first account.
       tags: [Sign-in]
       x-almagest-access: Public
       security: []
@@ -75,11 +80,12 @@ paths:
           application/json:
             schema:
               type: object
-              required: [code, username, password]
+              required: [username, password]
               properties:
-                code: {type: string}
                 username: {type: string}
+                email: {type: string, description: Almagest never sends mail.}
                 password: {type: string}
+            example: {username: reader, email: reader@example.com, password: example-password}
       responses:
         "201":
           description: The owner account was made.
@@ -138,8 +144,8 @@ paths:
               schema: {$ref: '#/components/schemas/TokenSignIn'}
               example:
                 token: alm_app_EXAMPLE
-                user: {id: usr_demo, username: reader, role: owner}
-                credential: {id: cred_demo, kind: app_token, label: tablet, createdAt: "2026-01-02T03:04:05Z", lastUsedAt: null, expiresAt: null}
+                user: {id: usr_demo, username: reader, email: '', role: owner}
+                credential: {id: cred_demo, kind: app_token, rights: [], label: tablet, createdAt: "2026-01-02T03:04:05Z", lastUsedAt: null, expiresAt: null}
         "400": {$ref: '#/components/responses/BadRequest'}
         "403": {$ref: '#/components/responses/SignInRefused'}
         "413": {$ref: '#/components/responses/TooLarge'}
@@ -163,7 +169,7 @@ paths:
       operationId: getCurrentSignIn
       summary: Get the current account and sign-in
       tags: [Sign-in]
-      x-almagest-access: SignedIn
+      x-almagest-access: Look
       responses:
         "200":
           description: Current account and credential.
@@ -172,6 +178,35 @@ paths:
               schema: {$ref: '#/components/schemas/SignIn'}
         "401": {$ref: '#/components/responses/Unauthorized'}
         "403": {$ref: '#/components/responses/Refused'}
+        "500": {$ref: '#/components/responses/Internal'}
+    patch:
+      operationId: changeEmail
+      summary: Change the email address of the current account
+      tags: [Sign-in]
+      x-almagest-access: SignedIn
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email]
+              properties:
+                email: {type: string, description: An empty string clears the address.}
+            example: {email: reader@example.com}
+      responses:
+        "200":
+          description: Current account and credential.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SignIn'}
+        "400": {$ref: '#/components/responses/BadRequest'}
+        "401": {$ref: '#/components/responses/Unauthorized'}
+        "403": {$ref: '#/components/responses/Refused'}
+        "404": {$ref: '#/components/responses/NotFound'}
+        "413": {$ref: '#/components/responses/TooLarge'}
+        "415": {$ref: '#/components/responses/NotJSON'}
+        "422": {$ref: '#/components/responses/Unprocessable'}
         "500": {$ref: '#/components/responses/Internal'}
   /api/v1/auth/password:
     post:
@@ -207,7 +242,7 @@ paths:
       x-almagest-access: SignedIn
       responses:
         "200":
-          description: Credentials belonging to the current account.
+          description: Credentials belonging to the current account, including expired API keys.
           content:
             application/json:
               schema:
@@ -222,11 +257,12 @@ paths:
         "500": {$ref: '#/components/responses/Internal'}
     post:
       operationId: createCredential
-      summary: Make a scan token or an app password
+      summary: Make a scan token, app password or API key
       description: |-
         A scan token starts scans and nothing else. Only the owner can make one. An app password is for e-reader apps: it opens the
         OPDS catalog below /opds and nothing else, and every account can make its own. It is 16 letters and numbers in four groups.
         The dashes and capitals do not matter when it is typed.
+        An API key needs at least one right. Only an owner can give the scan right. Leave rights and expiry out for other kinds.
       tags: [Sign-in]
       x-almagest-access: SignedIn
       requestBody:
@@ -237,14 +273,23 @@ paths:
               type: object
               required: [kind, label]
               properties:
-                kind: {type: string, enum: [scan_token, app_password]}
+                kind: {type: string, enum: [scan_token, app_password, api_key]}
                 label: {type: string}
+                rights:
+                  type: array
+                  minItems: 1
+                  items: {type: string, enum: [look, read, scan]}
+                expiresInDays: {type: integer, nullable: true, enum: [30, 90, 365, null], description: Omit or send null for no end.}
+            example: {kind: api_key, label: My reader, rights: [read], expiresInDays: 30}
       responses:
         "201":
           description: The secret is shown only in this answer.
           content:
             application/json:
               schema: {$ref: '#/components/schemas/CreatedCredential'}
+              example:
+                token: alm_key_EXAMPLE
+                credential: {id: cred_demo, kind: api_key, label: My reader, rights: [read], createdAt: "2026-01-02T03:04:05Z", lastUsedAt: null, expiresAt: "2026-02-01T03:04:05Z"}
         "400": {$ref: '#/components/responses/BadRequest'}
         "401": {$ref: '#/components/responses/Unauthorized'}
         "403": {$ref: '#/components/responses/Refused'}
@@ -269,15 +314,40 @@ paths:
         "403": {$ref: '#/components/responses/Refused'}
         "404": {$ref: '#/components/responses/NotFound'}
         "500": {$ref: '#/components/responses/Internal'}
+  /api/v1/credentials/{id}/renew:
+    post:
+      operationId: renewCredential
+      summary: Renew an API key
+      description: Replace the secret immediately. The key keeps its id, label and rights. If it expires, its creation time and expiry period start again.
+      tags: [Sign-in]
+      x-almagest-access: SignedIn
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string, example: cred_demo}
+      responses:
+        "201":
+          description: The new secret is shown only in this answer.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CreatedCredential'}
+              example:
+                token: alm_key_NEWEXAMPLE
+                credential: {id: cred_demo, kind: api_key, label: My reader, rights: [read], createdAt: "2026-01-12T03:04:05Z", lastUsedAt: null, expiresAt: "2026-02-11T03:04:05Z"}
+        "401": {$ref: '#/components/responses/Unauthorized'}
+        "403": {$ref: '#/components/responses/Refused'}
+        "404": {$ref: '#/components/responses/NotFound'}
+        "500": {$ref: '#/components/responses/Internal'}
   /api/v1/server:
     get:
       operationId: getServer
-      summary: Get the version of this server
+      summary: Get the server version and security counts
       tags: [Manage]
       x-almagest-access: Owner
       responses:
         "200":
-          description: The version and commit of this build.
+          description: The version and commit of this build and the current security counts.
           content:
             application/json:
               schema: {$ref: '#/components/schemas/ServerInfo'}
@@ -413,7 +483,7 @@ paths:
       operationId: getHome
       summary: Get the start screen data
       tags: [Library]
-      x-almagest-access: SignedIn
+      x-almagest-access: Read
       responses:
         "200":
           description: |-
@@ -437,7 +507,7 @@ paths:
       operationId: listLibraries
       summary: List libraries
       tags: [Library]
-      x-almagest-access: SignedIn
+      x-almagest-access: Look
       responses:
         "200":
           description: Libraries and their storage state.
@@ -567,7 +637,7 @@ paths:
       operationId: getLibrary
       summary: Get one library
       tags: [Library]
-      x-almagest-access: SignedIn
+      x-almagest-access: Look
       parameters:
         - name: id
           in: path
@@ -664,7 +734,7 @@ paths:
       operationId: listBooks
       summary: List books
       tags: [Library]
-      x-almagest-access: SignedIn
+      x-almagest-access: Look
       parameters:
         - {name: library, in: query, description: Only this library., schema: {type: string}}
         - {name: author, in: query, description: Only books by this person., schema: {type: string}}
@@ -693,7 +763,7 @@ paths:
       summary: List shelf cards
       description: A card shows a series with at least two visible books or a book that stands alone. Pass the id of a card as after to read the cards that follow it.
       tags: [Library]
-      x-almagest-access: SignedIn
+      x-almagest-access: Look
       parameters:
         - {name: library, in: query, description: Only this library., schema: {type: string}}
         - {name: order, in: query, description: "By title or series name by default. added puts the newest first.", schema: {type: string, enum: [title, added]}}
@@ -723,7 +793,7 @@ paths:
       operationId: getBook
       summary: Get a book and its editions
       tags: [Library]
-      x-almagest-access: SignedIn
+      x-almagest-access: Look
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
       responses:
@@ -782,7 +852,7 @@ paths:
       operationId: listAuthors
       summary: List authors
       tags: [Library]
-      x-almagest-access: SignedIn
+      x-almagest-access: Look
       parameters:
         - {name: library, in: query, description: Only this library., schema: {type: string}}
         - {name: after, in: query, description: The value of next in the page before., schema: {type: string}}
@@ -803,7 +873,7 @@ paths:
       operationId: listSeries
       summary: List series
       tags: [Library]
-      x-almagest-access: SignedIn
+      x-almagest-access: Look
       parameters:
         - {name: library, in: query, description: Only this library., schema: {type: string}}
         - {name: after, in: query, description: The value of next in the page before., schema: {type: string}}
@@ -825,7 +895,7 @@ paths:
       summary: Search books, authors, and series
       description: It changes nothing. It is a POST so that the words of a search do not end up in the logs of proxies. There are no pages. The best results come first.
       tags: [Library]
-      x-almagest-access: SignedIn
+      x-almagest-access: Look
       requestBody:
         required: true
         content:
@@ -862,7 +932,7 @@ paths:
       summary: Get a cover image
       description: The number is the width. A small picture is not made larger. The answer never changes, so keep it as long as you like.
       tags: [Covers]
-      x-almagest-access: SignedIn
+      x-almagest-access: Look
       parameters:
         - {name: key, in: path, required: true, description: The key of the cover of a book., schema: {type: string, pattern: '^[0-9a-f]{32}$'}}
         - {name: file, in: path, required: true, schema: {type: string, enum: [160.jpg, 320.jpg, 640.jpg]}}
@@ -884,7 +954,7 @@ paths:
       summary: Ask how far the copy of a book file is
       description: Almagest copies a book from its storage into its own data folder once. This asks about that copy. It never touches the storage.
       tags: [Download]
-      x-almagest-access: SignedIn
+      x-almagest-access: Read
       parameters:
         - {name: id, in: path, required: true, description: The id of a file of a book., schema: {type: string}}
       responses:
@@ -906,7 +976,7 @@ paths:
         The answer comes at once. Ask with GET until the state is READY or FAILED. A copy that exists or runs already is left as it is.
         A download does this by itself, so this call is only for a page or an app that wants to show how far the copy is.
       tags: [Download]
-      x-almagest-access: SignedIn
+      x-almagest-access: Read
       parameters:
         - {name: id, in: path, required: true, description: The id of a file of a book., schema: {type: string}}
       responses:
@@ -931,7 +1001,7 @@ paths:
         Content-Length. Range requests work, to continue a download. The ETag is the SHA-256 of the file, and it is there only when the copy
         was complete before this request. HEAD answers without starting a copy.
       tags: [Download]
-      x-almagest-access: SignedIn
+      x-almagest-access: Read
       parameters:
         - {name: id, in: path, required: true, description: The id of a file of a book., schema: {type: string}}
         - {name: Range, in: header, required: false, description: "For example bytes=1000-.", schema: {type: string}}
@@ -962,7 +1032,7 @@ paths:
       summary: Ask for the caller's place in one edition
       description: An edition is one form of a book, such as its EPUB. Its id is in the book. Every person has an own place.
       tags: [Reading]
-      x-almagest-access: SignedIn
+      x-almagest-access: Read
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
       responses:
@@ -986,7 +1056,7 @@ paths:
         a Readium Locator: href and type are needed, everything else is kept as it is. It may have at most 8 KB. The first saved place
         turns an unread book into a book that the caller is reading.
       tags: [Reading]
-      x-almagest-access: SignedIn
+      x-almagest-access: Read
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
       requestBody:
@@ -1028,7 +1098,7 @@ paths:
       operationId: getBookState
       summary: Ask what the caller says about a book
       tags: [Reading]
-      x-almagest-access: SignedIn
+      x-almagest-access: Read
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
       responses:
@@ -1047,7 +1117,7 @@ paths:
       summary: Set the status of a book, or make it a favourite
       description: Send one of the two fields or both. The other one stays as it is.
       tags: [Reading]
-      x-almagest-access: SignedIn
+      x-almagest-access: Read
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
       requestBody:
@@ -1090,7 +1160,7 @@ paths:
         After a break, send the id of the last event as Last-Event-ID, and you get what you missed. Browsers do this by themselves.
         The line ends within ten seconds after the sign-in was ended. At most 20 can be open at the same time.
       tags: [Server]
-      x-almagest-access: SignedIn
+      x-almagest-access: Look
       parameters:
         - name: Last-Event-ID
           in: header
@@ -1122,7 +1192,7 @@ paths:
       operationId: getReference
       summary: Get this file
       tags: [Server]
-      x-almagest-access: SignedIn
+      x-almagest-access: Look
       responses:
         "200":
           description: The reference that belongs to this version of the server.
@@ -1459,7 +1529,7 @@ components:
         application/problem+json:
           schema: {$ref: '#/components/schemas/Problem'}
     SetupRefused:
-      description: "wrong-code: the code is wrong, used or older than one hour. proxy-not-trusted."
+      description: "setup-not-near: make the first account from your own network. proxy-not-trusted."
       content:
         application/problem+json:
           schema: {$ref: '#/components/schemas/Problem'}
@@ -1546,7 +1616,7 @@ components:
         application/problem+json:
           schema: {$ref: '#/components/schemas/Problem'}
     Unprocessable:
-      description: "bad-username, bad-password, bad-label or bad-kind. The detail says what is allowed."
+      description: "bad-username, bad-password, bad-email, bad-label, bad-kind, bad-rights or bad-expiry. The detail says what is allowed."
       content:
         application/problem+json:
           schema: {$ref: '#/components/schemas/Problem'}
@@ -1565,10 +1635,16 @@ components:
   schemas:
     ServerInfo:
       type: object
-      required: [version, commit]
+      required: [version, commit, https, trustedProxies, signIns, apiKeys, apiKeysWithoutEnd, refusedSignIns]
       properties:
         version: {type: string}
         commit: {type: string}
+        https: {type: boolean, description: Whether this request uses HTTPS., example: true}
+        trustedProxies: {type: integer, minimum: 0, example: 1}
+        signIns: {type: integer, minimum: 0, description: Working browser sessions and ordinary app tokens., example: 3}
+        apiKeys: {type: integer, minimum: 0, description: API keys including expired ones., example: 2}
+        apiKeysWithoutEnd: {type: integer, minimum: 0, example: 1}
+        refusedSignIns: {type: integer, minimum: 0, description: Wrong tries currently held by the sign-in limiters., example: 0}
     ActiveScan:
       type: object
       required: [startedAt, libraryId, folderId, phase, done, total, stopping]
@@ -1607,13 +1683,16 @@ components:
             - urn:almagest:problem:bad-series
             - urn:almagest:problem:setup-needed
             - urn:almagest:problem:sign-in-needed
-            - urn:almagest:problem:wrong-code
+            - urn:almagest:problem:setup-not-near
             - urn:almagest:problem:proxy-not-trusted
             - urn:almagest:problem:method-not-allowed
             - urn:almagest:problem:setup-done
             - urn:almagest:problem:too-large
             - urn:almagest:problem:not-json
             - urn:almagest:problem:bad-username
+            - urn:almagest:problem:bad-email
+            - urn:almagest:problem:bad-rights
+            - urn:almagest:problem:bad-expiry
             - urn:almagest:problem:username-used
             - urn:almagest:problem:not-blocked
             - urn:almagest:problem:not-a-reader
@@ -1646,10 +1725,11 @@ components:
         detail: {type: string}
     User:
       type: object
-      required: [id, username, role]
+      required: [id, username, email, role]
       properties:
         id: {type: string}
         username: {type: string}
+        email: {type: string, example: reader@example.com}
         role: {type: string, enum: [owner, reader]}
     Account:
       type: object
@@ -1668,21 +1748,29 @@ components:
         password: {type: string, description: The password is shown only in this answer.}
     Credential:
       type: object
-      required: [id, kind, label, createdAt, lastUsedAt, expiresAt]
+      required: [id, kind, label, rights, createdAt, lastUsedAt, expiresAt]
       properties:
         id: {type: string}
-        kind: {type: string, enum: [session, app_token, scan_token, app_password]}
+        kind: {type: string, enum: [session, app_token, scan_token, app_password, api_key]}
         label: {type: string}
+        rights:
+          type: array
+          description: The rights of an API key. Empty for other credentials.
+          items: {type: string, enum: [look, read, scan]}
         createdAt: {type: string, format: date-time}
         lastUsedAt: {type: string, format: date-time, nullable: true}
         expiresAt: {type: string, format: date-time, nullable: true}
     CredentialItem:
       type: object
-      required: [id, kind, label, createdAt, lastUsedAt, expiresAt, current]
+      required: [id, kind, label, rights, createdAt, lastUsedAt, expiresAt, current]
       properties:
         id: {type: string}
-        kind: {type: string, enum: [session, app_token, scan_token, app_password]}
+        kind: {type: string, enum: [session, app_token, scan_token, app_password, api_key]}
         label: {type: string}
+        rights:
+          type: array
+          description: The rights of an API key. Empty for other credentials.
+          items: {type: string, enum: [look, read, scan]}
         createdAt: {type: string, format: date-time}
         lastUsedAt: {type: string, format: date-time, nullable: true}
         expiresAt: {type: string, format: date-time, nullable: true}
@@ -1794,8 +1882,8 @@ components:
         libraryId: {type: string}
         state: {type: string, enum: [OK, DEGRADED, UNREACHABLE, STALE, NEVER_SCANNED], description: "OK: the last scan saw everything. DEGRADED: some folders could not be read. UNREACHABLE: the storage did not answer. STALE: so many files were gone that the scan was not believed. NEVER_SCANNED: no scan yet."}
         lastGoodScanAt: {type: string, format: date-time, nullable: true}
-        path: {type: string, description: Where the folder is. Only there for the owner.}
-        detail: {type: string, description: Why the state is not OK. Only there for the owner.}
+        path: {type: string, description: Where the folder is. Included for owner sessions and ordinary app tokens.}
+        detail: {type: string, description: Why the state is not OK. Included for owner sessions and ordinary app tokens.}
     Library:
       type: object
       required: [id, name, kind, books, editable, sources]

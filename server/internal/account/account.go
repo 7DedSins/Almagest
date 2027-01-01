@@ -6,21 +6,20 @@ import (
 	"errors"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/7DedSins/Almagest/server/internal/store"
 )
 
-// CodeTime is how long a setup code is valid.
-const CodeTime = time.Hour
-
-// These two texts are shown to people, so they are full sentences.
+// These texts are shown to people.
 var (
+	ErrEmail    = errors.New("This is not an email address")
 	ErrUsername = errors.New("A user name has 1 to 64 letters (a to z), digits, or the signs . _ - @")
 	ErrPassword = errors.New("A password has at least 8 characters and at most 1024 bytes, and it is not the user name")
 )
 
-// Service makes accounts. The server and the command "almagest setup" each have one, on the same database.
+// Service makes accounts. The server and password reset command use the same database.
 type Service struct {
 	accounts *store.Accounts
 	now      func() time.Time
@@ -42,26 +41,17 @@ func (s *Service) SetupNeeded(ctx context.Context) (bool, error) {
 	return !hasOwner, err
 }
 
-// NewSetupCode gives a code such as "K7QMX-2RVTA-PLN4C-WZ3HD". Only its hash is saved, so nobody can show it a second time.
-// A new code ends the one before. With an account, the error is store.ErrOwnerExists.
-func (s *Service) NewSetupCode(ctx context.Context) (string, error) {
-	code := newCode()
-	now := s.now()
+// CreateOwner makes the first account.
+func (s *Service) CreateOwner(ctx context.Context, username, email, password string) (store.User, error) {
+	needed, err := s.SetupNeeded(ctx)
 
-	if err := s.accounts.SaveSetupCode(ctx, hashCode(code), now, now.Add(CodeTime)); err != nil {
-		return "", err
+	if err != nil {
+		return store.User{}, err
 	}
 
-	return code, nil
-}
-
-// CreateOwner makes the first account and uses up the code. A bad name or password does not use it up.
-func (s *Service) CreateOwner(ctx context.Context, code, username, password string) (store.User, error) {
-	codeHash := hashCode(code)
-
-	// The code comes first. Without a good one, nobody can keep the server busy with slow password work.
-	if err := s.accounts.CheckSetupCode(ctx, codeHash, s.now()); err != nil {
-		return store.User{}, err
+	// An existing owner closes setup before the slow password work.
+	if !needed {
+		return store.User{}, store.ErrOwnerExists
 	}
 
 	if !validUsername(username) {
@@ -72,14 +62,51 @@ func (s *Service) CreateOwner(ctx context.Context, code, username, password stri
 		return store.User{}, ErrPassword
 	}
 
+	email = strings.TrimSpace(email)
+
+	if !validEmail(email) {
+		return store.User{}, ErrEmail
+	}
+
 	passwordHash, err := HashPassword(ctx, password)
 
 	if err != nil {
 		return store.User{}, err
 	}
 
-	// The clock is read again: the code can end while the password waits for its turn.
-	return s.accounts.CreateOwner(ctx, codeHash, s.now(), username, passwordHash)
+	return s.accounts.CreateOwner(ctx, s.now(), username, email, passwordHash)
+}
+
+// SetEmail saves the caller's address and returns the updated account.
+func (s *Service) SetEmail(ctx context.Context, userID, email string) (store.User, error) {
+	email = strings.TrimSpace(email)
+
+	if !validEmail(email) {
+		return store.User{}, ErrEmail
+	}
+
+	return s.accounts.SetEmail(ctx, userID, email)
+}
+
+func validEmail(email string) bool {
+	if email == "" {
+		return true
+	}
+
+	// "a@b@c" splits into "a" and "b@c". An @ left in the second part makes it invalid.
+	local, domain, found := strings.Cut(email, "@")
+
+	if len(email) > 254 || !found || local == "" || domain == "" || strings.Contains(domain, "@") {
+		return false
+	}
+
+	for _, char := range email {
+		if unicode.IsSpace(char) || !unicode.IsPrint(char) {
+			return false
+		}
+	}
+
+	return true
 }
 
 // validPassword is the rule for new passwords. Old ones are never checked against it.

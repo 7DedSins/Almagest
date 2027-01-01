@@ -3,9 +3,7 @@ package tests
 import (
 	"context"
 	"crypto/rand"
-	"crypto/sha256"
 	"database/sql"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"regexp"
@@ -51,13 +49,6 @@ func (a *accountTest) wait(d time.Duration) {
 	a.at = a.at.Add(d)
 }
 
-func (a *accountTest) code(t *testing.T) string {
-	t.Helper()
-	code, err := a.s.NewSetupCode(t.Context())
-	storeOK(t, err)
-	return code
-}
-
 // owners reads the accounts straight from the database.
 func (a *accountTest) owners(t *testing.T) string {
 	t.Helper()
@@ -69,31 +60,19 @@ func (a *accountTest) owners(t *testing.T) string {
 // testPassword is new for every test run, so no password stands in the repository.
 var testPassword = "pw " + strings.ToLower(rand.Text())
 
-func TestSetupCode(t *testing.T) {
+func TestFirstAccount(t *testing.T) {
 	a := newAccountTest(t)
 	needed, err := a.s.SetupNeeded(t.Context())
 	storeOK(t, err)
 	storeWant(t, needed, true)
-	code := a.code(t)
 
-	if !regexp.MustCompile(`^[A-Z2-7]{5}(-[A-Z2-7]{5}){3}$`).MatchString(code) {
-		t.Fatalf("code = %q, want four groups of five", code)
-	}
-
-	// The database has the SHA-256 of the 20 characters, and never the code.
-	plain := strings.ReplaceAll(code, "-", "")
-	sum := sha256.Sum256([]byte(plain))
-	var hash, created, expires string
-	storeOK(t, a.db.QueryRow("SELECT code_hash, created_at, expires_at FROM setup_code").Scan(&hash, &created, &expires))
-	storeWant(t, []string{hash, created, expires}, []string{hex.EncodeToString(sum[:]), "2026-12-30T23:30:00.000Z", "2026-12-31T00:30:00.000Z"})
-
-	user, err := a.s.CreateOwner(t.Context(), code, "Anna", testPassword)
+	user, err := a.s.CreateOwner(t.Context(), "Anna", " anna@example.org\n", testPassword)
 	storeOK(t, err)
 	storeWant(t, a.owners(t), "Anna owner")
-	var id, saved, at string
-	storeOK(t, a.db.QueryRow("SELECT id, password_hash, created_at FROM users").Scan(&id, &saved, &at))
-	storeWant(t, user, store.User{ID: id, Username: "Anna", Role: "owner", CreatedAt: time.Date(2026, 12, 30, 23, 30, 0, 0, time.UTC)})
-	storeWant(t, at, "2026-12-30T23:30:00.000Z")
+	var id, email, saved, at string
+	storeOK(t, a.db.QueryRow("SELECT id, email, password_hash, created_at FROM users").Scan(&id, &email, &saved, &at))
+	storeWant(t, user, store.User{ID: id, Username: "Anna", Email: "anna@example.org", Role: "owner", CreatedAt: time.Date(2026, 12, 30, 23, 30, 0, 0, time.UTC)})
+	storeWant(t, []string{email, at}, []string{"anna@example.org", "2026-12-30T23:30:00.000Z"})
 	good, err := account.CheckPassword(t.Context(), testPassword, saved)
 	storeOK(t, err)
 	storeWant(t, good, true)
@@ -101,94 +80,23 @@ func TestSetupCode(t *testing.T) {
 	needed, err = a.s.SetupNeeded(t.Context())
 	storeOK(t, err)
 	storeWant(t, needed, false)
-	var codes int
-	storeOK(t, a.db.QueryRow("SELECT COUNT(*) FROM setup_code").Scan(&codes))
-	storeWant(t, codes, 0)
 
-	// After that neither the same code nor a new one works.
-	if _, err := a.s.CreateOwner(t.Context(), code, "Eve", testPassword); !errors.Is(err, store.ErrOwnerExists) {
+	// A second owner is refused before the slow work with the password.
+	begin := time.Now()
+
+	if _, err := a.s.CreateOwner(t.Context(), "Eve", "", testPassword); !errors.Is(err, store.ErrOwnerExists) {
 		t.Errorf("a second owner: %v, want ErrOwnerExists", err)
 	}
 
-	if code, err := a.s.NewSetupCode(t.Context()); code != "" || !errors.Is(err, store.ErrOwnerExists) {
-		t.Errorf("a new code = %q, %v, want ErrOwnerExists", code, err)
+	if took := time.Since(begin); took > 20*time.Millisecond {
+		t.Errorf("the refusal took %s, want no work with the password", took)
 	}
 
 	storeWant(t, a.owners(t), "Anna owner")
 }
 
-// TestSetupCodeTyped types a good code in the ways people do.
-func TestSetupCodeTyped(t *testing.T) {
-	for name, typed := range map[string]func(string) string{
-		"small letters": strings.ToLower,
-		"no dashes":     func(c string) string { return strings.ReplaceAll(c, "-", "") },
-		"spaces":        func(c string) string { return " \t" + strings.ReplaceAll(c, "-", " ") + "\r\n" },
-	} {
-		t.Run(name, func(t *testing.T) {
-			a := newAccountTest(t)
-			_, err := a.s.CreateOwner(t.Context(), typed(a.code(t)), "anna", testPassword)
-			storeOK(t, err)
-		})
-	}
-}
-
-func TestSetupCodeRefused(t *testing.T) {
-	a := newAccountTest(t)
-	refused := func(why, code string) {
-		t.Helper()
-		if _, err := a.s.CreateOwner(t.Context(), code, "anna", testPassword); !errors.Is(err, store.ErrNoSetupCode) {
-			t.Errorf("%s: %v, want ErrNoSetupCode", why, err)
-		}
-
-		storeWant(t, a.owners(t), "")
-	}
-
-	refused("no code was made", "ABCDE-FGHIJ-KLMNO-PQRST")
-	refused("an empty code", "")
-	first := a.code(t)
-	refused("a wrong code", "ABCDE-FGHIJ-KLMNO-PQRST")
-	refused("an empty code beside a real one", "")
-	refused("a part of the code", first[:17])
-	second := a.code(t)
-	storeWant(t, first == second, false)
-	refused("a replaced code", first)
-
-	// The code ends exactly one hour later, not one thousandth of a second earlier.
-	a.wait(time.Hour)
-	refused("an old code", second)
-	a.wait(-time.Millisecond)
-
-	if _, err := a.s.CreateOwner(t.Context(), second, "anna", testPassword); err != nil {
-		t.Errorf("a code in its last moment: %v", err)
-	}
-}
-
-// TestSetupCodeEndsWhileHashing: the password takes a while, and the code ends in that time.
-func TestSetupCodeEndsWhileHashing(t *testing.T) {
-	db, _ := storeTestDB(t, testDir(t))
-	defer db.Close()
-	begin := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
-	calls := 0
-	s := account.New(store.NewAccounts(db), func() time.Time {
-		calls++
-
-		if calls <= 2 {
-			return begin
-		}
-
-		return begin.Add(2 * time.Hour)
-	})
-	code, err := s.NewSetupCode(t.Context())
-	storeOK(t, err)
-
-	if _, err := s.CreateOwner(t.Context(), code, "anna", testPassword); !errors.Is(err, store.ErrNoSetupCode) {
-		t.Fatalf("CreateOwner = %v, want ErrNoSetupCode", err)
-	}
-}
-
 func TestAccountRules(t *testing.T) {
 	a := newAccountTest(t)
-	code := a.code(t)
 	eight := testPassword[:8]
 
 	for _, tc := range []struct {
@@ -209,17 +117,13 @@ func TestAccountRules(t *testing.T) {
 		{"the user name", "anna.smith", "anna.smith", account.ErrPassword},
 		{"the user name in capitals", "anna.smith", "ANNA.Smith", account.ErrPassword},
 	} {
-		if _, err := a.s.CreateOwner(t.Context(), code, tc.username, tc.password); !errors.Is(err, tc.want) {
+		if _, err := a.s.CreateOwner(t.Context(), tc.username, "", tc.password); !errors.Is(err, tc.want) {
 			t.Errorf("%s: %v, want %v", tc.name, err, tc.want)
 		}
 	}
 
-	// None of these mistakes used up the code. A wrong code is named before a wrong name.
-	if _, err := a.s.CreateOwner(t.Context(), "ABCDE", "", ""); !errors.Is(err, store.ErrNoSetupCode) {
-		t.Errorf("everything wrong: %v, want ErrNoSetupCode", err)
-	}
-
-	_, err := a.s.CreateOwner(t.Context(), code, "aZ09._-@", eight)
+	storeWant(t, a.owners(t), "")
+	_, err := a.s.CreateOwner(t.Context(), "aZ09._-@", "", eight)
 	storeOK(t, err)
 
 	for name, tc := range map[string][2]string{
@@ -229,21 +133,20 @@ func TestAccountRules(t *testing.T) {
 	} {
 		a := newAccountTest(t)
 
-		if _, err := a.s.CreateOwner(t.Context(), a.code(t), tc[0], tc[1]); err != nil {
+		if _, err := a.s.CreateOwner(t.Context(), tc[0], "", tc[1]); err != nil {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
 }
 
-// TestSetupTwoAtOnce sends the same good code many times at the same moment. Only one may win.
+// TestSetupTwoAtOnce asks for the first account many times at the same moment. Only one may win.
 func TestSetupTwoAtOnce(t *testing.T) {
 	a := newAccountTest(t)
-	code := a.code(t)
 	results := make(chan error, 3)
 
 	for i := range cap(results) {
 		go func() {
-			_, err := a.s.CreateOwner(context.Background(), code, fmt.Sprintf("user%d", i), testPassword)
+			_, err := a.s.CreateOwner(context.Background(), fmt.Sprintf("user%d", i), "", testPassword)
 			results <- err
 		}()
 	}
@@ -270,41 +173,24 @@ func TestOwnerInStore(t *testing.T) {
 	defer db.Close()
 	s := store.NewAccounts(db)
 	now := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
-	storeOK(t, s.SaveSetupCode(t.Context(), "hash", now, now.Add(time.Hour)))
-
-	for hash, at := range map[string]time.Time{"other": now, "hash": now.Add(time.Hour)} {
-		if _, err := s.CreateOwner(t.Context(), hash, at, "anna", "pw"); !errors.Is(err, store.ErrNoSetupCode) {
-			t.Errorf("CreateOwner with %q at %s = %v, want ErrNoSetupCode", hash, at, err)
-		}
-	}
-
 	// A reader is not an owner, and a disabled owner still is one: the setup must not open again.
 	catalogExec(t, db, catalogInsertUser, "bob", "Bob", "x", "reader", catalogTime, nil)
 	has, err := s.HasOwner(t.Context())
 	storeOK(t, err)
 	storeWant(t, has, false)
 
-	// A name that is taken makes nothing, and the code stays.
-	if _, err := s.CreateOwner(t.Context(), "hash", now, "BOB", "pw"); err == nil {
+	// A name that is taken makes nothing.
+	if _, err := s.CreateOwner(t.Context(), now, "BOB", "", "pw"); err == nil {
 		t.Error("a second BOB was made")
 	}
 
-	storeOK(t, s.CheckSetupCode(t.Context(), "hash", now))
 	catalogExec(t, db, catalogInsertUser, "ann", "Ann", "x", "owner", catalogTime, catalogTime)
 	has, err = s.HasOwner(t.Context())
 	storeOK(t, err)
 	storeWant(t, has, true)
 
-	if _, err := s.CreateOwner(t.Context(), "hash", now, "carl", "pw"); !errors.Is(err, store.ErrOwnerExists) {
+	if _, err := s.CreateOwner(t.Context(), now, "carl", "", "pw"); !errors.Is(err, store.ErrOwnerExists) {
 		t.Errorf("CreateOwner = %v, want ErrOwnerExists", err)
-	}
-
-	if err := s.CheckSetupCode(t.Context(), "hash", now); !errors.Is(err, store.ErrOwnerExists) {
-		t.Errorf("CheckSetupCode = %v, want ErrOwnerExists", err)
-	}
-
-	if err := s.SaveSetupCode(t.Context(), "new", now, now.Add(time.Hour)); !errors.Is(err, store.ErrOwnerExists) {
-		t.Errorf("SaveSetupCode = %v, want ErrOwnerExists", err)
 	}
 }
 
