@@ -60,7 +60,27 @@ type bookPlan struct {
 func main() {
 	dir := flag.String("dir", "", "an existing folder")
 	count := flag.Int("books", 500, "how many books")
+	reading := flag.String("reading", "", "write one EPUB for reader tests")
+	hostile := flag.String("hostile", "", "write one EPUB for hostile reader tests")
 	flag.Parse()
+
+	if *reading != "" || *hostile != "" {
+		for _, book := range []struct {
+			file    string
+			hostile bool
+		}{{*reading, false}, {*hostile, true}} {
+			if book.file == "" {
+				continue
+			}
+
+			if err := writeReading(book.file, book.hostile); err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				os.Exit(1)
+			}
+		}
+
+		return
+	}
 
 	info, err := os.Stat(*dir)
 

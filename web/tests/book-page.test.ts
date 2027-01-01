@@ -72,14 +72,13 @@ describe('the book page', () => {
 		}
 	});
 
-	it('offers a download for each file and says honestly that there is no reading yet', () => {
+	it('offers reading and a download for each file', () => {
 		const { body } = page();
 
 		expect(body).toContain('Download EPUB (1.5 MB)');
 		expect(body).toContain('Download PDF (1.5 MB)');
-		expect(body).toContain('Reading in the browser comes with a later version.');
 		expect(body).not.toContain('cannot open or download');
-		expect(body).not.toMatch(/href="[^"]*read/i);
+		expect(body).toMatch(/href="[^"]*\/read\//i);
 	});
 
 	it('shows text from strangers as letters', () => {

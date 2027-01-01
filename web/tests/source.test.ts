@@ -18,12 +18,15 @@ it('looks at real files', () => {
 
 // Titles and descriptions come from strangers. Svelte shows {title} as text, and only these ways would run it as HTML.
 it('never shows text as HTML', () => {
-	expect(linesWith(/\{@html|innerHTML|outerHTML|insertAdjacentHTML|srcdoc|document\.write|DOMParser|createContextualFragment/)).toEqual([]);
+	expect(linesWith(/\{@html|innerHTML|outerHTML|insertAdjacentHTML|document\.write|createContextualFragment/)).toEqual([]);
+	// The reader reads the chapters of a book with it. They go through clean.ts before they are shown, and only into the closed frame.
+	expect(linesWith(/DOMParser|srcdoc/).map((line) => line.split(':')[0])).toEqual(['../src/lib/reader/epub.ts']);
 });
 
 // The page must work without the internet and tell nobody that it is used.
 it('names no other website', () => {
-	expect(linesWith(/https?:\/\/(?!svelte\.dev\/docs)|["'(]\/\/[a-z]/i)).toEqual([]);
+	// "http://www.w3.org/1999/xhtml" is the name of a kind of document. No browser ever opens it.
+	expect(linesWith(/https?:\/\/(?!svelte\.dev\/docs|www\.w3\.org\/|www\.idpf\.org\/2007\/ops)|["'(]\/\/[a-z]/i)).toEqual([]);
 });
 
 // Components use the roles, so that every theme fits. Colours of covers come from the server and are checked where they are used.

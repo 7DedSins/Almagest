@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { onMount, setContext, untrack, type Snippet } from 'svelte';
+	import { beforeNavigate } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { ask } from '#lib/api/client.js';
@@ -29,8 +30,24 @@
 	let retrying = $state(false);
 	let menuHeight = $state(0);
 	const atHome = $derived(page.url.pathname === resolve('/'));
+	const isReader = (id: string | null | undefined) => id === '/read' || !!id?.startsWith('/read/');
+	const reading = $derived(isReader(page.route.id ?? page.url.pathname));
+
+	beforeNavigate(({ from, to, willUnload, cancel }) => {
+		if (!willUnload && to && isReader(from?.route.id ?? from?.url.pathname) !== isReader(to.route.id ?? to.url.pathname)) {
+			cancel();
+			// For popstate the address may already be the destination.
+			if (location.href === to.url.href) location.reload();
+			else location.href = to.url.href;
+		}
+	});
+
+	$effect(() => {
+		if (reading && session.state === 'setup') location.replace(resolve('/'));
+	});
+
 	const roots = load(async (signal) => {
-		if (session.state === 'signed-in') {
+		if (!reading && session.state === 'signed-in') {
 			return ask('listShelf', { query: { view: 'folders', limit: 60 } }, signal);
 		}
 	});
@@ -51,7 +68,7 @@
 	});
 
 	$effect(() => {
-		const signedIn = session.state === 'signed-in';
+		const signedIn = !reading && session.state === 'signed-in';
 
 		// start and stop read things of their own. Without untrack, this would run again whenever one of them changes.
 		untrack(() => {
@@ -71,7 +88,7 @@
 		// Runs after a sign-in, and again whenever the server says that something changed.
 		void live.version;
 
-		if (session.state === 'signed-in') {
+		if (!reading && session.state === 'signed-in') {
 			const home = atHome;
 			untrack(() => void libraries.refresh(home));
 		}
@@ -88,6 +105,10 @@
 	}
 </script>
 
+<svelte:window onpageshow={(event) => {
+	if (event.persisted && !reading && session.state === 'signed-in') live.version++;
+}} />
+
 <svelte:head>
 	<link rel="icon" href={favicon} />
 	{#if session.state !== 'signed-in' && session.state !== 'setup'}
@@ -95,9 +116,11 @@
 	{/if}
 </svelte:head>
 
-<Sky />
+{#if !reading}<Sky />{/if}
 
-{#if session.state === 'signed-in'}
+{#if session.state === 'signed-in' && reading}
+	{@render children()}
+{:else if session.state === 'signed-in'}
 	<a class="skip" href="#content">Skip to the content</a>
 	<div class="frame">
 		<div class="menu" bind:offsetHeight={menuHeight}><Menu {shelves} /></div>
@@ -118,7 +141,7 @@
 {:else}
 	<div class="welcome">
 		<main id="content">
-			{#if session.state === 'setup'}
+			{#if session.state === 'setup' && !reading}
 				<SetUp />
 			{:else}
 				<h1>Almagest</h1>

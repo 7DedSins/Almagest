@@ -24,6 +24,10 @@
 	const sources = $derived(list?.flatMap((library) => library.sources) ?? []);
 	const reading = $derived(libraries.home?.continue[0]);
 	const hero = $derived(reading?.book ?? libraries.home?.newest[0]);
+	const heroBook = $derived(hero ? resolve('/book/[id]', { id: hero.id }) : undefined);
+	const heroReader = $derived(reading
+		? resolve('/read/[book]/[[edition]]', { book: reading.book.id, edition: reading.editionId ?? undefined })
+		: undefined);
 	const progress = $derived(reading ? percent(reading.totalProgression) : undefined);
 	const remaining = $derived(libraries.home?.continue.slice(1) ?? []);
 	const cards = $derived(remaining.map(({ book }) => ({ id: book.id, book, series: null, folder: null, books: 1 })));
@@ -68,7 +72,14 @@
 				<h1>{hero.title}</h1>
 				<p class="muted">{[hero.series[0]?.name, hero.authors.map(({ name }) => name).join(', ')].filter(Boolean).join(' \u00b7 ')}</p>
 				{#if progress !== undefined}<p>{progress}% read</p>{/if}
-				<div class="action"><Button kind="primary" href={resolve('/') + 'book/' + encodeURIComponent(hero.id)}>Open the book</Button></div>
+				<div class="action">
+					{#if reading}
+						<Button kind="primary" href={heroReader}>Go on reading</Button>
+						<Button href={heroBook}>About the book</Button>
+					{:else}
+						<Button kind="primary" href={heroBook}>Open the book</Button>
+					{/if}
+				</div>
 			</div>
 		</section>
 	{:else}
@@ -76,7 +87,7 @@
 	{/if}
 	<p class="muted">{count(books, 'book')} in {count(list.length, 'library', 'libraries')}</p>
 	{#if cards.length}
-		<Constellation title="Continue reading" {cards} progress={remaining.map(({ totalProgression }) => percent(totalProgression))} />
+		<Constellation title="Continue reading" {cards} editions={remaining.map(({ editionId }) => editionId)} progress={remaining.map(({ totalProgression }) => percent(totalProgression))} />
 	{/if}
 	<SeriesRow />
 	{#each shelves as folder (folder.id)}
@@ -114,7 +125,7 @@
 	.copy { display: grid; gap: .55rem; }
 	.overline { color: var(--text-muted); font-size: var(--text-overline); font-weight: 700; text-transform: uppercase; letter-spacing: .14em; }
 	.muted { color: var(--text-muted); }
-	.action { margin-top: .7rem; --button-primary-fill: linear-gradient(var(--primary-top), var(--primary-bottom)); --button-primary-shadow: 0 0 34px var(--glow-warm); }
+	.action { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .7rem; --button-primary-fill: linear-gradient(var(--primary-top), var(--primary-bottom)); --button-primary-shadow: 0 0 34px var(--glow-warm); }
 	ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(12rem, 100%), 1fr)); gap: .75rem; padding: 0; list-style: none; }
 	.library { display: grid; gap: .25rem; min-height: var(--tap-min); padding: 1rem; border: 1px solid var(--border-control); border-radius: 16px; background: var(--surface); color: var(--link); }
 	.library span { color: var(--text-muted); }

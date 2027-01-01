@@ -3,11 +3,12 @@
 	import Icon from '#lib/ui/Icon.svelte';
 	import Card from './Card.svelte';
 
-	let { title, cards, href, progress }: {
+	let { title, cards, href, progress, editions }: {
 		title: string;
 		cards: ShelfCard[];
 		href?: string;
 		progress?: number[];
+		editions?: (string | null)[];
 	} = $props();
 
 	const id = $props.id();
@@ -77,7 +78,7 @@
 	<ul class="sweep" role="list" bind:this={sweep} onscroll={(event) => updateEnds(event.currentTarget)}>
 		{#each cards as card, i (card.id)}
 			<li style:--offset={heights[i % heights.length] + 'px'}>
-				<Card {card} progress={progress?.[i]} />
+				<Card {card} progress={progress?.[i]} edition={editions?.[i]} />
 			</li>
 		{/each}
 		{#if href}

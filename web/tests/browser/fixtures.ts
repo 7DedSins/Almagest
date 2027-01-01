@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { expect, test as base, type BrowserContext, type Page } from '@playwright/test';
+import { expect, test as base, type BrowserContext, type Frame, type Page } from '@playwright/test';
 import { Almagest } from './server';
 
 export { expect };
@@ -99,3 +99,21 @@ export async function checkAccess(page: Page): Promise<string[]> {
 
 // sideways is how many pixels the page is wider than the window. 0 is the only good answer.
 export const sideways = (page: Page): Promise<number> => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+
+export async function chapter(page: Page): Promise<Frame> {
+	let frame: Frame | undefined;
+	await expect.poll(() => {
+		frame = page.frames().find((item) => item.url().startsWith('blob:'));
+		return !!frame;
+	}).toBe(true);
+	return frame!;
+}
+
+// seen waits until the words are in the book. A chapter that is being changed takes its frame away, so a try can fail.
+export async function seen(page: Page, words: RegExp | string, inView = false): Promise<void> {
+	await expect(async () => {
+		const text = (await chapter(page)).getByText(words);
+		if (inView) await expect(text).toBeInViewport({ timeout: 500 });
+		else await expect(text).toHaveCount(1, { timeout: 500 });
+	}).toPass();
+}

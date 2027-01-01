@@ -77,7 +77,7 @@ export const pages: Destination[] = [
 		ready: async (page) => expect(main(page).getByRole('navigation', { name: 'Settings' })).toBeVisible()
 	},
 	...[
-		['account', 'Account'], ['appearance', 'Appearance'], ['devices', 'Devices'],
+		['account', 'Account'], ['appearance', 'Appearance'], ['reading', 'Reading'], ['devices', 'Devices'],
 		['keys', 'API keys'], ['apps', 'E-reader apps'], ['api', 'What the API can do'],
 		['libraries', 'Libraries and folders'], ['scans', 'Scans'], ['problems', 'Problems'],
 		['people', 'People'], ['security', 'Security'], ['storage', 'Storage and copies'],

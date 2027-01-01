@@ -1,6 +1,9 @@
 // The icons are from Lucide 1.97.0 (ISC licence, some MIT). The licence is in web/static/licences/lucide.txt.
 // Each one is the path of an SVG with 24 x 24 units, drawn as a line. Only the icons that the page uses are here.
 export const icons = {
+	'book-open': 'M12 7v14M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z',
+	list: 'M3 5h.01M3 12h.01M3 19h.01M8 5h13M8 12h13M8 19h13',
+	x: 'M18 6L6 18M6 6l12 12',
 	'archive': 'M3 3h18a1 1 0 0 1 1 1v3a1 1 0 0 1 -1 1h-18a1 1 0 0 1 -1 -1v-3a1 1 0 0 1 1 -1zM4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8M10 12h4',
 	'arrow-left': 'M12 19l-7-7 7-7M19 12H5',
 	'chevron-right': 'M9 18l6-6-6-6',

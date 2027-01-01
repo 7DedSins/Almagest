@@ -6,12 +6,13 @@
 	import Cover from './Cover.svelte';
 	import { volumeTitle } from './names.js';
 
-	let { card, folderHref, wide = false, volume, progress }: {
+	let { card, folderHref, wide = false, volume, progress, edition }: {
 		card: ShelfCard;
 		folderHref?: (id?: string) => string;
 		wide?: boolean;
 		volume?: { id: string; name: string };
 		progress?: number;
+		edition?: string | null;
 	} = $props();
 
 	const book = $derived(card.book);
@@ -22,13 +23,15 @@
 	const series = $derived(volume ? book.series.find(({ id }) => id === volume.id) : book.series[0]);
 	const title = $derived(volume ? volumeTitle(book.title, volume.name) : cover.title);
 	const totals = $derived(group ? (wide && folder ? count(folder.folders, 'series', 'series') + ', ' : '') + count(card.books, 'book') : '');
-	const href = $derived(folder
+	const href = $derived(edition
+		? resolve('/read/[book]/[[edition]]', { book: book.id, edition })
+		: folder
 		? folderHref?.(folder.id) ?? resolve('/books') + '?view=folders&folder=' + encodeURIComponent(folder.id)
 		: resolve('/') + (card.series ? 'series/' + encodeURIComponent(card.series.id) : 'book/' + encodeURIComponent(book.id)));
 </script>
 
 <!-- The words inside are the name of the link: title first, then the authors and the number of books. -->
-<a {href} class={[wide && 'wide']} style:--card-colour={coverColour(book.cover)}>
+<a {href} aria-label={edition !== undefined ? 'Go on reading ' + title : undefined} class={[wide && 'wide']} style:--card-colour={coverColour(book.cover)}>
 	<div class={['art', group && !wide && 'pile']} aria-hidden="true" data-card-cover>
 		<Cover book={cover} sizes="(min-width: 37.5em) 10rem, 8rem" />
 	</div>

@@ -6,9 +6,13 @@ as `## 0.1.0 - 2027-01-31`.
 ## Unreleased
 
 Almagest is in early development. It finds your ebooks, shows them in the web page and lets you
-download them. Books cannot be read in the browser yet.
+download them. EPUB and KEPUB books can be read in the browser.
 
 ### Added
+
+- **Your place on every device.** The web reader saves where you stopped, lets you choose when another device has a newer place, and resumes from the home or book page.
+
+- **Read EPUB books in the browser.** Open an EPUB or KEPUB from its book page, and choose the paper, letters and how to turn pages.
 
 - Settings are grouped into pages, with API keys and a searchable list of API addresses. Owners can see problems with books, check disk use, clear copies and make backups from the browser.
 
@@ -19,8 +23,7 @@ download them. Books cannot be read in the browser yet.
   app password that you make under Settings, E-reader apps. It opens the catalog and nothing else. There is no search
   in the catalog, so that searched words never stand in an address.
 - **Reading places for apps.** An app can save where a person is in a book, the status and a favourite, over the
-  API. When another device saved a newer place, nothing is overwritten and the app is told. The web page does not
-  show them yet.
+  API. When another device saved a newer place, nothing is overwritten and the app is told. The web page shows saved places and reading status.
 - **Daily backups** of the database in `/data/backups`, the newest 7. `almagest backup` makes one at once, and
   `almagest restore` brings one back while the server is stopped. A restore ends all sign-ins and app passwords.
 - **Going back to an older version is safe.** Almagest does not start with a database that a newer version has upgraded. It

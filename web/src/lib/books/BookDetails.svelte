@@ -2,7 +2,11 @@
 	import { resolve } from '$app/paths';
 	import { tick } from 'svelte';
 	import { session } from '#lib/api/session.svelte.js';
-	import type { Book } from '#lib/api/types.js';
+	import { ask } from '#lib/api/client.js';
+	import { explain } from '#lib/api/explain.js';
+	import { live } from '#lib/api/live.svelte.js';
+	import { load } from '#lib/api/loader.svelte.js';
+	import type { Book, BookState } from '#lib/api/types.js';
 	import { libraries } from '#lib/library/libraries.svelte.js';
 	import SourceNotice from '#lib/library/SourceNotice.svelte';
 	import Button from '#lib/ui/Button.svelte';
@@ -17,6 +21,8 @@
 
 	let { book, onchange }: { book: Book; onchange: (book: Book) => void } = $props();
 
+	let changingState = $state(false);
+	let stateProblem = $state.raw<unknown>();
 	let editing = $state(false);
 	let changeButton: ReturnType<typeof Button> | undefined = $state();
 	const library = $derived(libraries.nameOf(book.libraryId));
@@ -28,7 +34,34 @@
 		return () => { sky.tint = undefined; };
 	});
 
+	const readable = $derived(book.missing ? [] : book.editions.filter(({ format, files }) =>
+		(format === 'EPUB' || format === 'KEPUB') &&
+		files.length > 0 && ![...files].sort((a, b) => a.position - b.position)[0].missing));
 	const files = $derived(book.editions.flatMap(({ format, files }) => files.map((file) => ({ ...file, format }))));
+
+	const bookState = load((signal) => ask('getBookState', { path: { id: book.id } }, signal));
+	const places = load((signal) => Promise.all(readable.map(({ id }) => ask('getProgress', { path: { id } }, signal)
+		.then((place) => ({ id, place })))));
+
+	function readLabel(id: string): string {
+		if (bookState.data?.status === 'FINISHED') return 'Read again';
+
+		const place = places.data?.find((item) => item.id === id)?.place;
+		return place?.locator && bookState.data ? 'Go on reading \u00b7 ' + Math.round(place.totalProgression * 100) + ' %' : 'Read';
+	}
+
+	async function changeState(status: BookState['status']): Promise<void> {
+		changingState = true;
+		stateProblem = undefined;
+		try {
+			bookState.data = await ask('saveBookState', { path: { id: book.id }, body: { status } });
+			live.version++;
+		} catch (error) {
+			stateProblem = error;
+		} finally {
+			changingState = false;
+		}
+	}
 
 	// "EPUB, PDF (412 pages)". Only what is known gets a line.
 	const facts = $derived([
@@ -85,10 +118,35 @@
 		{#if book.missing}
 			<Notice kind="warning">The last scans found no files for this book. Your reading place is still saved.</Notice>
 		{/if}
-		{#each files as file (file.id)}
-			<Download {file} format={file.format} />
+		{#each readable as edition (edition.id)}
+			<div><Button kind="primary" href={resolve('/read/[book]/[[edition]]', { book: book.id, edition: edition.id })}>
+				{readLabel(edition.id)}{#if readable.length > 1} ({edition.format}){/if}
+			</Button></div>
 		{/each}
-		<p class="muted">Reading in the browser comes with a later version.</p>
+		<div class="reading-state">
+			<div class="state-actions">
+				{#if bookState.data?.status === 'READING' || bookState.data?.status === 'UNREAD'}
+					<Button busy={changingState} onclick={() => changeState('FINISHED')}>Mark as finished</Button>
+					{#if bookState.data.status === 'READING'}
+						<Button busy={changingState} onclick={() => changeState('SET_ASIDE')}>Put aside</Button>
+					{/if}
+				{:else if bookState.data}
+					<Button busy={changingState} onclick={() => changeState('UNREAD')}>Mark as not read</Button>
+				{/if}
+			</div>
+			<div class="state-note muted">
+				{#if stateProblem || bookState.problem || places.problem}
+					<span role="status">{explain(stateProblem ?? bookState.problem ?? places.problem)}</span>
+				{:else if bookState.data?.status === 'FINISHED'}
+					{bookState.data.finishedAt ? 'You finished this book on ' + date(bookState.data.finishedAt) + '.' : 'You finished this book.'}
+				{:else if bookState.data?.status === 'SET_ASIDE'}
+					You put this book aside.
+				{/if}
+			</div>
+		</div>
+		{#each files as file (file.id)}
+			<Download {file} format={file.format} quiet={readable.length > 0} />
+		{/each}
 	</div>
 </header>
 
@@ -139,6 +197,9 @@
 </div>
 
 <style>
+	.state-actions { display: flex; flex-wrap: wrap; gap: .35rem; min-height: var(--tap-min); }
+	.state-note { min-height: 1.5em; }
+
 	header, .identity, .body { display: grid; grid-template-columns: minmax(0, 1fr); gap: .75rem; }
 	header { gap: 1.25rem; align-items: end; margin-block: .75rem 2rem; }
 	.cover {

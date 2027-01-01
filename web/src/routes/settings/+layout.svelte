@@ -14,6 +14,7 @@
 	const you = [
 		['/settings/account', 'Account', 'user'],
 		['/settings/appearance', 'Appearance', 'moon'],
+		['/settings/reading', 'Reading', 'book-open'],
 		['/settings/devices', 'Devices', 'monitor']
 	] as const;
 	const access = [

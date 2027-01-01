@@ -14,7 +14,11 @@
 		{ file: 'web', label: 'The web page' },
 		{ file: 'fraunces', label: 'The font Fraunces' },
 		{ file: 'dm-sans', label: 'The font DM Sans' },
-		{ file: 'lucide', label: 'The icons' }
+		{ file: 'lucide', label: 'The icons' },
+		{ file: 'foliate-js', label: 'The EPUB engine' },
+		{ file: 'literata', label: 'The font Literata' },
+		{ file: 'atkinson-hyperlegible', label: 'The font Atkinson Hyperlegible' },
+		{ file: 'opendyslexic', label: 'The font OpenDyslexic' }
 	];
 
 </script>

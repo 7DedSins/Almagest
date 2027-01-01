@@ -77,6 +77,12 @@ export class Almagest {
 		this.#run(madeup, ['-dir', this.library(folder), '-books', String(count)]);
 	}
 
+	reading(folder: string, hostile = false): void {
+		mkdirSync(this.library(folder), { recursive: true });
+		const title = hostile ? 'Hostile test' : 'Reading test';
+		this.#run(madeup, [hostile ? '-hostile' : '-reading', this.library(folder, title + '.epub')]);
+	}
+
 	// unplug takes a folder away, like a disk that is not connected, and plug brings it back.
 	unplug(folder: string): void {
 		renameSync(this.library(folder), join(this.#dir, 'unplugged-' + folder));
