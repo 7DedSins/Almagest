@@ -25,7 +25,7 @@ function firstFullCard(cards: Locator) {
 	})?.getAttribute('href'));
 }
 
-test('the whole shelf has 500 books and 160 different cards', async ({ page, server }) => {
+test('the folders have 500 books on 150 different cards, and the series are another view', async ({ page, server }) => {
 	await signIn(page, server.owner);
 	await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Library' }).click();
 	const cards = cardsOn(page);
@@ -53,15 +53,23 @@ test('the whole shelf has 500 books and 160 different cards', async ({ page, ser
 		}
 	}
 
-	await expect(cards).toHaveCount(160);
+	// Each author has a folder. Every seventh book lies beside them, and a folder with one book is shown as the book.
+	await expect(cards).toHaveCount(150);
 	await expect(more).toBeHidden();
 	const links = await cards.getByRole('link').evaluateAll((links) => links.map((link) => link.getAttribute('href')));
-	expect(new Set(links).size).toBe(160);
-	expect(links.filter((link) => link?.startsWith('/series/'))).toHaveLength(55);
-	expect(links.filter((link) => link?.startsWith('/book/'))).toHaveLength(105);
+	expect(new Set(links).size).toBe(150);
+	const folders = links.filter((link) => link?.includes('folder=')).length;
+	const books = links.filter((link) => link?.startsWith('/book/')).length;
+	expect([folders > 30, folders + books]).toEqual([true, 150]);
 	const counts = await cards.getByText(/\d+ books$/).allTextContents();
-	expect(counts).toHaveLength(55);
-	expect(counts.reduce((sum, count) => sum + Number.parseInt(count, 10), 105)).toBe(500);
+	expect(counts).toHaveLength(folders);
+	// No book is lost: what the folders say and the single books are together all 500.
+	expect(counts.reduce((sum, count) => sum + Number.parseInt(count, 10), books)).toBe(500);
+
+	await page.getByText('Series', { exact: true }).click();
+	await expect(cards).toHaveCount(55);
+	const series = await cards.getByRole('link').evaluateAll((links) => links.map((link) => link.getAttribute('href')));
+	expect(series.every((link) => link?.startsWith('/series/'))).toBe(true);
 });
 
 test('going back restores the first fully visible card and the loaded cards', async ({ page, server }) => {
