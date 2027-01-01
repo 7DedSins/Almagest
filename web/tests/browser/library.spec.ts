@@ -80,7 +80,10 @@ test('going back restores the first fully visible card and the loaded cards', as
 	const cards = cardsOn(page);
 	await expect(cards.nth(59)).toBeVisible();
 	await nextCards(page, cards, 60);
-	const total = await cards.count();
+	await nextCards(page, cards, 120);
+	// The whole list. With fewer, the next page could arrive between the counting and the click.
+	const total = 150;
+	await expect(cards).toHaveCount(total);
 	await cards.nth(Math.floor(total / 2)).scrollIntoViewIfNeeded();
 	await expect.poll(() => firstFullCard(cards)).toBeTruthy();
 	const address = await firstFullCard(cards);
