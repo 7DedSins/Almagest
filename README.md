@@ -18,6 +18,13 @@ costs you your place in a book.
 
 ## Install
 
+> **Version 0.1.0 is not published yet**, so the commands below do not work today. There is a trial version:
+>
+> ```sh
+> docker run -d --name almagest -p 5200:8080 -v almagest-data:/data -v /path/to/your/books:/library:ro ghcr.io/7dedsins/almagest:0.1.0-rc.1
+> docker exec almagest /almagest setup
+> ```
+
 You need Docker. This gets the file `compose.yaml` and starts Almagest:
 
 ```sh

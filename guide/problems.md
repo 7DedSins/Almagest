@@ -4,6 +4,7 @@ Look at the log first. It says what is wrong, and mostly how to fix it: `docker 
 
 | You see | Why | What to do |
 |---|---|---|
+| Docker says `denied` when it gets the image | This computer has an old or limited sign-in for `ghcr.io`. The image is public and needs none | `docker logout ghcr.io`, unless another image needs that sign-in |
 | Almagest does not start, and the log says `cannot write to /data` | The data folder belongs to somebody else | Set `user:` to the owner of the folder, see [Install](install.md#your-data-in-a-folder-of-your-own) |
 | It does not start, and the log names a setting | A typing mistake in `almagest.yml` | Compare it with [all settings](settings.md#all-settings) |
 | It does not start, and the log says `upgraded by a newer Almagest` | The image is older than the one you had | Use the newer one again, or [go back](backup-and-update.md#go-back-to-an-older-version) |
