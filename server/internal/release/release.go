@@ -40,17 +40,66 @@ func Tags(version string) ([]string, error) {
 	return append(tags, "latest"), nil
 }
 
-// Notes returns the body under "## 0.1.0" for version 0.1.0. It uses Unreleased if needed.
+// Newer refuses 0.1.0-rc.2 after v0.1.0 and 0.1.1 after v0.2.0.
+func Newer(version string, tags []string) error {
+	parts := versionPattern.FindStringSubmatch(version)
+
+	if parts == nil {
+		return fmt.Errorf("version %q must look like 0.1.0 or 0.1.0-rc.1, without a %q", version, "v")
+	}
+
+	newest := parts
+
+	for _, tag := range tags {
+		name, ok := strings.CutPrefix(tag, "v")
+
+		if !ok {
+			continue
+		}
+
+		full := versionPattern.FindStringSubmatch(name)
+
+		if full != nil && full[4] == "" && compareNumbers(full[1:4], newest[1:4]) >= 0 {
+			newest = full
+		}
+	}
+
+	if newest[0] != version {
+		return fmt.Errorf("version %q must be newer than %q", version, newest[0])
+	}
+
+	return nil
+}
+
+// compareNumbers compares the three numbers in order. "10" is higher than "9" because it is longer.
+func compareNumbers(a, b []string) int {
+	for i, number := range a {
+		if len(number) != len(b[i]) {
+			return len(number) - len(b[i])
+		}
+
+		if order := strings.Compare(number, b[i]); order != 0 {
+			return order
+		}
+	}
+
+	return 0
+}
+
+// Notes returns the body under "## 0.1.0" for version 0.1.0, or else that of "Unreleased".
+// A trial such as 0.1.0-rc.1 first looks for its own heading and then for the one of 0.1.0.
 func Notes(changelog, version string) (notes, section string, err error) {
 	// "Text\r\nMore" becomes "Text\nMore" so both kinds of line endings work alike.
 	lines := strings.Split(strings.ReplaceAll(changelog, "\r\n", "\n"), "\n")
-	section = version
-	notes, found := sectionBody(lines, section, true)
+	// "0.1.0-rc.1" gives full = "0.1.0". For "0.1.0" both are the same.
+	full, _, _ := strings.Cut(version, "-")
+	found := false
 
-	// An empty "## 0.1.0" still counts as found. Only a missing heading lets us use Unreleased.
-	if !found {
-		section = "Unreleased"
-		notes, found = sectionBody(lines, section, false)
+	// An empty "## 0.1.0" still counts as found. Only a missing heading leads to the next one.
+	for _, section = range []string{version, full, "Unreleased"} {
+		if notes, found = sectionBody(lines, section, section != "Unreleased"); found {
+			break
+		}
 	}
 
 	if !found {

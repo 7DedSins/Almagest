@@ -4,17 +4,17 @@ name: almagest
 
 services:
   almagest:
-    build: .
-    image: almagest
+    # 0.1 gets every repair of this version, and nothing that changes how it works. Write 0.1.0 to stay on exactly one.
+    image: ghcr.io/7dedsins/almagest:0.1
     ports:
       # Every device in your network can open http://<this computer>:5200
-      # Making the account needs a code that only you can get. See "Make your account" in the README.
+      # Making the account needs a code that only you can get: docker compose exec almagest /almagest setup
       - "5200:8080"
     volumes:
       - almagest-data:/data
       # Your books, always read-only.
       # - /path/to/your/books:/library:ro
-      # Your settings file, always read-only. It says which folders hold your books. See "Libraries in a settings file" in the README.
+      # Your settings file, always read-only. Most people need none. See https://github.com/7DedSins/Almagest/blob/main/guide/settings.md
       # - ./almagest.yml:/config/almagest.yml:ro
     # environment:
     #   ALMAGEST_CONFIG: /config/almagest.yml

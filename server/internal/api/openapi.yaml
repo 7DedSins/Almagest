@@ -269,6 +269,22 @@ paths:
         "403": {$ref: '#/components/responses/Refused'}
         "404": {$ref: '#/components/responses/NotFound'}
         "500": {$ref: '#/components/responses/Internal'}
+  /api/v1/server:
+    get:
+      operationId: getServer
+      summary: Get the version of this server
+      tags: [Manage]
+      x-almagest-access: Owner
+      responses:
+        "200":
+          description: The version and commit of this build.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ServerInfo'}
+        "400": {$ref: '#/components/responses/BadQuery'}
+        "401": {$ref: '#/components/responses/Unauthorized'}
+        "403": {$ref: '#/components/responses/Refused'}
+        "500": {$ref: '#/components/responses/Internal'}
   /api/v1/users:
     get:
       operationId: listUsers
@@ -1547,6 +1563,12 @@ components:
         application/problem+json:
           schema: {$ref: '#/components/schemas/Problem'}
   schemas:
+    ServerInfo:
+      type: object
+      required: [version, commit]
+      properties:
+        version: {type: string}
+        commit: {type: string}
     ActiveScan:
       type: object
       required: [startedAt, libraryId, folderId, phase, done, total, stopping]

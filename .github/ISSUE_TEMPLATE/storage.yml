@@ -1,0 +1,40 @@
+name: How it works with my storage
+description: Slow, network or cloud storage. Good news helps as much as bad news
+labels: [storage]
+body:
+    - type: markdown
+      attributes:
+          value: |
+              Almagest is made for storage that is slow or sometimes away, and nobody can test every kind. Please leave out account names and addresses.
+    - type: input
+      id: kind
+      attributes:
+          label: Which storage, and how is it connected?
+          placeholder: "Google Drive with rclone 1.75, or a NAS over SMB"
+      validations:
+          required: true
+    - type: textarea
+      id: options
+      attributes:
+          label: Options of the mount, and the part "storages" of your settings file
+          description: Without names, passwords and addresses.
+          render: text
+    - type: input
+      id: size
+      attributes:
+          label: How many books, and how long did the first scan take?
+          description: The command `almagest scan` prints both, and so does the page Settings, Libraries and scans.
+    - type: textarea
+      id: how
+      attributes:
+          label: How did it go?
+          description: Also when the storage was off for a while. Did any book look missing that was not?
+      validations:
+          required: true
+    - type: input
+      id: version
+      attributes:
+          label: Version
+          placeholder: "0.1.0"
+      validations:
+          required: true

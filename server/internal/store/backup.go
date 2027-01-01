@@ -292,7 +292,7 @@ func checkRestore(ctx context.Context, db *sql.DB) error {
 
 	var history bool
 
-	if err := db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'schema_migrations')").Scan(&history); err != nil {
+	if err := db.QueryRowContext(ctx, "SELECT "+migrationHistoryExists).Scan(&history); err != nil {
 		return err
 	}
 
@@ -300,27 +300,23 @@ func checkRestore(ctx context.Context, db *sql.DB) error {
 		return errors.New("backup has no schema_migrations table")
 	}
 
-	rows, err := db.QueryContext(ctx, "SELECT version FROM schema_migrations")
+	entries, err := files.ReadDir("migrations")
 
 	if err != nil {
 		return err
 	}
 
-	defer rows.Close()
+	unknown, err := unknownMigrations(ctx, db, migrationNames(entries))
 
-	for rows.Next() {
-		var version string
-
-		if err := rows.Scan(&version); err != nil {
-			return err
-		}
-
-		if _, err := files.ReadFile("migrations/" + version + ".sql"); err != nil || strings.Contains(version, "/") {
-			return fmt.Errorf("backup has unknown migration %q", version)
-		}
+	if err != nil {
+		return err
 	}
 
-	return rows.Err()
+	if len(unknown) != 0 {
+		return fmt.Errorf("backup has unknown migration %q: %w", unknown[0], ErrNewerDatabase)
+	}
+
+	return nil
 }
 
 // clearRestoreSignIns removes credentials and setup codes from the copy in DELETE journal mode.

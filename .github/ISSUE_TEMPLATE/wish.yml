@@ -1,0 +1,19 @@
+name: A wish
+description: Something that Almagest should do
+labels: [enhancement]
+body:
+    - type: markdown
+      attributes:
+          value: |
+              The README has the list of what is planned. Comics, video, removing DRM and finding or downloading books will not come.
+    - type: textarea
+      id: what
+      attributes:
+          label: What do you want to do?
+          description: What you want to reach says more than how a button should look.
+      validations:
+          required: true
+    - type: textarea
+      id: now
+      attributes:
+          label: How do you do it today?

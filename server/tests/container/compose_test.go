@@ -72,7 +72,7 @@ func TestComposeKeepsData(t *testing.T) {
 	volume := createVolume(t)
 	override := filepath.Join(t.TempDir(), "override.yaml")
 	// 127.0.0.1::8080 lets Docker pick the host port. The external volume already exists.
-	yaml := fmt.Sprintf("services:\n  almagest:\n    build: !reset null\n    image: %q\n"+
+	yaml := fmt.Sprintf("services:\n  almagest:\n    image: %q\n"+
 		"    ports: !override [\"127.0.0.1::8080\"]\n"+
 		"volumes:\n  almagest-data:\n    name: %q\n    external: true\n", *image, volume)
 

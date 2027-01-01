@@ -7,11 +7,11 @@
 # It only reads the mounted folder. It never writes to it.
 #
 # Settings, as variables:
-#   MOUNT_DIR        the mounted folder with your books, for example /mnt/pikpak/ebooks
+#   MOUNT_DIR        the mounted folder with your books, for example /mnt/cloud/Books
 #   SCAN_URL         the address of Almagest, for example http://127.0.0.1:5200
 #   SCAN_TOKEN_FILE  a file with a scan token: Settings, Your devices, "Make a scan token". Only you should be able to read it.
 #   RC_URL           rclone's remote control. Default http://127.0.0.1:5572. rclone must run with --rc.
-#   RC_DIR           the folder to read again, as rclone sees it, for example ebooks. Empty means everything.
+#   RC_DIR           the folder to read again, as rclone sees it, for example Books. Empty means everything.
 #   WAIT_SECONDS     the time between two looks. Default 60.
 #
 # A password of the remote control goes into RCLONE_RC_USER and RCLONE_RC_PASS. rclone reads them by itself.

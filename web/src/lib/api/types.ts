@@ -223,6 +223,11 @@ export type Series = {
 	number: string;
 };
 
+export type ServerInfo = {
+	commit: string;
+	version: string;
+};
+
 export type ShelfCard = {
 	book: BookSummary;
 	books: number;
@@ -301,6 +306,7 @@ export const addresses = {
 	stopScan: 'DELETE /api/v1/scans/running',
 	searchCatalog: 'POST /api/v1/search',
 	listSeries: 'GET /api/v1/series',
+	getServer: 'GET /api/v1/server',
 	listShelf: 'GET /api/v1/shelf',
 	listUsers: 'GET /api/v1/users',
 	addReader: 'POST /api/v1/users',
@@ -394,6 +400,7 @@ export type Operations = {
 		text: string;
 	}; answer: SearchResult };
 	listSeries: { query?: { library?: string; after?: string; limit?: number }; answer: GroupPage };
+	getServer: { answer: ServerInfo };
 	listShelf: { query?: { library?: string; order?: 'title' | 'added'; after?: string; limit?: number }; answer: ShelfPage };
 	listUsers: { answer: {
 		items: Array<Account>;

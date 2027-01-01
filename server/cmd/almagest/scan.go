@@ -57,9 +57,7 @@ func scanCommand(args []string, out, errOut io.Writer) int {
 
 	// Only the server upgrades the database. Two programs doing it at the same moment could disturb each other.
 	if err := store.Ready(db); err != nil {
-		fmt.Fprintln(errOut, "scan: the database is not ready for this version. Start the server once with \"almagest serve\", then try again")
-
-		return 1
+		return databaseReadyError(errOut, "scan", err)
 	}
 
 	catalog := store.NewCatalog(db)

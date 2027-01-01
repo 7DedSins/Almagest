@@ -22,6 +22,8 @@ func run(args []string) error {
 	version := flags.String("version", "", "release version")
 	changelog := flags.String("changelog", "", "path to the changelog")
 	notesPath := flags.String("notes", "", "path to write the release notes")
+	tagsPath := flags.String("tags", "", "path to existing git tags, one per line")
+	publish := flags.Bool("publish", false, "require a changelog heading for a full release")
 
 	if err := flags.Parse(args); err != nil {
 		return err
@@ -37,6 +39,12 @@ func run(args []string) error {
 		return err
 	}
 
+	if *tagsPath != "" {
+		if err := checkTags(*version, *tagsPath); err != nil {
+			return err
+		}
+	}
+
 	data, err := os.ReadFile(*changelog)
 
 	if err != nil {
@@ -47,6 +55,11 @@ func run(args []string) error {
 
 	if err != nil {
 		return err
+	}
+
+	// A published 0.1.0 needs its own heading with a date. A trial such as 0.1.0-rc.1 has a "-" and may use "Unreleased".
+	if *publish && section == "Unreleased" && !strings.Contains(*version, "-") {
+		return fmt.Errorf("changelog has no section for %q", *version)
 	}
 
 	// "Fix the parser" becomes "Fix the parser\n". Notes has already trimmed the body.
@@ -60,6 +73,18 @@ func run(args []string) error {
 
 	fmt.Fprintf(os.Stderr, "release: used changelog section %q\n", section)
 	return nil
+}
+
+// checkTags reads tags such as "v0.1.0" and checks them against the requested version.
+func checkTags(version, path string) error {
+	data, err := os.ReadFile(path)
+
+	if err != nil {
+		return err
+	}
+
+	lines := strings.ReplaceAll(string(data), "\r\n", "\n")
+	return release.Newer(version, strings.Split(lines, "\n"))
 }
 
 // main prints "release: ..." and exits 1 when run returns an error.

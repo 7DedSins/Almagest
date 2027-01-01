@@ -64,7 +64,7 @@ func accountCommand(name string, errOut io.Writer, run func(context.Context, *ac
 
 	// Only the server upgrades the database. Two programs doing it at the same moment could disturb each other.
 	if err := store.Ready(db); err != nil {
-		return report(errors.New("the database is not ready for this version. Start the server once with \"almagest serve\", then try again"))
+		return databaseReadyError(errOut, name, err)
 	}
 
 	if err := run(ctx, account.New(store.NewAccounts(db), nil)); err != nil {
@@ -72,4 +72,16 @@ func accountCommand(name string, errOut io.Writer, run func(context.Context, *ac
 	}
 
 	return 0
+}
+
+// databaseReadyError prints the readiness problem with a prefix such as "setup: " and returns 1.
+func databaseReadyError(w io.Writer, name string, err error) int {
+	message := `the database is not ready for this version. Start the server once with "almagest serve", then try again`
+
+	if errors.Is(err, store.ErrNewerDatabase) {
+		message = err.Error()
+	}
+
+	fmt.Fprintf(w, "%s: %s\n", name, message)
+	return 1
 }
